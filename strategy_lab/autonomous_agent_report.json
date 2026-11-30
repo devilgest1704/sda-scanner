@@ -2,7 +2,7 @@
   "strategy_evidence": {
     "trial_review": {
       "policy": "research_temporal_recovery_tp4",
-      "source_at": "2026-11-30T00:28:52.734402+00:00",
+      "source_at": "2026-11-30T00:40:55.353095+00:00",
       "status": "PRELIMINARY_REVIEW_15",
       "next_milestone_valid_closes": 30,
       "closed": 26,
@@ -29,8 +29,8 @@
       "note": "Milestones are reviews, not deployment approvals. Historical exits and quote simulations do not prove fills."
     },
     "execution_quote_audit": {
-      "updated_at": "2026-11-30T00:28:54.180078+00:00",
-      "source_at": "2026-11-30T00:28:52.734402+00:00",
+      "updated_at": "2026-11-30T00:40:56.796890+00:00",
+      "source_at": "2026-11-30T00:40:55.353095+00:00",
       "mode": "READ_ONLY_SIMULATION_NOT_FILLS",
       "can_promote": false,
       "provenance": {
@@ -46,7 +46,7 @@
       "positions": [],
       "status": "NO_OPEN_TEMPORAL_POSITIONS"
     },
-    "source_at": "2026-11-30T00:28:52.734402+00:00",
+    "source_at": "2026-11-30T00:40:55.353095+00:00",
     "mode": "DESCRIPTIVE_FORWARD_RESEARCH_ONLY",
     "can_promote": false,
     "comparison_limit": "Different inception dates and entries; totals do not rank causal superiority",
@@ -543,7 +543,7 @@
     }
   },
   "version": "FORWARD-PAPER-AGENT-1",
-  "updated_at": "2026-11-30T00:29:33.683521+00:00",
+  "updated_at": "2026-11-30T00:46:42.161437+00:00",
   "mode": "PAPER_ONLY",
   "objective": "maximize accumulated net SDA subject to observed quote risk",
   "real_trading": false,
@@ -618,11 +618,11 @@
       "eligible_after_common_shadow_gates": 0,
       "fresh_price_quote_ready": 0,
       "rejections": {
-        "insufficient_observed_swaps": 40,
         "missing_or_overheated_momentum": 40,
         "stale_or_future_quote": 40,
+        "weak_recent_buy_pressure": 40,
         "weak_trade_activity": 40,
-        "weak_recent_buy_pressure": 39,
+        "insufficient_observed_swaps": 39,
         "late_four_hour_chase": 7
       },
       "pool_liquidity_verified": false,
@@ -682,7 +682,7 @@
     "paper_exits": "V30 emergency stop, adaptive trailing, early weakness, pump breakdown and stale",
     "warning": "Unmatched exit models cannot validate promotion until independent parity tests pass"
   },
-  "source_last_scan_at": "2026-11-30T00:28:52.734402+00:00",
+  "source_last_scan_at": "2026-11-30T00:40:55.353095+00:00",
   "strategies": {},
   "champion": {
     "generation": 0,
@@ -698,9 +698,9 @@
   "rollback_applied": false,
   "missed_pump_learning": {
     "status": "NO_PROFITABLE_TRAIN_RULE",
-    "updated_at": "2026-11-30T00:29:32.965259+00:00",
-    "source_candidate_archive_at": "2026-11-30T00:28:11.522982+00:00",
-    "source_age_minutes": 1.4,
+    "updated_at": "2026-11-30T00:46:41.072260+00:00",
+    "source_candidate_archive_at": "2026-11-30T00:40:11.992091+00:00",
+    "source_age_minutes": 6.5,
     "source_fresh": true,
     "archived_candidates": 5000,
     "with_60m_quote": 1714,
@@ -865,7 +865,7 @@
     "reason": "Train/holdout selects a rule; new forward Shadow must prove net SDA; unmatched exits prohibit auto PAPER promotion."
   },
   "temporal_recovery_research": {
-    "source_at": "2026-11-30T00:28:52.734402+00:00",
+    "source_at": "2026-11-30T00:40:55.353095+00:00",
     "total_recovered": 44,
     "recent_examples": [
       {
@@ -917,10 +917,10 @@
     "condition": "strong stale signal followed by genuinely new fresh quote and current activity"
   },
   "scanner_no_buy": {
-    "assessment": "NO_ELIGIBLE_BUY_SIGNALS_OBSERVED",
-    "checked_at": "2026-11-30T00:28:57.204096+00:00",
+    "assessment": "NO_FRESH_MARKET_QUOTE",
+    "checked_at": "2026-11-30T00:40:59.823019+00:00",
     "audit_fresh": true,
-    "audit_age_minutes": 0.6,
+    "audit_age_minutes": 5.7,
     "risk_blocked": false,
     "loss_last_24h_sda": 0,
     "loss_window_closed": 0,
@@ -1106,8 +1106,8 @@
       "valid_closed": 9,
       "excluded_closed": 4,
       "excluded_by_reason": {
-        "quote_gap_over_30m": 4,
-        "holding_time_over_max_plus_30m": 2
+        "holding_time_over_max_plus_30m": 2,
+        "quote_gap_over_30m": 4
       },
       "open_virtual_positions": 0
     },
@@ -1126,8 +1126,8 @@
       "valid_closed": 73,
       "excluded_closed": 26,
       "excluded_by_reason": {
-        "quote_gap_over_30m": 26,
-        "holding_time_over_max_plus_30m": 13
+        "holding_time_over_max_plus_30m": 13,
+        "quote_gap_over_30m": 26
       },
       "open_virtual_positions": 0
     },
@@ -1136,8 +1136,8 @@
       "valid_closed": 35,
       "excluded_closed": 25,
       "excluded_by_reason": {
-        "quote_gap_over_30m": 23,
         "holding_time_over_max_plus_30m": 15,
+        "quote_gap_over_30m": 23,
         "stale_timeout_no_observed_exit_quote": 2
       },
       "open_virtual_positions": 0
@@ -1147,8 +1147,8 @@
       "valid_closed": 138,
       "excluded_closed": 70,
       "excluded_by_reason": {
-        "quote_gap_over_30m": 68,
         "holding_time_over_max_plus_30m": 27,
+        "quote_gap_over_30m": 68,
         "stale_timeout_no_observed_exit_quote": 2
       },
       "open_virtual_positions": 0
@@ -1158,8 +1158,8 @@
       "valid_closed": 121,
       "excluded_closed": 66,
       "excluded_by_reason": {
-        "quote_gap_over_30m": 64,
         "holding_time_over_max_plus_30m": 24,
+        "quote_gap_over_30m": 64,
         "stale_timeout_no_observed_exit_quote": 2
       },
       "open_virtual_positions": 0
@@ -1169,8 +1169,8 @@
       "valid_closed": 108,
       "excluded_closed": 61,
       "excluded_by_reason": {
-        "quote_gap_over_30m": 59,
         "holding_time_over_max_plus_30m": 23,
+        "quote_gap_over_30m": 59,
         "stale_timeout_no_observed_exit_quote": 2
       },
       "open_virtual_positions": 0
@@ -1180,8 +1180,8 @@
       "valid_closed": 95,
       "excluded_closed": 55,
       "excluded_by_reason": {
-        "quote_gap_over_30m": 53,
         "holding_time_over_max_plus_30m": 20,
+        "quote_gap_over_30m": 53,
         "stale_timeout_no_observed_exit_quote": 2
       },
       "open_virtual_positions": 0
@@ -1202,8 +1202,8 @@
       "valid_closed": 6,
       "excluded_closed": 2,
       "excluded_by_reason": {
-        "quote_gap_over_30m": 2,
-        "holding_time_over_max_plus_30m": 2
+        "holding_time_over_max_plus_30m": 2,
+        "quote_gap_over_30m": 2
       },
       "open_virtual_positions": 0
     }
