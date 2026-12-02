@@ -1,16 +1,16 @@
 {
   "mode": "READ_ONLY_PAPER_NO_BUY_DIAGNOSTIC",
-  "checked_at": "2026-12-02T11:04:10.245162+00:00",
+  "checked_at": "2026-12-02T11:10:11.343313+00:00",
   "market": {
     "status": "OK",
-    "market_at": "2026-12-02T11:03:27.403208+00:00",
-    "tokens": 175,
-    "quotes_last_5m": 0,
-    "quotes_last_15m": 5,
-    "quotes_last_60m": 29,
-    "fresh_with_8_trades_1h": 0,
-    "fresh_with_12_trades_1h": 0,
-    "fresh_m15_ge_1_5pct": 0,
+    "market_at": "2026-12-02T11:09:27.565756+00:00",
+    "tokens": 176,
+    "quotes_last_5m": 4,
+    "quotes_last_15m": 11,
+    "quotes_last_60m": 28,
+    "fresh_with_8_trades_1h": 3,
+    "fresh_with_12_trades_1h": 2,
+    "fresh_m15_ge_1_5pct": 1,
     "fresh_m15_ge_1_5pct_and_8_trades": 0,
     "fresh_m15_ge_1_5pct_8_trades_and_net_flow_200": 0
   },
@@ -32,11 +32,11 @@
   "last_paper_close_at": "2026-11-21T12:37:07.466832+00:00",
   "funnel": {
     "status": "CURRENT",
-    "at": "2026-12-02T11:04:04.538208+00:00",
+    "at": "2026-12-02T11:10:05.585676+00:00",
     "age_minutes": 0.1,
     "aligned_to_market": true,
-    "tokens_scored": 175,
-    "fresh_tokens": 5,
+    "tokens_scored": 176,
+    "fresh_tokens": 11,
     "champion_ready": 0,
     "shadow_ready": 0,
     "sampled_rows": 40,
@@ -45,25 +45,28 @@
       "NO": 38
     },
     "sampled_rejections": {
-      "quote_continuity": 40,
-      "v31_age": 40,
       "temporal_recovery": 40,
-      "v31_activity": 32,
+      "quote_continuity": 37,
+      "v31_age": 37,
+      "v31_activity": 33,
+      "late_spike": 2,
+      "price_flow": 2
+    },
+    "fresh_rejections": {
+      "temporal_recovery": 11,
+      "quote_continuity": 8,
+      "v31_activity": 8,
+      "v31_age": 8,
       "late_spike": 1,
       "price_flow": 1
     },
-    "fresh_rejections": {
-      "quote_continuity": 5,
-      "temporal_recovery": 5,
-      "v31_age": 5,
-      "v31_activity": 3
-    },
     "temporal_lane_rejections": {
       "temporal_recovery": {
-        "stale_or_invalid_current_quote": 5
+        "stale_or_invalid_current_quote": 8,
+        "single_quote_swing_filters_insufficient": 3
       },
       "confirmed_continuation": {
-        "missing_reason": 5
+        "missing_reason": 11
       }
     },
     "temporal_lane_ready": {
@@ -74,13 +77,40 @@
     "would_buy_if_only_loss_circuit_cleared": false,
     "top_near_ready": [
       {
-        "address": "0xe2f49f86c02e627b2e86809424737b79b2651b8c",
-        "symbol": "VMB",
-        "score": 38.2,
-        "quality": 38.2,
+        "address": "0xe91cac00c1092611eb598b284a87a623a35af9b7",
+        "symbol": "RIDE",
+        "score": 18.5,
+        "quality": 18.5,
         "impulse": 0.0,
         "phase": "NO",
-        "data_age_sec": 505.3,
+        "data_age_sec": 206.4,
+        "gates": [
+          "temporal_recovery"
+        ],
+        "reason": "NO / temporal_recovery: single_quote_swing_filters_insufficient / "
+      },
+      {
+        "address": "0xa4bf7ac4c64dbf1f731ed23c9ff77d3f016a031a",
+        "symbol": "USDS",
+        "score": 15.9,
+        "quality": 15.9,
+        "impulse": 0.0,
+        "phase": "NO",
+        "data_age_sec": 268.5,
+        "gates": [
+          "temporal_recovery",
+          "v31_activity"
+        ],
+        "reason": "NO / temporal_recovery; v31_activity: single_quote_swing_filters_insufficient / "
+      },
+      {
+        "address": "0xe2f49f86c02e627b2e86809424737b79b2651b8c",
+        "symbol": "VMB",
+        "score": 39.0,
+        "quality": 37.3,
+        "impulse": 1.7,
+        "phase": "NO",
+        "data_age_sec": 866.4,
         "gates": [
           "temporal_recovery",
           "v31_age",
@@ -91,11 +121,11 @@
       {
         "address": "0x4765561e63914e72168bbd2a7e2ce72f9057ca04",
         "symbol": "GMAI",
-        "score": 14.4,
-        "quality": 14.4,
+        "score": 14.2,
+        "quality": 14.2,
         "impulse": 0.0,
         "phase": "NO",
-        "data_age_sec": 413.4,
+        "data_age_sec": 302.4,
         "gates": [
           "temporal_recovery",
           "v31_age",
@@ -104,56 +134,24 @@
         "reason": "quote_continuity: stale_or_invalid_current_quote"
       },
       {
-        "address": "0x29c6c953e7436170f79d3106639194d506d15d37",
-        "symbol": "SNVA",
-        "score": 25.0,
-        "quality": 25.0,
+        "address": "0x60df2532042f3292522054c3523e3f07416a40a6",
+        "symbol": "SAR",
+        "score": 36.5,
+        "quality": 36.5,
         "impulse": 0.0,
         "phase": "NO",
-        "data_age_sec": 387.4,
+        "data_age_sec": 284.4,
         "gates": [
           "temporal_recovery",
-          "v31_age",
           "v31_activity",
-          "quote_continuity"
+          "price_flow",
+          "late_spike"
         ],
-        "reason": "quote_continuity: stale_or_invalid_current_quote"
-      },
-      {
-        "address": "0x77a0b9ee0ef2d1bf19bc4493849f9aff22f20c26",
-        "symbol": "NVDAon",
-        "score": 23.9,
-        "quality": 23.9,
-        "impulse": 0.0,
-        "phase": "NO",
-        "data_age_sec": 487.4,
-        "gates": [
-          "temporal_recovery",
-          "v31_age",
-          "v31_activity",
-          "quote_continuity"
-        ],
-        "reason": "quote_continuity: stale_or_invalid_current_quote"
-      },
-      {
-        "address": "0x169c439cca819923d0939fc8c2fedddd9ab66d0b",
-        "symbol": "USDC",
-        "score": 12.8,
-        "quality": 12.8,
-        "impulse": 0.0,
-        "phase": "NO",
-        "data_age_sec": 499.4,
-        "gates": [
-          "temporal_recovery",
-          "v31_age",
-          "v31_activity",
-          "quote_continuity"
-        ],
-        "reason": "quote_continuity: stale_or_invalid_current_quote"
+        "reason": "NO / temporal_recovery; v31_activity: single_quote_swing_filters_insufficient / "
       }
     ]
   },
-  "assessment": "NO_FRESH_MARKET_QUOTE",
+  "assessment": "NO_ELIGIBLE_BUY_SIGNALS_OBSERVED",
   "paper_buy_rules_modified": false,
   "real_trading": false
 }
