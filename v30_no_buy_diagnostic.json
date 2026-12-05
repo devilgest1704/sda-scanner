@@ -1,16 +1,16 @@
 {
   "mode": "READ_ONLY_PAPER_NO_BUY_DIAGNOSTIC",
-  "checked_at": "2026-12-05T00:02:05.555927+00:00",
+  "checked_at": "2026-12-05T00:08:13.627322+00:00",
   "market": {
     "status": "OK",
-    "market_at": "2026-12-05T00:01:03.763571+00:00",
+    "market_at": "2026-12-05T00:07:17.166568+00:00",
     "tokens": 173,
-    "quotes_last_5m": 6,
-    "quotes_last_15m": 13,
+    "quotes_last_5m": 3,
+    "quotes_last_15m": 8,
     "quotes_last_60m": 24,
     "fresh_with_8_trades_1h": 3,
-    "fresh_with_12_trades_1h": 0,
-    "fresh_m15_ge_1_5pct": 3,
+    "fresh_with_12_trades_1h": 2,
+    "fresh_m15_ge_1_5pct": 2,
     "fresh_m15_ge_1_5pct_and_8_trades": 2,
     "fresh_m15_ge_1_5pct_8_trades_and_net_flow_200": 1
   },
@@ -32,40 +32,41 @@
   "last_paper_close_at": "2026-11-21T12:37:07.466832+00:00",
   "funnel": {
     "status": "CURRENT",
-    "at": "2026-12-05T00:02:00.344486+00:00",
+    "at": "2026-12-05T00:08:08.539071+00:00",
     "age_minutes": 0.1,
     "aligned_to_market": true,
     "tokens_scored": 173,
-    "fresh_tokens": 13,
+    "fresh_tokens": 7,
     "champion_ready": 0,
     "shadow_ready": 0,
     "sampled_rows": 40,
     "sampled_phases": {
-      "BREAKOUT": 2,
-      "WATCH": 2,
-      "NO": 36
+      "WATCH": 3,
+      "NO": 37
     },
     "sampled_rejections": {
       "temporal_recovery": 40,
-      "v31_activity": 39,
-      "v31_age": 35,
-      "quote_continuity": 35,
-      "late_spike": 3
+      "v31_age": 38,
+      "quote_continuity": 38,
+      "v31_activity": 37,
+      "late_spike": 3,
+      "price_flow": 1
     },
     "fresh_rejections": {
-      "temporal_recovery": 13,
-      "v31_activity": 13,
-      "quote_continuity": 8,
-      "v31_age": 8,
-      "late_spike": 3
+      "temporal_recovery": 7,
+      "quote_continuity": 5,
+      "v31_activity": 5,
+      "v31_age": 5,
+      "late_spike": 3,
+      "price_flow": 1
     },
     "temporal_lane_rejections": {
       "temporal_recovery": {
-        "stale_or_invalid_current_quote": 8,
-        "single_quote_swing_filters_insufficient": 5
+        "stale_or_invalid_current_quote": 5,
+        "single_quote_swing_filters_insufficient": 2
       },
       "confirmed_continuation": {
-        "missing_reason": 13
+        "missing_reason": 7
       }
     },
     "temporal_lane_ready": {
@@ -76,18 +77,65 @@
     "would_buy_if_only_loss_circuit_cleared": false,
     "top_near_ready": [
       {
+        "address": "0xbf1858a31f94588386b33e51b16dc87deda12d57",
+        "symbol": "KANZ",
+        "score": 77.7,
+        "quality": 77.7,
+        "impulse": 0.0,
+        "phase": "WATCH",
+        "data_age_sec": 196.4,
+        "gates": [
+          "temporal_recovery",
+          "late_spike"
+        ],
+        "reason": "WATCH / temporal_recovery; late_spike: single_quote_swing_filters_insufficient / "
+      },
+      {
+        "address": "0x7b0d8db98ea8af63c7ea84a68cae1aab39f91e16",
+        "symbol": "SPCXon",
+        "score": 37.7,
+        "quality": 37.7,
+        "impulse": 0.0,
+        "phase": "NO",
+        "data_age_sec": 108.4,
+        "gates": [
+          "temporal_recovery",
+          "price_flow",
+          "late_spike"
+        ],
+        "reason": "NO / temporal_recovery; price_flow: single_quote_swing_filters_insufficient / "
+      },
+      {
         "address": "0xa082db3d32368fa4df443b17e092b790530b64e0",
         "symbol": "PINE",
         "score": 53.9,
         "quality": 53.9,
         "impulse": 0.0,
         "phase": "WATCH",
-        "data_age_sec": 124.2,
+        "data_age_sec": 492.4,
         "gates": [
           "temporal_recovery",
-          "v31_activity"
+          "v31_age",
+          "v31_activity",
+          "quote_continuity"
         ],
-        "reason": "WATCH / temporal_recovery; v31_activity: single_quote_swing_filters_insufficient / "
+        "reason": "quote_continuity: stale_or_invalid_current_quote"
+      },
+      {
+        "address": "0xe91cac00c1092611eb598b284a87a623a35af9b7",
+        "symbol": "RIDE",
+        "score": 10.7,
+        "quality": 10.7,
+        "impulse": 0.0,
+        "phase": "NO",
+        "data_age_sec": 696.4,
+        "gates": [
+          "temporal_recovery",
+          "v31_age",
+          "v31_activity",
+          "quote_continuity"
+        ],
+        "reason": "quote_continuity: stale_or_invalid_current_quote"
       },
       {
         "address": "0x6a2994712a7cae062b9e9ab07b13f1a0ccaa5abc",
@@ -96,57 +144,14 @@
         "quality": 8.6,
         "impulse": 0.0,
         "phase": "NO",
-        "data_age_sec": 258.2,
+        "data_age_sec": 626.4,
         "gates": [
           "temporal_recovery",
-          "v31_activity"
-        ],
-        "reason": "NO / temporal_recovery; v31_activity: single_quote_swing_filters_insufficient / "
-      },
-      {
-        "address": "0xbf1858a31f94588386b33e51b16dc87deda12d57",
-        "symbol": "KANZ",
-        "score": 67.3,
-        "quality": 62.8,
-        "impulse": 4.5,
-        "phase": "WATCH",
-        "data_age_sec": 292.2,
-        "gates": [
-          "temporal_recovery",
+          "v31_age",
           "v31_activity",
-          "late_spike"
+          "quote_continuity"
         ],
-        "reason": "WATCH / temporal_recovery; v31_activity: single_quote_swing_filters_insufficient / "
-      },
-      {
-        "address": "0x7b0d8db98ea8af63c7ea84a68cae1aab39f91e16",
-        "symbol": "SPCXon",
-        "score": 60.6,
-        "quality": 60.6,
-        "impulse": 0.0,
-        "phase": "BREAKOUT",
-        "data_age_sec": 116.2,
-        "gates": [
-          "temporal_recovery",
-          "v31_activity",
-          "late_spike"
-        ],
-        "reason": "BREAKOUT / temporal_recovery; v31_activity: single_quote_swing_filters_insufficient / "
-      },
-      {
-        "address": "0x77a0b9ee0ef2d1bf19bc4493849f9aff22f20c26",
-        "symbol": "NVDAon",
-        "score": 58.1,
-        "quality": 58.1,
-        "impulse": 0.0,
-        "phase": "BREAKOUT",
-        "data_age_sec": 208.2,
-        "gates": [
-          "temporal_recovery",
-          "v31_activity",
-          "late_spike"
-        ],
-        "reason": "BREAKOUT / temporal_recovery; v31_activity: single_quote_swing_filters_insufficient / "
+        "reason": "quote_continuity: stale_or_invalid_current_quote"
       }
     ]
   },
