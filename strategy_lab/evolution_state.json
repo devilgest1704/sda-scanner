@@ -2,14 +2,14 @@
   "schema": 1,
   "paper_only": true,
   "mode": "EVIDENCE_DRIVEN_FORWARD_RESEARCH",
-  "updated_at": "2026-12-05T06:39:19.810984+00:00",
+  "updated_at": "2026-12-05T07:52:51.371828+00:00",
   "llm": {
     "status": "NOT_CONFIGURED"
   },
-  "dataset_rows": 456,
+  "dataset_rows": 457,
   "diagnosis": {
     "status": "DIAGNOSED",
-    "train": 273,
+    "train": 274,
     "validation": 91,
     "tested_hypothesis_families": 7,
     "validated_hypotheses": 0,
@@ -17,64 +17,64 @@
     "feature_diagnostics": [
       {
         "hypothesis": "avoid_late_hourly_chase",
-        "winning_median": 4.4055,
+        "winning_median": 4.3149,
         "losing_median": 4.3896,
-        "winner_observations": 53,
+        "winner_observations": 54,
         "loser_observations": 220
       },
       {
         "hypothesis": "avoid_late_fifteen_min_chase",
-        "winning_median": 3.4185,
+        "winning_median": 3.3182,
         "losing_median": 2.8149,
-        "winner_observations": 53,
+        "winner_observations": 54,
         "loser_observations": 220
       },
       {
         "hypothesis": "require_stronger_buy_pressure",
-        "winning_median": 4.942,
+        "winning_median": 5.4145,
         "losing_median": 4.681,
-        "winner_observations": 53,
+        "winner_observations": 54,
         "loser_observations": 220
       },
       {
         "hypothesis": "require_stronger_quality",
-        "winning_median": 70.7,
+        "winning_median": 69.95,
         "losing_median": 68.15,
-        "winner_observations": 53,
+        "winner_observations": 54,
         "loser_observations": 220
       },
       {
         "hypothesis": "require_stronger_impulse",
-        "winning_median": 19.3,
+        "winning_median": 18.8,
         "losing_median": 16.2,
-        "winner_observations": 53,
+        "winner_observations": 54,
         "loser_observations": 220
       },
       {
         "hypothesis": "require_confirmed_trade_activity",
-        "winning_median": 16.0,
+        "winning_median": 15.5,
         "losing_median": 16.0,
-        "winner_observations": 53,
+        "winner_observations": 54,
         "loser_observations": 220
       }
     ],
     "baseline_train": {
-      "closed": 273,
-      "net_sda": -414.45858,
-      "avg_sda": -1.51816
+      "closed": 274,
+      "net_sda": -414.38911,
+      "avg_sda": -1.51237
     },
     "baseline_validation": {
       "closed": 91,
-      "net_sda": -217.23259,
-      "avg_sda": -2.38717
+      "net_sda": -219.49219,
+      "avg_sda": -2.412
     },
     "proposals_qualified": 1,
     "leading_hypotheses": [
       {
         "hypothesis": "require_stronger_impulse",
-        "limit": 17.75,
+        "limit": 17.5,
         "evidence_tier": "EXPLORATION_ONLY",
-        "validation_avg_improvement_sda": -0.35318
+        "validation_avg_improvement_sda": -0.28289
       }
     ],
     "diversity_retirements": 0,
@@ -86,7 +86,45 @@
       "can_promote_paper": false
     }
   },
-  "experiments": [],
+  "experiments": [
+    {
+      "id": "research_evo_4f4da29223",
+      "status": "FORWARD_TEST",
+      "proposed_at": "2026-12-05T07:52:51.371828+00:00",
+      "hypothesis": "require_stronger_impulse",
+      "policy": {
+        "entry_score": 68,
+        "quality": 52,
+        "impulse": 17.5,
+        "buy_ratio": 1.1,
+        "trades": 5
+      },
+      "train": {
+        "closed": 130,
+        "net_sda": -137.59321,
+        "avg_sda": -1.05841,
+        "win_rate_pct": 25.38,
+        "profit_factor": 0.6492,
+        "coverage_pct": 47.45
+      },
+      "validation": {
+        "closed": 52,
+        "net_sda": -140.13437,
+        "avg_sda": -2.69489,
+        "win_rate_pct": 17.31,
+        "profit_factor": 0.1521,
+        "coverage_pct": 57.14
+      },
+      "evidence_tier": "EXPLORATION_ONLY",
+      "rationale": "Winning entry impulse median 18.800; losing median 16.200. Test the min 17.5 guard on NEW future candidates.",
+      "selection_bias_warning": "Historical survivors are selection-biased; improvement is NOT a causal or deployable return.",
+      "forward_valid_closes": 0,
+      "forward_net_sda": 0,
+      "conclusion": "AWAITING_NEW_FORWARD_OBSERVED_QUOTES",
+      "can_promote_paper": false,
+      "can_trade_real": false
+    }
+  ],
   "archive": [
     {
       "id": "research_evo_5763c66185",
@@ -296,6 +334,12 @@
       "event": "CREATED_FORWARD_EXPERIMENT",
       "id": "research_evo_867e3d2b50",
       "hypothesis": "require_stronger_impulse"
+    },
+    {
+      "at": "2026-12-05T07:52:51.371828+00:00",
+      "event": "CREATED_FORWARD_EXPERIMENT",
+      "id": "research_evo_4f4da29223",
+      "hypothesis": "require_stronger_impulse"
     }
   ],
   "control": {
@@ -304,6 +348,6 @@
     "source_rewriting": false,
     "runtime_parity_verified": false,
     "research_only": true,
-    "open_research_arms": 0
+    "open_research_arms": 1
   }
 }
