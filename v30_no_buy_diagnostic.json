@@ -1,17 +1,17 @@
 {
   "mode": "READ_ONLY_PAPER_NO_BUY_DIAGNOSTIC",
-  "checked_at": "2026-12-06T05:17:46.765419+00:00",
+  "checked_at": "2026-12-06T05:23:05.636169+00:00",
   "market": {
     "status": "OK",
-    "market_at": "2026-12-06T05:16:48.319402+00:00",
+    "market_at": "2026-12-06T05:22:05.535544+00:00",
     "tokens": 180,
-    "quotes_last_5m": 1,
-    "quotes_last_15m": 3,
-    "quotes_last_60m": 24,
+    "quotes_last_5m": 3,
+    "quotes_last_15m": 6,
+    "quotes_last_60m": 28,
     "fresh_with_8_trades_1h": 1,
-    "fresh_with_12_trades_1h": 0,
-    "fresh_m15_ge_1_5pct": 1,
-    "fresh_m15_ge_1_5pct_and_8_trades": 1,
+    "fresh_with_12_trades_1h": 1,
+    "fresh_m15_ge_1_5pct": 0,
+    "fresh_m15_ge_1_5pct_and_8_trades": 0,
     "fresh_m15_ge_1_5pct_8_trades_and_net_flow_200": 0
   },
   "paper_loss_circuit": {
@@ -32,38 +32,39 @@
   "last_paper_close_at": "2026-12-05T09:16:46.148245+00:00",
   "funnel": {
     "status": "CURRENT",
-    "at": "2026-12-06T05:17:40.284813+00:00",
+    "at": "2026-12-06T05:22:59.203726+00:00",
     "age_minutes": 0.1,
     "aligned_to_market": true,
     "tokens_scored": 180,
-    "fresh_tokens": 3,
+    "fresh_tokens": 6,
     "champion_ready": 0,
     "shadow_ready": 0,
     "sampled_rows": 40,
     "sampled_phases": {
-      "WATCH": 4,
-      "NO": 36
+      "WATCH": 3,
+      "NO": 37
     },
     "sampled_rejections": {
-      "v31_age": 40,
-      "quote_continuity": 40,
       "temporal_recovery": 40,
+      "quote_continuity": 38,
+      "v31_age": 38,
       "v31_activity": 37,
       "late_spike": 3,
       "price_flow": 2
     },
     "fresh_rejections": {
-      "quote_continuity": 3,
-      "temporal_recovery": 3,
-      "v31_age": 3,
-      "v31_activity": 1
+      "temporal_recovery": 6,
+      "quote_continuity": 4,
+      "v31_activity": 4,
+      "v31_age": 4
     },
     "temporal_lane_rejections": {
       "temporal_recovery": {
-        "stale_or_invalid_current_quote": 3
+        "stale_or_invalid_current_quote": 4,
+        "single_quote_swing_filters_insufficient": 2
       },
       "confirmed_continuation": {
-        "missing_reason": 3
+        "missing_reason": 6
       }
     },
     "temporal_lane_ready": {
@@ -76,26 +77,38 @@
       {
         "address": "0x6389987333278202e2bf0634e2862e357ae4a6d7",
         "symbol": "USDX",
-        "score": 17.2,
-        "quality": 17.2,
+        "score": 18.2,
+        "quality": 18.2,
         "impulse": 0.0,
         "phase": "NO",
-        "data_age_sec": 565.1,
+        "data_age_sec": 112.0,
+        "gates": [
+          "temporal_recovery"
+        ],
+        "reason": "NO / temporal_recovery: single_quote_swing_filters_insufficient / "
+      },
+      {
+        "address": "0xe8152aa3cc37f29c19a0420b155cf23efceedb42",
+        "symbol": "sBNB",
+        "score": 5.7,
+        "quality": 5.7,
+        "impulse": 0.0,
+        "phase": "NO",
+        "data_age_sec": 240.0,
         "gates": [
           "temporal_recovery",
-          "v31_age",
-          "quote_continuity"
+          "v31_activity"
         ],
-        "reason": "quote_continuity: stale_or_invalid_current_quote"
+        "reason": "NO / temporal_recovery; v31_activity: single_quote_swing_filters_insufficient / "
       },
       {
         "address": "0xacb361fee5537c08b5504ccf936f5aa3e1c62f3d",
         "symbol": "sUSDC",
-        "score": 16.8,
-        "quality": 16.8,
+        "score": 18.0,
+        "quality": 18.0,
         "impulse": 0.0,
         "phase": "NO",
-        "data_age_sec": 567.1,
+        "data_age_sec": 886.0,
         "gates": [
           "temporal_recovery",
           "v31_age",
@@ -110,7 +123,23 @@
         "quality": 32.6,
         "impulse": 0.0,
         "phase": "NO",
-        "data_age_sec": 339.1,
+        "data_age_sec": 658.0,
+        "gates": [
+          "temporal_recovery",
+          "v31_age",
+          "v31_activity",
+          "quote_continuity"
+        ],
+        "reason": "quote_continuity: stale_or_invalid_current_quote"
+      },
+      {
+        "address": "0xa4bf7ac4c64dbf1f731ed23c9ff77d3f016a031a",
+        "symbol": "USDS",
+        "score": 22.2,
+        "quality": 22.2,
+        "impulse": 0.0,
+        "phase": "NO",
+        "data_age_sec": 322.1,
         "gates": [
           "temporal_recovery",
           "v31_age",
