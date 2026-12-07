@@ -1,17 +1,17 @@
 {
   "mode": "READ_ONLY_PAPER_NO_BUY_DIAGNOSTIC",
-  "checked_at": "2026-12-07T03:30:43.992176+00:00",
+  "checked_at": "2026-12-07T03:36:49.321720+00:00",
   "market": {
     "status": "OK",
-    "market_at": "2026-12-07T03:21:55.648751+00:00",
+    "market_at": "2026-12-07T03:35:56.323751+00:00",
     "tokens": 176,
-    "quotes_last_5m": 0,
-    "quotes_last_15m": 1,
-    "quotes_last_60m": 17,
-    "fresh_with_8_trades_1h": 0,
-    "fresh_with_12_trades_1h": 0,
-    "fresh_m15_ge_1_5pct": 0,
-    "fresh_m15_ge_1_5pct_and_8_trades": 0,
+    "quotes_last_5m": 2,
+    "quotes_last_15m": 5,
+    "quotes_last_60m": 15,
+    "fresh_with_8_trades_1h": 1,
+    "fresh_with_12_trades_1h": 1,
+    "fresh_m15_ge_1_5pct": 1,
+    "fresh_m15_ge_1_5pct_and_8_trades": 1,
     "fresh_m15_ge_1_5pct_8_trades_and_net_flow_200": 0
   },
   "paper_loss_circuit": {
@@ -32,28 +32,39 @@
   "last_paper_close_at": "2026-12-05T09:16:46.148245+00:00",
   "funnel": {
     "status": "CURRENT",
-    "at": "2026-12-07T03:30:37.626894+00:00",
+    "at": "2026-12-07T03:36:42.940886+00:00",
     "age_minutes": 0.1,
     "aligned_to_market": true,
     "tokens_scored": 176,
-    "fresh_tokens": 0,
+    "fresh_tokens": 5,
     "champion_ready": 0,
     "shadow_ready": 0,
     "sampled_rows": 40,
     "sampled_phases": {
-      "NO": 40
+      "IGNITION": 1,
+      "WATCH": 2,
+      "NO": 37
     },
     "sampled_rejections": {
       "temporal_recovery": 40,
-      "quote_continuity": 40,
-      "v31_age": 40,
-      "v31_activity": 40,
-      "late_spike": 1
+      "v31_activity": 39,
+      "quote_continuity": 38,
+      "v31_age": 38
     },
-    "fresh_rejections": {},
+    "fresh_rejections": {
+      "temporal_recovery": 5,
+      "v31_activity": 4,
+      "quote_continuity": 3,
+      "v31_age": 3
+    },
     "temporal_lane_rejections": {
-      "temporal_recovery": {},
-      "confirmed_continuation": {}
+      "temporal_recovery": {
+        "stale_or_invalid_current_quote": 3,
+        "single_quote_swing_filters_insufficient": 2
+      },
+      "confirmed_continuation": {
+        "missing_reason": 5
+      }
     },
     "temporal_lane_ready": {
       "temporal_recovery": 0,
@@ -61,9 +72,85 @@
     },
     "risk_only_rejected_rows": 0,
     "would_buy_if_only_loss_circuit_cleared": false,
-    "top_near_ready": []
+    "top_near_ready": [
+      {
+        "address": "0x8d7a3eefbc25187a229d442c20b443d7675b44cd",
+        "symbol": "XAUS",
+        "score": 58.5,
+        "quality": 58.5,
+        "impulse": 0.0,
+        "phase": "WATCH",
+        "data_age_sec": 72.8,
+        "gates": [
+          "temporal_recovery"
+        ],
+        "reason": "WATCH / temporal_recovery: single_quote_swing_filters_insufficient / "
+      },
+      {
+        "address": "0xd4d56e6e2d5f983dbad57c0dbcfb371e03a56362",
+        "symbol": "sXLM",
+        "score": 29.5,
+        "quality": 29.5,
+        "impulse": 0.0,
+        "phase": "NO",
+        "data_age_sec": 88.8,
+        "gates": [
+          "temporal_recovery",
+          "v31_activity"
+        ],
+        "reason": "NO / temporal_recovery; v31_activity: single_quote_swing_filters_insufficient / "
+      },
+      {
+        "address": "0xa4bf7ac4c64dbf1f731ed23c9ff77d3f016a031a",
+        "symbol": "USDS",
+        "score": 39.4,
+        "quality": 39.4,
+        "impulse": 0.0,
+        "phase": "IGNITION",
+        "data_age_sec": 440.8,
+        "gates": [
+          "temporal_recovery",
+          "v31_age",
+          "v31_activity",
+          "quote_continuity"
+        ],
+        "reason": "quote_continuity: stale_or_invalid_current_quote"
+      },
+      {
+        "address": "0x4c41f1c7b0b25703cebabba40bd22f952fc1ffe0",
+        "symbol": "USDT",
+        "score": 11.0,
+        "quality": 11.0,
+        "impulse": 0.0,
+        "phase": "NO",
+        "data_age_sec": 828.8,
+        "gates": [
+          "temporal_recovery",
+          "v31_age",
+          "v31_activity",
+          "quote_continuity"
+        ],
+        "reason": "quote_continuity: stale_or_invalid_current_quote"
+      },
+      {
+        "address": "0x4765561e63914e72168bbd2a7e2ce72f9057ca04",
+        "symbol": "GMAI",
+        "score": 7.1,
+        "quality": 7.1,
+        "impulse": 0.0,
+        "phase": "NO",
+        "data_age_sec": 434.8,
+        "gates": [
+          "temporal_recovery",
+          "v31_age",
+          "v31_activity",
+          "quote_continuity"
+        ],
+        "reason": "quote_continuity: stale_or_invalid_current_quote"
+      }
+    ]
   },
-  "assessment": "NO_FRESH_MARKET_QUOTE",
+  "assessment": "NO_ELIGIBLE_BUY_SIGNALS_OBSERVED",
   "paper_buy_rules_modified": false,
   "real_trading": false
 }
