@@ -2,9 +2,9 @@
   "schema": 1,
   "paper_only": true,
   "method": "forward_observed_quote_shadow_simulation",
-  "last_snapshot_at": "2026-12-12T07:49:53.807732+00:00",
-  "updated_at": "2026-12-12T07:49:53.807732+00:00",
-  "runs": 67715,
+  "last_snapshot_at": "2026-12-12T07:56:08.161798+00:00",
+  "updated_at": "2026-12-12T07:56:08.161798+00:00",
+  "runs": 67721,
   "strategies": {
     "baseline": {
       "filters": {
@@ -43343,8 +43343,8 @@
         "0xa082db3d32368fa4df443b17e092b790530b64e0": {
           "opened_at": "2026-12-12T07:34:37.771679+00:00",
           "entry_price_sda": 0.8758538701787029,
-          "last_quote_at": "2026-12-12T07:40:18+00:00",
-          "peak_price_sda": 0.8758538701787029,
+          "last_quote_at": "2026-12-12T07:52:58+00:00",
+          "peak_price_sda": 0.8760789943421057,
           "v32_breakout_at_entry": {
             "version": "V32_BREAKOUT_OBSERVATION_1",
             "mode": "RESEARCH_ONLY",
@@ -70324,8 +70324,8 @@
         "0xa082db3d32368fa4df443b17e092b790530b64e0": {
           "opened_at": "2026-12-12T07:34:37.771679+00:00",
           "entry_price_sda": 0.8758538701787029,
-          "last_quote_at": "2026-12-12T07:40:18+00:00",
-          "peak_price_sda": 0.8758538701787029,
+          "last_quote_at": "2026-12-12T07:52:58+00:00",
+          "peak_price_sda": 0.8760789943421057,
           "v33_cost_breakout_at_entry": {
             "version": "V33_COST_AWARE_BREAKOUT_1",
             "mode": "RESEARCH_ONLY",
@@ -93436,16 +93436,20 @@
     }
   },
   "last_diagnostic": {
-    "at": "2026-12-12T07:49:53.807732+00:00",
-    "market_tokens_with_quote": 183,
+    "at": "2026-12-12T07:56:08.161798+00:00",
+    "market_tokens_with_quote": 184,
     "sampled_candidates": 40,
     "all_candidate_phases": {
-      "WATCH": 5,
-      "NO": 178
+      "IGNITION": 1,
+      "BREAKOUT": 1,
+      "WATCH": 2,
+      "NO": 180
     },
     "sampled_candidate_phases": {
-      "WATCH": 5,
-      "NO": 35
+      "IGNITION": 1,
+      "BREAKOUT": 1,
+      "WATCH": 2,
+      "NO": 36
     },
     "policy_qualified": {
       "baseline": 0,
@@ -93499,48 +93503,57 @@
       "5m": 0,
       "15m": 0,
       "1h_completed": 0,
-      "market_tokens_analyzed": 183,
+      "market_tokens_analyzed": 184,
       "sampled_candidates": 40,
       "market_unavailability_by_reason": {
         "5m": {
-          "insufficient_traded_bars": 175,
-          "missing_initial_price": 7,
-          "too_many_consecutive_missing_bars": 1
+          "insufficient_traded_bars": 176,
+          "missing_initial_price": 8
         },
         "15m": {
           "insufficient_traded_bars": 164,
-          "missing_initial_price": 19
+          "missing_initial_price": 20
         },
         "1h_completed": {
           "insufficient_completed_clock_hours": 19,
-          "sparse_recent_trade_hours": 34,
-          "stale_completed_hour": 130
+          "no_completed_observed_trades": 1,
+          "sparse_recent_trade_hours": 35,
+          "stale_completed_hour": 129
         }
       },
       "candidate_unavailability_by_reason": {
         "5m": {
           "insufficient_traded_bars": 36,
-          "missing_initial_price": 3,
-          "too_many_consecutive_missing_bars": 1
+          "missing_initial_price": 4
         },
         "15m": {
           "insufficient_traded_bars": 27,
           "missing_initial_price": 13
         },
         "1h_completed": {
-          "insufficient_completed_clock_hours": 13,
-          "sparse_recent_trade_hours": 17,
-          "stale_completed_hour": 10
+          "insufficient_completed_clock_hours": 12,
+          "no_completed_observed_trades": 1,
+          "sparse_recent_trade_hours": 12,
+          "stale_completed_hour": 15
         }
       },
       "research_only": true,
       "thresholds_modified": false
     },
     "breakout_research": {
-      "measured": 0,
+      "measured": 4,
       "eligible_from_transactions": 0,
       "eligible_after_shadow_gates": 0,
-      "rejection_reasons": {},
+      "rejection_reasons": {
+        "volume_not_accelerating": 3,
+        "consolidation_too_wide": 2,
+        "insufficient_recent_trades": 2,
+        "insufficient_recent_volume": 2,
+        "outside_early_breakout_zone": 2,
+        "recent_price_momentum_not_confirmed": 2,
+        "weak_buying_pressure": 2,
+        "already_reversing_from_peak": 1
+      },
       "qualified_samples": []
     },
     "v33_cost_breakout_research": {
@@ -93551,8 +93564,15 @@
       "eligible_after_shadow_gates": 0,
       "fresh_quote_ready": 0,
       "rejections": {
-        "missing_observed_breakout_features": 40,
-        "missing_same_scan_breakout": 40
+        "missing_observed_breakout_features": 37,
+        "missing_same_scan_breakout": 36,
+        "original_breakout_entry_not_eligible": 4,
+        "insufficient_observed_turnover": 2,
+        "too_late_or_no_early_breakout": 2,
+        "weak_activity_acceleration": 2,
+        "weak_buy_pressure": 2,
+        "wide_consolidation": 2,
+        "already_reversing": 1
       },
       "modeled_friction_per_side_pct": 1.5,
       "execution_parity_verified": false
@@ -93561,31 +93581,30 @@
       "mode": "RESEARCH_ONLY",
       "paper_champion_unchanged": true,
       "measured": 40,
-      "has_observed_market_data": 0,
+      "has_observed_market_data": 2,
       "observed_pressure_ready": 0,
       "eligible_after_common_shadow_gates": 0,
       "fresh_price_quote_ready": 0,
       "rejections": {
-        "insufficient_observed_swaps": 40,
-        "stale_or_future_quote": 40,
-        "weak_recent_buy_pressure": 39,
+        "insufficient_observed_swaps": 39,
+        "missing_or_overheated_momentum": 39,
         "weak_trade_activity": 39,
-        "missing_or_overheated_momentum": 38,
-        "late_four_hour_chase": 15
+        "stale_or_future_quote": 38,
+        "weak_recent_buy_pressure": 36,
+        "late_four_hour_chase": 10
       },
       "pool_liquidity_verified": false,
       "execution_parity_verified": false
     },
     "most_common_rejection_gates": {
-      "quote_continuity": 40,
-      "temporal_recovery": 40,
-      "v31_age": 40,
+      "temporal_recovery": 39,
       "v31_activity": 38,
-      "late_spike": 4,
-      "price_flow": 1
+      "quote_continuity": 36,
+      "v31_age": 36,
+      "late_spike": 2
     },
     "temporal_recovery_research": {
-      "compared_current_candidates": 11,
+      "compared_current_candidates": 9,
       "recovered_this_cycle": 0,
       "recovered_total": 51,
       "recent_examples": [
@@ -93660,1458 +93679,6 @@
     }
   },
   "diagnostic_history": [
-    {
-      "at": "2026-12-12T06:36:54.693617+00:00",
-      "market_tokens_with_quote": 182,
-      "sampled_candidates": 40,
-      "all_candidate_phases": {
-        "WATCH": 9,
-        "NO": 173
-      },
-      "sampled_candidate_phases": {
-        "WATCH": 9,
-        "NO": 31
-      },
-      "policy_qualified": {
-        "baseline": 0,
-        "quality": 0,
-        "momentum": 0,
-        "selective": 0,
-        "score": 0,
-        "quality_plus": 0,
-        "research_watch": 0,
-        "research_watch_strict": 0,
-        "research_macd_antipump": 0,
-        "research_macd_confirmation": 0,
-        "research_breakout_volume_trend": 0,
-        "research_sparse_volume_ignition": 0,
-        "research_trend_runner": 0,
-        "research_temporal_recovery": 0,
-        "research_v33_flow_continuation": 0,
-        "research_v33_cost_aware_breakout": 0,
-        "research_unconfirmed_fresh_momentum": 0,
-        "research_temporal_recovery_tp4": 0,
-        "research_loss_cooldown_6h": 0,
-        "research_loss_cooldown_12h": 0,
-        "research_loss_cooldown_24h": 0,
-        "research_loss_cooldown_48h": 0
-      },
-      "policy_quote_ready": {
-        "baseline": 0,
-        "quality": 0,
-        "momentum": 0,
-        "selective": 0,
-        "score": 0,
-        "quality_plus": 0,
-        "research_watch": 0,
-        "research_watch_strict": 0,
-        "research_macd_antipump": 0,
-        "research_macd_confirmation": 0,
-        "research_breakout_volume_trend": 0,
-        "research_sparse_volume_ignition": 0,
-        "research_trend_runner": 0,
-        "research_temporal_recovery": 0,
-        "research_v33_flow_continuation": 0,
-        "research_v33_cost_aware_breakout": 0,
-        "research_unconfirmed_fresh_momentum": 0,
-        "research_temporal_recovery_tp4": 0,
-        "research_loss_cooldown_6h": 0,
-        "research_loss_cooldown_12h": 0,
-        "research_loss_cooldown_24h": 0,
-        "research_loss_cooldown_48h": 0
-      },
-      "macd_research_coverage": {
-        "5m": 0,
-        "15m": 0,
-        "1h_completed": 0,
-        "market_tokens_analyzed": 182,
-        "sampled_candidates": 40,
-        "market_unavailability_by_reason": {
-          "5m": {
-            "insufficient_traded_bars": 172,
-            "last_completed_price_too_old": 1,
-            "missing_initial_price": 9
-          },
-          "15m": {
-            "insufficient_traded_bars": 164,
-            "missing_initial_price": 18
-          },
-          "1h_completed": {
-            "insufficient_completed_clock_hours": 17,
-            "no_completed_observed_trades": 1,
-            "sparse_recent_trade_hours": 24,
-            "stale_completed_hour": 140
-          }
-        },
-        "candidate_unavailability_by_reason": {
-          "5m": {
-            "insufficient_traded_bars": 31,
-            "last_completed_price_too_old": 1,
-            "missing_initial_price": 8
-          },
-          "15m": {
-            "insufficient_traded_bars": 25,
-            "missing_initial_price": 15
-          },
-          "1h_completed": {
-            "insufficient_completed_clock_hours": 14,
-            "no_completed_observed_trades": 1,
-            "sparse_recent_trade_hours": 11,
-            "stale_completed_hour": 14
-          }
-        },
-        "research_only": true,
-        "thresholds_modified": false
-      },
-      "breakout_research": {
-        "measured": 6,
-        "eligible_from_transactions": 0,
-        "eligible_after_shadow_gates": 0,
-        "rejection_reasons": {
-          "insufficient_base_trades": 5,
-          "outside_early_breakout_zone": 5,
-          "weak_buying_pressure": 5,
-          "consolidation_too_wide": 4,
-          "insufficient_recent_trades": 4,
-          "insufficient_recent_volume": 4,
-          "volume_not_accelerating": 4,
-          "already_reversing_from_peak": 3
-        },
-        "qualified_samples": []
-      },
-      "v33_cost_breakout_research": {
-        "mode": "RESEARCH_ONLY",
-        "paper_champion_unchanged": true,
-        "measured": 40,
-        "eligible_after_cost_gate": 0,
-        "eligible_after_shadow_gates": 0,
-        "fresh_quote_ready": 0,
-        "rejections": {
-          "missing_observed_breakout_features": 35,
-          "missing_same_scan_breakout": 34,
-          "original_breakout_entry_not_eligible": 6,
-          "insufficient_observed_turnover": 5,
-          "too_late_or_no_early_breakout": 5,
-          "weak_buy_pressure": 5,
-          "wide_consolidation": 4,
-          "already_reversing": 3,
-          "weak_activity_acceleration": 3
-        },
-        "modeled_friction_per_side_pct": 1.5,
-        "execution_parity_verified": false
-      },
-      "v33_flow_research": {
-        "mode": "RESEARCH_ONLY",
-        "paper_champion_unchanged": true,
-        "measured": 40,
-        "has_observed_market_data": 3,
-        "observed_pressure_ready": 0,
-        "eligible_after_common_shadow_gates": 0,
-        "fresh_price_quote_ready": 0,
-        "rejections": {
-          "missing_or_overheated_momentum": 40,
-          "weak_recent_buy_pressure": 40,
-          "weak_trade_activity": 40,
-          "stale_or_future_quote": 37,
-          "insufficient_observed_swaps": 36,
-          "late_four_hour_chase": 12
-        },
-        "pool_liquidity_verified": false,
-        "execution_parity_verified": false
-      },
-      "most_common_rejection_gates": {
-        "temporal_recovery": 40,
-        "quote_continuity": 34,
-        "v31_age": 34,
-        "v31_activity": 31,
-        "late_spike": 6,
-        "price_flow": 2
-      },
-      "temporal_recovery_research": {
-        "compared_current_candidates": 17,
-        "recovered_this_cycle": 0,
-        "recovered_total": 51,
-        "recent_examples": [
-          {
-            "at": "2026-12-06T14:59:41.026500+00:00",
-            "address": "0x7a15ff7b396ec76268d9d0dd0e5821e41841f768",
-            "symbol": "TSLA",
-            "previous_age_sec": 343.9,
-            "current_age_sec": 235.2,
-            "previous_score": 95.1,
-            "current_score": 83.3,
-            "previous_impulse": 20.0,
-            "current_impulse": 20.0,
-            "quote_advanced": true,
-            "research_only": true,
-            "current_gates": []
-          },
-          {
-            "at": "2026-12-08T15:52:07.329242+00:00",
-            "address": "0x0d3ec7134ac8708a891773b35329555c24a3bad6",
-            "symbol": "DBN",
-            "previous_age_sec": 328.5,
-            "current_age_sec": 144.5,
-            "previous_score": 83.1,
-            "current_score": 79.6,
-            "previous_impulse": 18.2,
-            "current_impulse": 7.3,
-            "quote_advanced": true,
-            "research_only": true,
-            "current_gates": []
-          },
-          {
-            "at": "2026-12-10T13:49:21.317229+00:00",
-            "address": "0x9d4df8f0d3c294d8168d97455e947706ffdf8991",
-            "symbol": "SDX",
-            "previous_age_sec": 471.6,
-            "current_age_sec": 95.4,
-            "previous_score": 73.5,
-            "current_score": 69.3,
-            "previous_impulse": 20.0,
-            "current_impulse": 19.6,
-            "quote_advanced": true,
-            "research_only": true,
-            "current_gates": []
-          }
-        ],
-        "paper_only": true,
-        "changes_champion": false,
-        "entry_requires_current_fresh_quote": true
-      },
-      "missed_pump_learning": {
-        "research_only": true,
-        "active_policy_count": 0,
-        "forward_qualified": {},
-        "paper_champion_unchanged": true
-      },
-      "strategy_evolution": {
-        "active_experiments": 0,
-        "tracked_experiments": 0,
-        "qualified": {},
-        "research_only": true,
-        "paper_champion_unchanged": true
-      },
-      "trend_runner_research": {
-        "entry_reference": "same_entry_filters_as_baseline",
-        "open": 2,
-        "open_after_first_take": 1,
-        "closed_trade_rows": 424,
-        "valid_closed": 200,
-        "partial_legs_are_not_closed_trades": true,
-        "paper_only": true
-      }
-    },
-    {
-      "at": "2026-12-12T06:37:54.590113+00:00",
-      "market_tokens_with_quote": 182,
-      "sampled_candidates": 40,
-      "all_candidate_phases": {
-        "WATCH": 10,
-        "NO": 172
-      },
-      "sampled_candidate_phases": {
-        "WATCH": 10,
-        "NO": 30
-      },
-      "policy_qualified": {
-        "baseline": 0,
-        "quality": 0,
-        "momentum": 0,
-        "selective": 0,
-        "score": 0,
-        "quality_plus": 0,
-        "research_watch": 0,
-        "research_watch_strict": 0,
-        "research_macd_antipump": 0,
-        "research_macd_confirmation": 0,
-        "research_breakout_volume_trend": 0,
-        "research_sparse_volume_ignition": 0,
-        "research_trend_runner": 0,
-        "research_temporal_recovery": 0,
-        "research_v33_flow_continuation": 0,
-        "research_v33_cost_aware_breakout": 0,
-        "research_unconfirmed_fresh_momentum": 0,
-        "research_temporal_recovery_tp4": 0,
-        "research_loss_cooldown_6h": 0,
-        "research_loss_cooldown_12h": 0,
-        "research_loss_cooldown_24h": 0,
-        "research_loss_cooldown_48h": 0
-      },
-      "policy_quote_ready": {
-        "baseline": 0,
-        "quality": 0,
-        "momentum": 0,
-        "selective": 0,
-        "score": 0,
-        "quality_plus": 0,
-        "research_watch": 0,
-        "research_watch_strict": 0,
-        "research_macd_antipump": 0,
-        "research_macd_confirmation": 0,
-        "research_breakout_volume_trend": 0,
-        "research_sparse_volume_ignition": 0,
-        "research_trend_runner": 0,
-        "research_temporal_recovery": 0,
-        "research_v33_flow_continuation": 0,
-        "research_v33_cost_aware_breakout": 0,
-        "research_unconfirmed_fresh_momentum": 0,
-        "research_temporal_recovery_tp4": 0,
-        "research_loss_cooldown_6h": 0,
-        "research_loss_cooldown_12h": 0,
-        "research_loss_cooldown_24h": 0,
-        "research_loss_cooldown_48h": 0
-      },
-      "macd_research_coverage": {
-        "5m": 0,
-        "15m": 0,
-        "1h_completed": 0,
-        "market_tokens_analyzed": 182,
-        "sampled_candidates": 40,
-        "market_unavailability_by_reason": {
-          "5m": {
-            "insufficient_traded_bars": 172,
-            "last_completed_price_too_old": 1,
-            "missing_initial_price": 9
-          },
-          "15m": {
-            "insufficient_traded_bars": 164,
-            "missing_initial_price": 18
-          },
-          "1h_completed": {
-            "insufficient_completed_clock_hours": 17,
-            "no_completed_observed_trades": 1,
-            "sparse_recent_trade_hours": 24,
-            "stale_completed_hour": 140
-          }
-        },
-        "candidate_unavailability_by_reason": {
-          "5m": {
-            "insufficient_traded_bars": 31,
-            "last_completed_price_too_old": 1,
-            "missing_initial_price": 8
-          },
-          "15m": {
-            "insufficient_traded_bars": 25,
-            "missing_initial_price": 15
-          },
-          "1h_completed": {
-            "insufficient_completed_clock_hours": 14,
-            "no_completed_observed_trades": 1,
-            "sparse_recent_trade_hours": 11,
-            "stale_completed_hour": 14
-          }
-        },
-        "research_only": true,
-        "thresholds_modified": false
-      },
-      "breakout_research": {
-        "measured": 7,
-        "eligible_from_transactions": 0,
-        "eligible_after_shadow_gates": 0,
-        "rejection_reasons": {
-          "insufficient_base_trades": 6,
-          "insufficient_recent_volume": 6,
-          "outside_early_breakout_zone": 6,
-          "weak_buying_pressure": 6,
-          "recent_price_momentum_not_confirmed": 5,
-          "volume_not_accelerating": 5,
-          "already_reversing_from_peak": 4,
-          "consolidation_too_wide": 4
-        },
-        "qualified_samples": []
-      },
-      "v33_cost_breakout_research": {
-        "mode": "RESEARCH_ONLY",
-        "paper_champion_unchanged": true,
-        "measured": 40,
-        "eligible_after_cost_gate": 0,
-        "eligible_after_shadow_gates": 0,
-        "fresh_quote_ready": 0,
-        "rejections": {
-          "missing_observed_breakout_features": 34,
-          "missing_same_scan_breakout": 33,
-          "original_breakout_entry_not_eligible": 7,
-          "insufficient_observed_turnover": 6,
-          "too_late_or_no_early_breakout": 6,
-          "weak_buy_pressure": 6,
-          "weak_activity_acceleration": 5,
-          "already_reversing": 4,
-          "wide_consolidation": 4
-        },
-        "modeled_friction_per_side_pct": 1.5,
-        "execution_parity_verified": false
-      },
-      "v33_flow_research": {
-        "mode": "RESEARCH_ONLY",
-        "paper_champion_unchanged": true,
-        "measured": 40,
-        "has_observed_market_data": 5,
-        "observed_pressure_ready": 0,
-        "eligible_after_common_shadow_gates": 0,
-        "fresh_price_quote_ready": 0,
-        "rejections": {
-          "missing_or_overheated_momentum": 40,
-          "weak_trade_activity": 40,
-          "weak_recent_buy_pressure": 39,
-          "insufficient_observed_swaps": 36,
-          "stale_or_future_quote": 35,
-          "late_four_hour_chase": 13
-        },
-        "pool_liquidity_verified": false,
-        "execution_parity_verified": false
-      },
-      "most_common_rejection_gates": {
-        "temporal_recovery": 40,
-        "quote_continuity": 33,
-        "v31_age": 33,
-        "v31_activity": 31,
-        "late_spike": 6,
-        "price_flow": 2
-      },
-      "temporal_recovery_research": {
-        "compared_current_candidates": 18,
-        "recovered_this_cycle": 0,
-        "recovered_total": 51,
-        "recent_examples": [
-          {
-            "at": "2026-12-06T14:59:41.026500+00:00",
-            "address": "0x7a15ff7b396ec76268d9d0dd0e5821e41841f768",
-            "symbol": "TSLA",
-            "previous_age_sec": 343.9,
-            "current_age_sec": 235.2,
-            "previous_score": 95.1,
-            "current_score": 83.3,
-            "previous_impulse": 20.0,
-            "current_impulse": 20.0,
-            "quote_advanced": true,
-            "research_only": true,
-            "current_gates": []
-          },
-          {
-            "at": "2026-12-08T15:52:07.329242+00:00",
-            "address": "0x0d3ec7134ac8708a891773b35329555c24a3bad6",
-            "symbol": "DBN",
-            "previous_age_sec": 328.5,
-            "current_age_sec": 144.5,
-            "previous_score": 83.1,
-            "current_score": 79.6,
-            "previous_impulse": 18.2,
-            "current_impulse": 7.3,
-            "quote_advanced": true,
-            "research_only": true,
-            "current_gates": []
-          },
-          {
-            "at": "2026-12-10T13:49:21.317229+00:00",
-            "address": "0x9d4df8f0d3c294d8168d97455e947706ffdf8991",
-            "symbol": "SDX",
-            "previous_age_sec": 471.6,
-            "current_age_sec": 95.4,
-            "previous_score": 73.5,
-            "current_score": 69.3,
-            "previous_impulse": 20.0,
-            "current_impulse": 19.6,
-            "quote_advanced": true,
-            "research_only": true,
-            "current_gates": []
-          }
-        ],
-        "paper_only": true,
-        "changes_champion": false,
-        "entry_requires_current_fresh_quote": true
-      },
-      "missed_pump_learning": {
-        "research_only": true,
-        "active_policy_count": 0,
-        "forward_qualified": {},
-        "paper_champion_unchanged": true
-      },
-      "strategy_evolution": {
-        "active_experiments": 0,
-        "tracked_experiments": 0,
-        "qualified": {},
-        "research_only": true,
-        "paper_champion_unchanged": true
-      },
-      "trend_runner_research": {
-        "entry_reference": "same_entry_filters_as_baseline",
-        "open": 2,
-        "open_after_first_take": 1,
-        "closed_trade_rows": 424,
-        "valid_closed": 200,
-        "partial_legs_are_not_closed_trades": true,
-        "paper_only": true
-      }
-    },
-    {
-      "at": "2026-12-12T06:38:55.186455+00:00",
-      "market_tokens_with_quote": 182,
-      "sampled_candidates": 40,
-      "all_candidate_phases": {
-        "WATCH": 10,
-        "NO": 172
-      },
-      "sampled_candidate_phases": {
-        "WATCH": 10,
-        "NO": 30
-      },
-      "policy_qualified": {
-        "baseline": 0,
-        "quality": 0,
-        "momentum": 0,
-        "selective": 0,
-        "score": 0,
-        "quality_plus": 0,
-        "research_watch": 0,
-        "research_watch_strict": 0,
-        "research_macd_antipump": 0,
-        "research_macd_confirmation": 0,
-        "research_breakout_volume_trend": 0,
-        "research_sparse_volume_ignition": 0,
-        "research_trend_runner": 0,
-        "research_temporal_recovery": 0,
-        "research_v33_flow_continuation": 0,
-        "research_v33_cost_aware_breakout": 0,
-        "research_unconfirmed_fresh_momentum": 0,
-        "research_temporal_recovery_tp4": 0,
-        "research_loss_cooldown_6h": 0,
-        "research_loss_cooldown_12h": 0,
-        "research_loss_cooldown_24h": 0,
-        "research_loss_cooldown_48h": 0
-      },
-      "policy_quote_ready": {
-        "baseline": 0,
-        "quality": 0,
-        "momentum": 0,
-        "selective": 0,
-        "score": 0,
-        "quality_plus": 0,
-        "research_watch": 0,
-        "research_watch_strict": 0,
-        "research_macd_antipump": 0,
-        "research_macd_confirmation": 0,
-        "research_breakout_volume_trend": 0,
-        "research_sparse_volume_ignition": 0,
-        "research_trend_runner": 0,
-        "research_temporal_recovery": 0,
-        "research_v33_flow_continuation": 0,
-        "research_v33_cost_aware_breakout": 0,
-        "research_unconfirmed_fresh_momentum": 0,
-        "research_temporal_recovery_tp4": 0,
-        "research_loss_cooldown_6h": 0,
-        "research_loss_cooldown_12h": 0,
-        "research_loss_cooldown_24h": 0,
-        "research_loss_cooldown_48h": 0
-      },
-      "macd_research_coverage": {
-        "5m": 0,
-        "15m": 0,
-        "1h_completed": 0,
-        "market_tokens_analyzed": 182,
-        "sampled_candidates": 40,
-        "market_unavailability_by_reason": {
-          "5m": {
-            "insufficient_traded_bars": 172,
-            "last_completed_price_too_old": 1,
-            "missing_initial_price": 9
-          },
-          "15m": {
-            "insufficient_traded_bars": 164,
-            "missing_initial_price": 18
-          },
-          "1h_completed": {
-            "insufficient_completed_clock_hours": 17,
-            "no_completed_observed_trades": 1,
-            "sparse_recent_trade_hours": 24,
-            "stale_completed_hour": 140
-          }
-        },
-        "candidate_unavailability_by_reason": {
-          "5m": {
-            "insufficient_traded_bars": 31,
-            "last_completed_price_too_old": 1,
-            "missing_initial_price": 8
-          },
-          "15m": {
-            "insufficient_traded_bars": 25,
-            "missing_initial_price": 15
-          },
-          "1h_completed": {
-            "insufficient_completed_clock_hours": 14,
-            "no_completed_observed_trades": 1,
-            "sparse_recent_trade_hours": 11,
-            "stale_completed_hour": 14
-          }
-        },
-        "research_only": true,
-        "thresholds_modified": false
-      },
-      "breakout_research": {
-        "measured": 6,
-        "eligible_from_transactions": 0,
-        "eligible_after_shadow_gates": 0,
-        "rejection_reasons": {
-          "insufficient_base_trades": 5,
-          "insufficient_recent_volume": 5,
-          "outside_early_breakout_zone": 5,
-          "recent_price_momentum_not_confirmed": 5,
-          "weak_buying_pressure": 5,
-          "insufficient_recent_trades": 4,
-          "volume_not_accelerating": 4,
-          "consolidation_too_wide": 3
-        },
-        "qualified_samples": []
-      },
-      "v33_cost_breakout_research": {
-        "mode": "RESEARCH_ONLY",
-        "paper_champion_unchanged": true,
-        "measured": 40,
-        "eligible_after_cost_gate": 0,
-        "eligible_after_shadow_gates": 0,
-        "fresh_quote_ready": 0,
-        "rejections": {
-          "missing_observed_breakout_features": 35,
-          "missing_same_scan_breakout": 34,
-          "original_breakout_entry_not_eligible": 6,
-          "insufficient_observed_turnover": 5,
-          "too_late_or_no_early_breakout": 5,
-          "weak_buy_pressure": 5,
-          "weak_activity_acceleration": 4,
-          "wide_consolidation": 3,
-          "already_reversing": 2
-        },
-        "modeled_friction_per_side_pct": 1.5,
-        "execution_parity_verified": false
-      },
-      "v33_flow_research": {
-        "mode": "RESEARCH_ONLY",
-        "paper_champion_unchanged": true,
-        "measured": 40,
-        "has_observed_market_data": 1,
-        "observed_pressure_ready": 0,
-        "eligible_after_common_shadow_gates": 0,
-        "fresh_price_quote_ready": 0,
-        "rejections": {
-          "missing_or_overheated_momentum": 40,
-          "weak_recent_buy_pressure": 40,
-          "weak_trade_activity": 40,
-          "stale_or_future_quote": 39,
-          "insufficient_observed_swaps": 36,
-          "late_four_hour_chase": 13
-        },
-        "pool_liquidity_verified": false,
-        "execution_parity_verified": false
-      },
-      "most_common_rejection_gates": {
-        "temporal_recovery": 40,
-        "quote_continuity": 34,
-        "v31_age": 34,
-        "v31_activity": 31,
-        "late_spike": 6,
-        "price_flow": 2
-      },
-      "temporal_recovery_research": {
-        "compared_current_candidates": 16,
-        "recovered_this_cycle": 0,
-        "recovered_total": 51,
-        "recent_examples": [
-          {
-            "at": "2026-12-06T14:59:41.026500+00:00",
-            "address": "0x7a15ff7b396ec76268d9d0dd0e5821e41841f768",
-            "symbol": "TSLA",
-            "previous_age_sec": 343.9,
-            "current_age_sec": 235.2,
-            "previous_score": 95.1,
-            "current_score": 83.3,
-            "previous_impulse": 20.0,
-            "current_impulse": 20.0,
-            "quote_advanced": true,
-            "research_only": true,
-            "current_gates": []
-          },
-          {
-            "at": "2026-12-08T15:52:07.329242+00:00",
-            "address": "0x0d3ec7134ac8708a891773b35329555c24a3bad6",
-            "symbol": "DBN",
-            "previous_age_sec": 328.5,
-            "current_age_sec": 144.5,
-            "previous_score": 83.1,
-            "current_score": 79.6,
-            "previous_impulse": 18.2,
-            "current_impulse": 7.3,
-            "quote_advanced": true,
-            "research_only": true,
-            "current_gates": []
-          },
-          {
-            "at": "2026-12-10T13:49:21.317229+00:00",
-            "address": "0x9d4df8f0d3c294d8168d97455e947706ffdf8991",
-            "symbol": "SDX",
-            "previous_age_sec": 471.6,
-            "current_age_sec": 95.4,
-            "previous_score": 73.5,
-            "current_score": 69.3,
-            "previous_impulse": 20.0,
-            "current_impulse": 19.6,
-            "quote_advanced": true,
-            "research_only": true,
-            "current_gates": []
-          }
-        ],
-        "paper_only": true,
-        "changes_champion": false,
-        "entry_requires_current_fresh_quote": true
-      },
-      "missed_pump_learning": {
-        "research_only": true,
-        "active_policy_count": 0,
-        "forward_qualified": {},
-        "paper_champion_unchanged": true
-      },
-      "strategy_evolution": {
-        "active_experiments": 0,
-        "tracked_experiments": 0,
-        "qualified": {},
-        "research_only": true,
-        "paper_champion_unchanged": true
-      },
-      "trend_runner_research": {
-        "entry_reference": "same_entry_filters_as_baseline",
-        "open": 2,
-        "open_after_first_take": 1,
-        "closed_trade_rows": 424,
-        "valid_closed": 200,
-        "partial_legs_are_not_closed_trades": true,
-        "paper_only": true
-      }
-    },
-    {
-      "at": "2026-12-12T06:40:00.332546+00:00",
-      "market_tokens_with_quote": 183,
-      "sampled_candidates": 40,
-      "all_candidate_phases": {
-        "WATCH": 10,
-        "NO": 173
-      },
-      "sampled_candidate_phases": {
-        "WATCH": 10,
-        "NO": 30
-      },
-      "policy_qualified": {
-        "baseline": 0,
-        "quality": 0,
-        "momentum": 0,
-        "selective": 0,
-        "score": 0,
-        "quality_plus": 0,
-        "research_watch": 0,
-        "research_watch_strict": 0,
-        "research_macd_antipump": 0,
-        "research_macd_confirmation": 0,
-        "research_breakout_volume_trend": 0,
-        "research_sparse_volume_ignition": 0,
-        "research_trend_runner": 0,
-        "research_temporal_recovery": 0,
-        "research_v33_flow_continuation": 0,
-        "research_v33_cost_aware_breakout": 0,
-        "research_unconfirmed_fresh_momentum": 0,
-        "research_temporal_recovery_tp4": 0,
-        "research_loss_cooldown_6h": 0,
-        "research_loss_cooldown_12h": 0,
-        "research_loss_cooldown_24h": 0,
-        "research_loss_cooldown_48h": 0
-      },
-      "policy_quote_ready": {
-        "baseline": 0,
-        "quality": 0,
-        "momentum": 0,
-        "selective": 0,
-        "score": 0,
-        "quality_plus": 0,
-        "research_watch": 0,
-        "research_watch_strict": 0,
-        "research_macd_antipump": 0,
-        "research_macd_confirmation": 0,
-        "research_breakout_volume_trend": 0,
-        "research_sparse_volume_ignition": 0,
-        "research_trend_runner": 0,
-        "research_temporal_recovery": 0,
-        "research_v33_flow_continuation": 0,
-        "research_v33_cost_aware_breakout": 0,
-        "research_unconfirmed_fresh_momentum": 0,
-        "research_temporal_recovery_tp4": 0,
-        "research_loss_cooldown_6h": 0,
-        "research_loss_cooldown_12h": 0,
-        "research_loss_cooldown_24h": 0,
-        "research_loss_cooldown_48h": 0
-      },
-      "macd_research_coverage": {
-        "5m": 0,
-        "15m": 0,
-        "1h_completed": 0,
-        "market_tokens_analyzed": 183,
-        "sampled_candidates": 40,
-        "market_unavailability_by_reason": {
-          "5m": {
-            "insufficient_traded_bars": 172,
-            "last_completed_price_too_old": 1,
-            "missing_initial_price": 10
-          },
-          "15m": {
-            "insufficient_traded_bars": 164,
-            "missing_initial_price": 19
-          },
-          "1h_completed": {
-            "insufficient_completed_clock_hours": 17,
-            "no_completed_observed_trades": 2,
-            "sparse_recent_trade_hours": 24,
-            "stale_completed_hour": 140
-          }
-        },
-        "candidate_unavailability_by_reason": {
-          "5m": {
-            "insufficient_traded_bars": 30,
-            "last_completed_price_too_old": 1,
-            "missing_initial_price": 9
-          },
-          "15m": {
-            "insufficient_traded_bars": 24,
-            "missing_initial_price": 16
-          },
-          "1h_completed": {
-            "insufficient_completed_clock_hours": 14,
-            "no_completed_observed_trades": 2,
-            "sparse_recent_trade_hours": 11,
-            "stale_completed_hour": 13
-          }
-        },
-        "research_only": true,
-        "thresholds_modified": false
-      },
-      "breakout_research": {
-        "measured": 6,
-        "eligible_from_transactions": 0,
-        "eligible_after_shadow_gates": 0,
-        "rejection_reasons": {
-          "insufficient_recent_volume": 6,
-          "outside_early_breakout_zone": 6,
-          "recent_price_momentum_not_confirmed": 6,
-          "weak_buying_pressure": 6,
-          "volume_not_accelerating": 5,
-          "consolidation_too_wide": 4,
-          "insufficient_base_trades": 4,
-          "insufficient_recent_trades": 4
-        },
-        "qualified_samples": []
-      },
-      "v33_cost_breakout_research": {
-        "mode": "RESEARCH_ONLY",
-        "paper_champion_unchanged": true,
-        "measured": 40,
-        "eligible_after_cost_gate": 0,
-        "eligible_after_shadow_gates": 0,
-        "fresh_quote_ready": 0,
-        "rejections": {
-          "missing_observed_breakout_features": 34,
-          "missing_same_scan_breakout": 34,
-          "insufficient_observed_turnover": 6,
-          "original_breakout_entry_not_eligible": 6,
-          "too_late_or_no_early_breakout": 6,
-          "weak_buy_pressure": 6,
-          "weak_activity_acceleration": 5,
-          "wide_consolidation": 4,
-          "already_reversing": 2
-        },
-        "modeled_friction_per_side_pct": 1.5,
-        "execution_parity_verified": false
-      },
-      "v33_flow_research": {
-        "mode": "RESEARCH_ONLY",
-        "paper_champion_unchanged": true,
-        "measured": 40,
-        "has_observed_market_data": 4,
-        "observed_pressure_ready": 0,
-        "eligible_after_common_shadow_gates": 0,
-        "fresh_price_quote_ready": 0,
-        "rejections": {
-          "missing_or_overheated_momentum": 40,
-          "weak_recent_buy_pressure": 40,
-          "weak_trade_activity": 40,
-          "insufficient_observed_swaps": 36,
-          "stale_or_future_quote": 36,
-          "late_four_hour_chase": 14
-        },
-        "pool_liquidity_verified": false,
-        "execution_parity_verified": false
-      },
-      "most_common_rejection_gates": {
-        "temporal_recovery": 40,
-        "quote_continuity": 34,
-        "v31_age": 34,
-        "v31_activity": 31,
-        "late_spike": 6,
-        "price_flow": 1
-      },
-      "temporal_recovery_research": {
-        "compared_current_candidates": 15,
-        "recovered_this_cycle": 0,
-        "recovered_total": 51,
-        "recent_examples": [
-          {
-            "at": "2026-12-06T14:59:41.026500+00:00",
-            "address": "0x7a15ff7b396ec76268d9d0dd0e5821e41841f768",
-            "symbol": "TSLA",
-            "previous_age_sec": 343.9,
-            "current_age_sec": 235.2,
-            "previous_score": 95.1,
-            "current_score": 83.3,
-            "previous_impulse": 20.0,
-            "current_impulse": 20.0,
-            "quote_advanced": true,
-            "research_only": true,
-            "current_gates": []
-          },
-          {
-            "at": "2026-12-08T15:52:07.329242+00:00",
-            "address": "0x0d3ec7134ac8708a891773b35329555c24a3bad6",
-            "symbol": "DBN",
-            "previous_age_sec": 328.5,
-            "current_age_sec": 144.5,
-            "previous_score": 83.1,
-            "current_score": 79.6,
-            "previous_impulse": 18.2,
-            "current_impulse": 7.3,
-            "quote_advanced": true,
-            "research_only": true,
-            "current_gates": []
-          },
-          {
-            "at": "2026-12-10T13:49:21.317229+00:00",
-            "address": "0x9d4df8f0d3c294d8168d97455e947706ffdf8991",
-            "symbol": "SDX",
-            "previous_age_sec": 471.6,
-            "current_age_sec": 95.4,
-            "previous_score": 73.5,
-            "current_score": 69.3,
-            "previous_impulse": 20.0,
-            "current_impulse": 19.6,
-            "quote_advanced": true,
-            "research_only": true,
-            "current_gates": []
-          }
-        ],
-        "paper_only": true,
-        "changes_champion": false,
-        "entry_requires_current_fresh_quote": true
-      },
-      "missed_pump_learning": {
-        "research_only": true,
-        "active_policy_count": 0,
-        "forward_qualified": {},
-        "paper_champion_unchanged": true
-      },
-      "strategy_evolution": {
-        "active_experiments": 0,
-        "tracked_experiments": 0,
-        "qualified": {},
-        "research_only": true,
-        "paper_champion_unchanged": true
-      },
-      "trend_runner_research": {
-        "entry_reference": "same_entry_filters_as_baseline",
-        "open": 2,
-        "open_after_first_take": 1,
-        "closed_trade_rows": 424,
-        "valid_closed": 200,
-        "partial_legs_are_not_closed_trades": true,
-        "paper_only": true
-      }
-    },
-    {
-      "at": "2026-12-12T06:41:06.615166+00:00",
-      "market_tokens_with_quote": 183,
-      "sampled_candidates": 40,
-      "all_candidate_phases": {
-        "WATCH": 11,
-        "NO": 172
-      },
-      "sampled_candidate_phases": {
-        "WATCH": 11,
-        "NO": 29
-      },
-      "policy_qualified": {
-        "baseline": 0,
-        "quality": 0,
-        "momentum": 0,
-        "selective": 0,
-        "score": 0,
-        "quality_plus": 0,
-        "research_watch": 0,
-        "research_watch_strict": 0,
-        "research_macd_antipump": 0,
-        "research_macd_confirmation": 0,
-        "research_breakout_volume_trend": 0,
-        "research_sparse_volume_ignition": 0,
-        "research_trend_runner": 0,
-        "research_temporal_recovery": 0,
-        "research_v33_flow_continuation": 0,
-        "research_v33_cost_aware_breakout": 0,
-        "research_unconfirmed_fresh_momentum": 0,
-        "research_temporal_recovery_tp4": 0,
-        "research_loss_cooldown_6h": 0,
-        "research_loss_cooldown_12h": 0,
-        "research_loss_cooldown_24h": 0,
-        "research_loss_cooldown_48h": 0
-      },
-      "policy_quote_ready": {
-        "baseline": 0,
-        "quality": 0,
-        "momentum": 0,
-        "selective": 0,
-        "score": 0,
-        "quality_plus": 0,
-        "research_watch": 0,
-        "research_watch_strict": 0,
-        "research_macd_antipump": 0,
-        "research_macd_confirmation": 0,
-        "research_breakout_volume_trend": 0,
-        "research_sparse_volume_ignition": 0,
-        "research_trend_runner": 0,
-        "research_temporal_recovery": 0,
-        "research_v33_flow_continuation": 0,
-        "research_v33_cost_aware_breakout": 0,
-        "research_unconfirmed_fresh_momentum": 0,
-        "research_temporal_recovery_tp4": 0,
-        "research_loss_cooldown_6h": 0,
-        "research_loss_cooldown_12h": 0,
-        "research_loss_cooldown_24h": 0,
-        "research_loss_cooldown_48h": 0
-      },
-      "macd_research_coverage": {
-        "5m": 0,
-        "15m": 0,
-        "1h_completed": 0,
-        "market_tokens_analyzed": 183,
-        "sampled_candidates": 40,
-        "market_unavailability_by_reason": {
-          "5m": {
-            "insufficient_traded_bars": 172,
-            "last_completed_price_too_old": 1,
-            "missing_initial_price": 10
-          },
-          "15m": {
-            "insufficient_traded_bars": 164,
-            "missing_initial_price": 19
-          },
-          "1h_completed": {
-            "insufficient_completed_clock_hours": 17,
-            "no_completed_observed_trades": 2,
-            "sparse_recent_trade_hours": 24,
-            "stale_completed_hour": 140
-          }
-        },
-        "candidate_unavailability_by_reason": {
-          "5m": {
-            "insufficient_traded_bars": 30,
-            "last_completed_price_too_old": 1,
-            "missing_initial_price": 9
-          },
-          "15m": {
-            "insufficient_traded_bars": 24,
-            "missing_initial_price": 16
-          },
-          "1h_completed": {
-            "insufficient_completed_clock_hours": 14,
-            "no_completed_observed_trades": 2,
-            "sparse_recent_trade_hours": 11,
-            "stale_completed_hour": 13
-          }
-        },
-        "research_only": true,
-        "thresholds_modified": false
-      },
-      "breakout_research": {
-        "measured": 5,
-        "eligible_from_transactions": 0,
-        "eligible_after_shadow_gates": 0,
-        "rejection_reasons": {
-          "insufficient_recent_volume": 5,
-          "outside_early_breakout_zone": 5,
-          "recent_price_momentum_not_confirmed": 5,
-          "weak_buying_pressure": 5,
-          "consolidation_too_wide": 4,
-          "volume_not_accelerating": 4,
-          "already_reversing_from_peak": 3,
-          "insufficient_buy_transactions": 3
-        },
-        "qualified_samples": []
-      },
-      "v33_cost_breakout_research": {
-        "mode": "RESEARCH_ONLY",
-        "paper_champion_unchanged": true,
-        "measured": 40,
-        "eligible_after_cost_gate": 0,
-        "eligible_after_shadow_gates": 0,
-        "fresh_quote_ready": 0,
-        "rejections": {
-          "missing_observed_breakout_features": 35,
-          "missing_same_scan_breakout": 35,
-          "insufficient_observed_turnover": 5,
-          "original_breakout_entry_not_eligible": 5,
-          "too_late_or_no_early_breakout": 5,
-          "weak_buy_pressure": 5,
-          "weak_activity_acceleration": 4,
-          "wide_consolidation": 4,
-          "already_reversing": 3
-        },
-        "modeled_friction_per_side_pct": 1.5,
-        "execution_parity_verified": false
-      },
-      "v33_flow_research": {
-        "mode": "RESEARCH_ONLY",
-        "paper_champion_unchanged": true,
-        "measured": 40,
-        "has_observed_market_data": 2,
-        "observed_pressure_ready": 0,
-        "eligible_after_common_shadow_gates": 0,
-        "fresh_price_quote_ready": 0,
-        "rejections": {
-          "missing_or_overheated_momentum": 40,
-          "weak_recent_buy_pressure": 40,
-          "weak_trade_activity": 40,
-          "insufficient_observed_swaps": 38,
-          "stale_or_future_quote": 38,
-          "late_four_hour_chase": 15
-        },
-        "pool_liquidity_verified": false,
-        "execution_parity_verified": false
-      },
-      "most_common_rejection_gates": {
-        "temporal_recovery": 40,
-        "quote_continuity": 35,
-        "v31_age": 35,
-        "v31_activity": 31,
-        "late_spike": 6,
-        "price_flow": 1
-      },
-      "temporal_recovery_research": {
-        "compared_current_candidates": 16,
-        "recovered_this_cycle": 0,
-        "recovered_total": 51,
-        "recent_examples": [
-          {
-            "at": "2026-12-06T14:59:41.026500+00:00",
-            "address": "0x7a15ff7b396ec76268d9d0dd0e5821e41841f768",
-            "symbol": "TSLA",
-            "previous_age_sec": 343.9,
-            "current_age_sec": 235.2,
-            "previous_score": 95.1,
-            "current_score": 83.3,
-            "previous_impulse": 20.0,
-            "current_impulse": 20.0,
-            "quote_advanced": true,
-            "research_only": true,
-            "current_gates": []
-          },
-          {
-            "at": "2026-12-08T15:52:07.329242+00:00",
-            "address": "0x0d3ec7134ac8708a891773b35329555c24a3bad6",
-            "symbol": "DBN",
-            "previous_age_sec": 328.5,
-            "current_age_sec": 144.5,
-            "previous_score": 83.1,
-            "current_score": 79.6,
-            "previous_impulse": 18.2,
-            "current_impulse": 7.3,
-            "quote_advanced": true,
-            "research_only": true,
-            "current_gates": []
-          },
-          {
-            "at": "2026-12-10T13:49:21.317229+00:00",
-            "address": "0x9d4df8f0d3c294d8168d97455e947706ffdf8991",
-            "symbol": "SDX",
-            "previous_age_sec": 471.6,
-            "current_age_sec": 95.4,
-            "previous_score": 73.5,
-            "current_score": 69.3,
-            "previous_impulse": 20.0,
-            "current_impulse": 19.6,
-            "quote_advanced": true,
-            "research_only": true,
-            "current_gates": []
-          }
-        ],
-        "paper_only": true,
-        "changes_champion": false,
-        "entry_requires_current_fresh_quote": true
-      },
-      "missed_pump_learning": {
-        "research_only": true,
-        "active_policy_count": 0,
-        "forward_qualified": {},
-        "paper_champion_unchanged": true
-      },
-      "strategy_evolution": {
-        "active_experiments": 0,
-        "tracked_experiments": 0,
-        "qualified": {},
-        "research_only": true,
-        "paper_champion_unchanged": true
-      },
-      "trend_runner_research": {
-        "entry_reference": "same_entry_filters_as_baseline",
-        "open": 2,
-        "open_after_first_take": 1,
-        "closed_trade_rows": 424,
-        "valid_closed": 200,
-        "partial_legs_are_not_closed_trades": true,
-        "paper_only": true
-      }
-    },
-    {
-      "at": "2026-12-12T06:42:06.065913+00:00",
-      "market_tokens_with_quote": 183,
-      "sampled_candidates": 40,
-      "all_candidate_phases": {
-        "WATCH": 11,
-        "NO": 172
-      },
-      "sampled_candidate_phases": {
-        "WATCH": 11,
-        "NO": 29
-      },
-      "policy_qualified": {
-        "baseline": 0,
-        "quality": 0,
-        "momentum": 0,
-        "selective": 0,
-        "score": 0,
-        "quality_plus": 0,
-        "research_watch": 0,
-        "research_watch_strict": 0,
-        "research_macd_antipump": 0,
-        "research_macd_confirmation": 0,
-        "research_breakout_volume_trend": 0,
-        "research_sparse_volume_ignition": 0,
-        "research_trend_runner": 0,
-        "research_temporal_recovery": 0,
-        "research_v33_flow_continuation": 0,
-        "research_v33_cost_aware_breakout": 0,
-        "research_unconfirmed_fresh_momentum": 0,
-        "research_temporal_recovery_tp4": 0,
-        "research_loss_cooldown_6h": 0,
-        "research_loss_cooldown_12h": 0,
-        "research_loss_cooldown_24h": 0,
-        "research_loss_cooldown_48h": 0
-      },
-      "policy_quote_ready": {
-        "baseline": 0,
-        "quality": 0,
-        "momentum": 0,
-        "selective": 0,
-        "score": 0,
-        "quality_plus": 0,
-        "research_watch": 0,
-        "research_watch_strict": 0,
-        "research_macd_antipump": 0,
-        "research_macd_confirmation": 0,
-        "research_breakout_volume_trend": 0,
-        "research_sparse_volume_ignition": 0,
-        "research_trend_runner": 0,
-        "research_temporal_recovery": 0,
-        "research_v33_flow_continuation": 0,
-        "research_v33_cost_aware_breakout": 0,
-        "research_unconfirmed_fresh_momentum": 0,
-        "research_temporal_recovery_tp4": 0,
-        "research_loss_cooldown_6h": 0,
-        "research_loss_cooldown_12h": 0,
-        "research_loss_cooldown_24h": 0,
-        "research_loss_cooldown_48h": 0
-      },
-      "macd_research_coverage": {
-        "5m": 0,
-        "15m": 0,
-        "1h_completed": 0,
-        "market_tokens_analyzed": 183,
-        "sampled_candidates": 40,
-        "market_unavailability_by_reason": {
-          "5m": {
-            "insufficient_traded_bars": 172,
-            "last_completed_price_too_old": 1,
-            "missing_initial_price": 10
-          },
-          "15m": {
-            "insufficient_traded_bars": 164,
-            "missing_initial_price": 19
-          },
-          "1h_completed": {
-            "insufficient_completed_clock_hours": 17,
-            "no_completed_observed_trades": 2,
-            "sparse_recent_trade_hours": 24,
-            "stale_completed_hour": 140
-          }
-        },
-        "candidate_unavailability_by_reason": {
-          "5m": {
-            "insufficient_traded_bars": 31,
-            "last_completed_price_too_old": 1,
-            "missing_initial_price": 8
-          },
-          "15m": {
-            "insufficient_traded_bars": 25,
-            "missing_initial_price": 15
-          },
-          "1h_completed": {
-            "insufficient_completed_clock_hours": 13,
-            "no_completed_observed_trades": 2,
-            "sparse_recent_trade_hours": 11,
-            "stale_completed_hour": 14
-          }
-        },
-        "research_only": true,
-        "thresholds_modified": false
-      },
-      "breakout_research": {
-        "measured": 6,
-        "eligible_from_transactions": 0,
-        "eligible_after_shadow_gates": 0,
-        "rejection_reasons": {
-          "insufficient_recent_volume": 6,
-          "outside_early_breakout_zone": 6,
-          "recent_price_momentum_not_confirmed": 6,
-          "weak_buying_pressure": 6,
-          "consolidation_too_wide": 5,
-          "insufficient_buy_transactions": 5,
-          "volume_not_accelerating": 5,
-          "already_reversing_from_peak": 4
-        },
-        "qualified_samples": []
-      },
-      "v33_cost_breakout_research": {
-        "mode": "RESEARCH_ONLY",
-        "paper_champion_unchanged": true,
-        "measured": 40,
-        "eligible_after_cost_gate": 0,
-        "eligible_after_shadow_gates": 0,
-        "fresh_quote_ready": 0,
-        "rejections": {
-          "missing_observed_breakout_features": 34,
-          "missing_same_scan_breakout": 34,
-          "insufficient_observed_turnover": 6,
-          "original_breakout_entry_not_eligible": 6,
-          "too_late_or_no_early_breakout": 6,
-          "weak_buy_pressure": 6,
-          "weak_activity_acceleration": 5,
-          "wide_consolidation": 5,
-          "already_reversing": 4
-        },
-        "modeled_friction_per_side_pct": 1.5,
-        "execution_parity_verified": false
-      },
-      "v33_flow_research": {
-        "mode": "RESEARCH_ONLY",
-        "paper_champion_unchanged": true,
-        "measured": 40,
-        "has_observed_market_data": 2,
-        "observed_pressure_ready": 0,
-        "eligible_after_common_shadow_gates": 0,
-        "fresh_price_quote_ready": 0,
-        "rejections": {
-          "missing_or_overheated_momentum": 40,
-          "weak_recent_buy_pressure": 40,
-          "weak_trade_activity": 40,
-          "insufficient_observed_swaps": 39,
-          "stale_or_future_quote": 38,
-          "late_four_hour_chase": 15
-        },
-        "pool_liquidity_verified": false,
-        "execution_parity_verified": false
-      },
-      "most_common_rejection_gates": {
-        "temporal_recovery": 40,
-        "quote_continuity": 34,
-        "v31_age": 34,
-        "v31_activity": 31,
-        "late_spike": 6,
-        "price_flow": 1
-      },
-      "temporal_recovery_research": {
-        "compared_current_candidates": 17,
-        "recovered_this_cycle": 0,
-        "recovered_total": 51,
-        "recent_examples": [
-          {
-            "at": "2026-12-06T14:59:41.026500+00:00",
-            "address": "0x7a15ff7b396ec76268d9d0dd0e5821e41841f768",
-            "symbol": "TSLA",
-            "previous_age_sec": 343.9,
-            "current_age_sec": 235.2,
-            "previous_score": 95.1,
-            "current_score": 83.3,
-            "previous_impulse": 20.0,
-            "current_impulse": 20.0,
-            "quote_advanced": true,
-            "research_only": true,
-            "current_gates": []
-          },
-          {
-            "at": "2026-12-08T15:52:07.329242+00:00",
-            "address": "0x0d3ec7134ac8708a891773b35329555c24a3bad6",
-            "symbol": "DBN",
-            "previous_age_sec": 328.5,
-            "current_age_sec": 144.5,
-            "previous_score": 83.1,
-            "current_score": 79.6,
-            "previous_impulse": 18.2,
-            "current_impulse": 7.3,
-            "quote_advanced": true,
-            "research_only": true,
-            "current_gates": []
-          },
-          {
-            "at": "2026-12-10T13:49:21.317229+00:00",
-            "address": "0x9d4df8f0d3c294d8168d97455e947706ffdf8991",
-            "symbol": "SDX",
-            "previous_age_sec": 471.6,
-            "current_age_sec": 95.4,
-            "previous_score": 73.5,
-            "current_score": 69.3,
-            "previous_impulse": 20.0,
-            "current_impulse": 19.6,
-            "quote_advanced": true,
-            "research_only": true,
-            "current_gates": []
-          }
-        ],
-        "paper_only": true,
-        "changes_champion": false,
-        "entry_requires_current_fresh_quote": true
-      },
-      "missed_pump_learning": {
-        "research_only": true,
-        "active_policy_count": 0,
-        "forward_qualified": {},
-        "paper_champion_unchanged": true
-      },
-      "strategy_evolution": {
-        "active_experiments": 0,
-        "tracked_experiments": 0,
-        "qualified": {},
-        "research_only": true,
-        "paper_champion_unchanged": true
-      },
-      "trend_runner_research": {
-        "entry_reference": "same_entry_filters_as_baseline",
-        "open": 2,
-        "open_after_first_take": 1,
-        "closed_trade_rows": 424,
-        "valid_closed": 200,
-        "partial_legs_are_not_closed_trades": true,
-        "paper_only": true
-      }
-    },
     {
       "at": "2026-12-12T06:42:58.698949+00:00",
       "market_tokens_with_quote": 183,
@@ -110766,38 +109333,1469 @@
         "partial_legs_are_not_closed_trades": true,
         "paper_only": true
       }
+    },
+    {
+      "at": "2026-12-12T07:51:08.540397+00:00",
+      "market_tokens_with_quote": 183,
+      "sampled_candidates": 40,
+      "all_candidate_phases": {
+        "WATCH": 3,
+        "NO": 180
+      },
+      "sampled_candidate_phases": {
+        "WATCH": 3,
+        "NO": 37
+      },
+      "policy_qualified": {
+        "baseline": 0,
+        "quality": 0,
+        "momentum": 0,
+        "selective": 0,
+        "score": 0,
+        "quality_plus": 0,
+        "research_watch": 0,
+        "research_watch_strict": 0,
+        "research_macd_antipump": 0,
+        "research_macd_confirmation": 0,
+        "research_breakout_volume_trend": 0,
+        "research_sparse_volume_ignition": 0,
+        "research_trend_runner": 0,
+        "research_temporal_recovery": 0,
+        "research_v33_flow_continuation": 0,
+        "research_v33_cost_aware_breakout": 0,
+        "research_unconfirmed_fresh_momentum": 0,
+        "research_temporal_recovery_tp4": 0,
+        "research_loss_cooldown_6h": 0,
+        "research_loss_cooldown_12h": 0,
+        "research_loss_cooldown_24h": 0,
+        "research_loss_cooldown_48h": 0
+      },
+      "policy_quote_ready": {
+        "baseline": 0,
+        "quality": 0,
+        "momentum": 0,
+        "selective": 0,
+        "score": 0,
+        "quality_plus": 0,
+        "research_watch": 0,
+        "research_watch_strict": 0,
+        "research_macd_antipump": 0,
+        "research_macd_confirmation": 0,
+        "research_breakout_volume_trend": 0,
+        "research_sparse_volume_ignition": 0,
+        "research_trend_runner": 0,
+        "research_temporal_recovery": 0,
+        "research_v33_flow_continuation": 0,
+        "research_v33_cost_aware_breakout": 0,
+        "research_unconfirmed_fresh_momentum": 0,
+        "research_temporal_recovery_tp4": 0,
+        "research_loss_cooldown_6h": 0,
+        "research_loss_cooldown_12h": 0,
+        "research_loss_cooldown_24h": 0,
+        "research_loss_cooldown_48h": 0
+      },
+      "macd_research_coverage": {
+        "5m": 0,
+        "15m": 0,
+        "1h_completed": 0,
+        "market_tokens_analyzed": 183,
+        "sampled_candidates": 40,
+        "market_unavailability_by_reason": {
+          "5m": {
+            "insufficient_traded_bars": 175,
+            "missing_initial_price": 7,
+            "too_many_consecutive_missing_bars": 1
+          },
+          "15m": {
+            "insufficient_traded_bars": 164,
+            "missing_initial_price": 19
+          },
+          "1h_completed": {
+            "insufficient_completed_clock_hours": 19,
+            "sparse_recent_trade_hours": 34,
+            "stale_completed_hour": 130
+          }
+        },
+        "candidate_unavailability_by_reason": {
+          "5m": {
+            "insufficient_traded_bars": 36,
+            "missing_initial_price": 3,
+            "too_many_consecutive_missing_bars": 1
+          },
+          "15m": {
+            "insufficient_traded_bars": 27,
+            "missing_initial_price": 13
+          },
+          "1h_completed": {
+            "insufficient_completed_clock_hours": 13,
+            "sparse_recent_trade_hours": 16,
+            "stale_completed_hour": 11
+          }
+        },
+        "research_only": true,
+        "thresholds_modified": false
+      },
+      "breakout_research": {
+        "measured": 2,
+        "eligible_from_transactions": 0,
+        "eligible_after_shadow_gates": 0,
+        "rejection_reasons": {
+          "consolidation_too_wide": 2,
+          "insufficient_buy_transactions": 2,
+          "insufficient_recent_trades": 2,
+          "insufficient_recent_volume": 2,
+          "outside_early_breakout_zone": 2,
+          "volume_not_accelerating": 2,
+          "weak_buying_pressure": 2,
+          "already_reversing_from_peak": 1
+        },
+        "qualified_samples": []
+      },
+      "v33_cost_breakout_research": {
+        "mode": "RESEARCH_ONLY",
+        "paper_champion_unchanged": true,
+        "measured": 40,
+        "eligible_after_cost_gate": 0,
+        "eligible_after_shadow_gates": 0,
+        "fresh_quote_ready": 0,
+        "rejections": {
+          "missing_observed_breakout_features": 38,
+          "missing_same_scan_breakout": 38,
+          "insufficient_observed_turnover": 2,
+          "original_breakout_entry_not_eligible": 2,
+          "too_late_or_no_early_breakout": 2,
+          "weak_activity_acceleration": 2,
+          "weak_buy_pressure": 2,
+          "wide_consolidation": 2,
+          "already_reversing": 1
+        },
+        "modeled_friction_per_side_pct": 1.5,
+        "execution_parity_verified": false
+      },
+      "v33_flow_research": {
+        "mode": "RESEARCH_ONLY",
+        "paper_champion_unchanged": true,
+        "measured": 40,
+        "has_observed_market_data": 2,
+        "observed_pressure_ready": 0,
+        "eligible_after_common_shadow_gates": 0,
+        "fresh_price_quote_ready": 0,
+        "rejections": {
+          "insufficient_observed_swaps": 40,
+          "weak_trade_activity": 40,
+          "weak_recent_buy_pressure": 39,
+          "missing_or_overheated_momentum": 38,
+          "stale_or_future_quote": 38,
+          "late_four_hour_chase": 12
+        },
+        "pool_liquidity_verified": false,
+        "execution_parity_verified": false
+      },
+      "most_common_rejection_gates": {
+        "temporal_recovery": 40,
+        "quote_continuity": 38,
+        "v31_activity": 38,
+        "v31_age": 38,
+        "late_spike": 2
+      },
+      "temporal_recovery_research": {
+        "compared_current_candidates": 12,
+        "recovered_this_cycle": 0,
+        "recovered_total": 51,
+        "recent_examples": [
+          {
+            "at": "2026-12-06T14:59:41.026500+00:00",
+            "address": "0x7a15ff7b396ec76268d9d0dd0e5821e41841f768",
+            "symbol": "TSLA",
+            "previous_age_sec": 343.9,
+            "current_age_sec": 235.2,
+            "previous_score": 95.1,
+            "current_score": 83.3,
+            "previous_impulse": 20.0,
+            "current_impulse": 20.0,
+            "quote_advanced": true,
+            "research_only": true,
+            "current_gates": []
+          },
+          {
+            "at": "2026-12-08T15:52:07.329242+00:00",
+            "address": "0x0d3ec7134ac8708a891773b35329555c24a3bad6",
+            "symbol": "DBN",
+            "previous_age_sec": 328.5,
+            "current_age_sec": 144.5,
+            "previous_score": 83.1,
+            "current_score": 79.6,
+            "previous_impulse": 18.2,
+            "current_impulse": 7.3,
+            "quote_advanced": true,
+            "research_only": true,
+            "current_gates": []
+          },
+          {
+            "at": "2026-12-10T13:49:21.317229+00:00",
+            "address": "0x9d4df8f0d3c294d8168d97455e947706ffdf8991",
+            "symbol": "SDX",
+            "previous_age_sec": 471.6,
+            "current_age_sec": 95.4,
+            "previous_score": 73.5,
+            "current_score": 69.3,
+            "previous_impulse": 20.0,
+            "current_impulse": 19.6,
+            "quote_advanced": true,
+            "research_only": true,
+            "current_gates": []
+          }
+        ],
+        "paper_only": true,
+        "changes_champion": false,
+        "entry_requires_current_fresh_quote": true
+      },
+      "missed_pump_learning": {
+        "research_only": true,
+        "active_policy_count": 0,
+        "forward_qualified": {},
+        "paper_champion_unchanged": true
+      },
+      "strategy_evolution": {
+        "active_experiments": 0,
+        "tracked_experiments": 0,
+        "qualified": {},
+        "research_only": true,
+        "paper_champion_unchanged": true
+      },
+      "trend_runner_research": {
+        "entry_reference": "same_entry_filters_as_baseline",
+        "open": 2,
+        "open_after_first_take": 1,
+        "closed_trade_rows": 424,
+        "valid_closed": 200,
+        "partial_legs_are_not_closed_trades": true,
+        "paper_only": true
+      }
+    },
+    {
+      "at": "2026-12-12T07:52:06.465725+00:00",
+      "market_tokens_with_quote": 183,
+      "sampled_candidates": 40,
+      "all_candidate_phases": {
+        "WATCH": 3,
+        "NO": 180
+      },
+      "sampled_candidate_phases": {
+        "WATCH": 3,
+        "NO": 37
+      },
+      "policy_qualified": {
+        "baseline": 0,
+        "quality": 0,
+        "momentum": 0,
+        "selective": 0,
+        "score": 0,
+        "quality_plus": 0,
+        "research_watch": 0,
+        "research_watch_strict": 0,
+        "research_macd_antipump": 0,
+        "research_macd_confirmation": 0,
+        "research_breakout_volume_trend": 0,
+        "research_sparse_volume_ignition": 0,
+        "research_trend_runner": 0,
+        "research_temporal_recovery": 0,
+        "research_v33_flow_continuation": 0,
+        "research_v33_cost_aware_breakout": 0,
+        "research_unconfirmed_fresh_momentum": 0,
+        "research_temporal_recovery_tp4": 0,
+        "research_loss_cooldown_6h": 0,
+        "research_loss_cooldown_12h": 0,
+        "research_loss_cooldown_24h": 0,
+        "research_loss_cooldown_48h": 0
+      },
+      "policy_quote_ready": {
+        "baseline": 0,
+        "quality": 0,
+        "momentum": 0,
+        "selective": 0,
+        "score": 0,
+        "quality_plus": 0,
+        "research_watch": 0,
+        "research_watch_strict": 0,
+        "research_macd_antipump": 0,
+        "research_macd_confirmation": 0,
+        "research_breakout_volume_trend": 0,
+        "research_sparse_volume_ignition": 0,
+        "research_trend_runner": 0,
+        "research_temporal_recovery": 0,
+        "research_v33_flow_continuation": 0,
+        "research_v33_cost_aware_breakout": 0,
+        "research_unconfirmed_fresh_momentum": 0,
+        "research_temporal_recovery_tp4": 0,
+        "research_loss_cooldown_6h": 0,
+        "research_loss_cooldown_12h": 0,
+        "research_loss_cooldown_24h": 0,
+        "research_loss_cooldown_48h": 0
+      },
+      "macd_research_coverage": {
+        "5m": 0,
+        "15m": 0,
+        "1h_completed": 0,
+        "market_tokens_analyzed": 183,
+        "sampled_candidates": 40,
+        "market_unavailability_by_reason": {
+          "5m": {
+            "insufficient_traded_bars": 175,
+            "missing_initial_price": 7,
+            "too_many_consecutive_missing_bars": 1
+          },
+          "15m": {
+            "insufficient_traded_bars": 164,
+            "missing_initial_price": 19
+          },
+          "1h_completed": {
+            "insufficient_completed_clock_hours": 19,
+            "sparse_recent_trade_hours": 34,
+            "stale_completed_hour": 130
+          }
+        },
+        "candidate_unavailability_by_reason": {
+          "5m": {
+            "insufficient_traded_bars": 36,
+            "missing_initial_price": 3,
+            "too_many_consecutive_missing_bars": 1
+          },
+          "15m": {
+            "insufficient_traded_bars": 27,
+            "missing_initial_price": 13
+          },
+          "1h_completed": {
+            "insufficient_completed_clock_hours": 13,
+            "sparse_recent_trade_hours": 14,
+            "stale_completed_hour": 13
+          }
+        },
+        "research_only": true,
+        "thresholds_modified": false
+      },
+      "breakout_research": {
+        "measured": 2,
+        "eligible_from_transactions": 0,
+        "eligible_after_shadow_gates": 0,
+        "rejection_reasons": {
+          "consolidation_too_wide": 2,
+          "insufficient_buy_transactions": 2,
+          "insufficient_recent_trades": 2,
+          "insufficient_recent_volume": 2,
+          "outside_early_breakout_zone": 2,
+          "volume_not_accelerating": 2,
+          "weak_buying_pressure": 2,
+          "already_reversing_from_peak": 1
+        },
+        "qualified_samples": []
+      },
+      "v33_cost_breakout_research": {
+        "mode": "RESEARCH_ONLY",
+        "paper_champion_unchanged": true,
+        "measured": 40,
+        "eligible_after_cost_gate": 0,
+        "eligible_after_shadow_gates": 0,
+        "fresh_quote_ready": 0,
+        "rejections": {
+          "missing_observed_breakout_features": 38,
+          "missing_same_scan_breakout": 38,
+          "insufficient_observed_turnover": 2,
+          "original_breakout_entry_not_eligible": 2,
+          "too_late_or_no_early_breakout": 2,
+          "weak_activity_acceleration": 2,
+          "weak_buy_pressure": 2,
+          "wide_consolidation": 2,
+          "already_reversing": 1
+        },
+        "modeled_friction_per_side_pct": 1.5,
+        "execution_parity_verified": false
+      },
+      "v33_flow_research": {
+        "mode": "RESEARCH_ONLY",
+        "paper_champion_unchanged": true,
+        "measured": 40,
+        "has_observed_market_data": 2,
+        "observed_pressure_ready": 0,
+        "eligible_after_common_shadow_gates": 0,
+        "fresh_price_quote_ready": 0,
+        "rejections": {
+          "insufficient_observed_swaps": 40,
+          "weak_trade_activity": 40,
+          "weak_recent_buy_pressure": 39,
+          "missing_or_overheated_momentum": 38,
+          "stale_or_future_quote": 38,
+          "late_four_hour_chase": 12
+        },
+        "pool_liquidity_verified": false,
+        "execution_parity_verified": false
+      },
+      "most_common_rejection_gates": {
+        "temporal_recovery": 40,
+        "quote_continuity": 38,
+        "v31_activity": 38,
+        "v31_age": 38,
+        "late_spike": 2
+      },
+      "temporal_recovery_research": {
+        "compared_current_candidates": 10,
+        "recovered_this_cycle": 0,
+        "recovered_total": 51,
+        "recent_examples": [
+          {
+            "at": "2026-12-06T14:59:41.026500+00:00",
+            "address": "0x7a15ff7b396ec76268d9d0dd0e5821e41841f768",
+            "symbol": "TSLA",
+            "previous_age_sec": 343.9,
+            "current_age_sec": 235.2,
+            "previous_score": 95.1,
+            "current_score": 83.3,
+            "previous_impulse": 20.0,
+            "current_impulse": 20.0,
+            "quote_advanced": true,
+            "research_only": true,
+            "current_gates": []
+          },
+          {
+            "at": "2026-12-08T15:52:07.329242+00:00",
+            "address": "0x0d3ec7134ac8708a891773b35329555c24a3bad6",
+            "symbol": "DBN",
+            "previous_age_sec": 328.5,
+            "current_age_sec": 144.5,
+            "previous_score": 83.1,
+            "current_score": 79.6,
+            "previous_impulse": 18.2,
+            "current_impulse": 7.3,
+            "quote_advanced": true,
+            "research_only": true,
+            "current_gates": []
+          },
+          {
+            "at": "2026-12-10T13:49:21.317229+00:00",
+            "address": "0x9d4df8f0d3c294d8168d97455e947706ffdf8991",
+            "symbol": "SDX",
+            "previous_age_sec": 471.6,
+            "current_age_sec": 95.4,
+            "previous_score": 73.5,
+            "current_score": 69.3,
+            "previous_impulse": 20.0,
+            "current_impulse": 19.6,
+            "quote_advanced": true,
+            "research_only": true,
+            "current_gates": []
+          }
+        ],
+        "paper_only": true,
+        "changes_champion": false,
+        "entry_requires_current_fresh_quote": true
+      },
+      "missed_pump_learning": {
+        "research_only": true,
+        "active_policy_count": 0,
+        "forward_qualified": {},
+        "paper_champion_unchanged": true
+      },
+      "strategy_evolution": {
+        "active_experiments": 0,
+        "tracked_experiments": 0,
+        "qualified": {},
+        "research_only": true,
+        "paper_champion_unchanged": true
+      },
+      "trend_runner_research": {
+        "entry_reference": "same_entry_filters_as_baseline",
+        "open": 2,
+        "open_after_first_take": 1,
+        "closed_trade_rows": 424,
+        "valid_closed": 200,
+        "partial_legs_are_not_closed_trades": true,
+        "paper_only": true
+      }
+    },
+    {
+      "at": "2026-12-12T07:53:06.184343+00:00",
+      "market_tokens_with_quote": 183,
+      "sampled_candidates": 40,
+      "all_candidate_phases": {
+        "WATCH": 3,
+        "NO": 180
+      },
+      "sampled_candidate_phases": {
+        "WATCH": 3,
+        "NO": 37
+      },
+      "policy_qualified": {
+        "baseline": 0,
+        "quality": 0,
+        "momentum": 0,
+        "selective": 0,
+        "score": 0,
+        "quality_plus": 0,
+        "research_watch": 0,
+        "research_watch_strict": 0,
+        "research_macd_antipump": 0,
+        "research_macd_confirmation": 0,
+        "research_breakout_volume_trend": 0,
+        "research_sparse_volume_ignition": 0,
+        "research_trend_runner": 0,
+        "research_temporal_recovery": 0,
+        "research_v33_flow_continuation": 0,
+        "research_v33_cost_aware_breakout": 0,
+        "research_unconfirmed_fresh_momentum": 0,
+        "research_temporal_recovery_tp4": 0,
+        "research_loss_cooldown_6h": 0,
+        "research_loss_cooldown_12h": 0,
+        "research_loss_cooldown_24h": 0,
+        "research_loss_cooldown_48h": 0
+      },
+      "policy_quote_ready": {
+        "baseline": 0,
+        "quality": 0,
+        "momentum": 0,
+        "selective": 0,
+        "score": 0,
+        "quality_plus": 0,
+        "research_watch": 0,
+        "research_watch_strict": 0,
+        "research_macd_antipump": 0,
+        "research_macd_confirmation": 0,
+        "research_breakout_volume_trend": 0,
+        "research_sparse_volume_ignition": 0,
+        "research_trend_runner": 0,
+        "research_temporal_recovery": 0,
+        "research_v33_flow_continuation": 0,
+        "research_v33_cost_aware_breakout": 0,
+        "research_unconfirmed_fresh_momentum": 0,
+        "research_temporal_recovery_tp4": 0,
+        "research_loss_cooldown_6h": 0,
+        "research_loss_cooldown_12h": 0,
+        "research_loss_cooldown_24h": 0,
+        "research_loss_cooldown_48h": 0
+      },
+      "macd_research_coverage": {
+        "5m": 0,
+        "15m": 0,
+        "1h_completed": 0,
+        "market_tokens_analyzed": 183,
+        "sampled_candidates": 40,
+        "market_unavailability_by_reason": {
+          "5m": {
+            "insufficient_traded_bars": 175,
+            "missing_initial_price": 7,
+            "too_many_consecutive_missing_bars": 1
+          },
+          "15m": {
+            "insufficient_traded_bars": 164,
+            "missing_initial_price": 19
+          },
+          "1h_completed": {
+            "insufficient_completed_clock_hours": 19,
+            "sparse_recent_trade_hours": 34,
+            "stale_completed_hour": 130
+          }
+        },
+        "candidate_unavailability_by_reason": {
+          "5m": {
+            "insufficient_traded_bars": 36,
+            "missing_initial_price": 3,
+            "too_many_consecutive_missing_bars": 1
+          },
+          "15m": {
+            "insufficient_traded_bars": 28,
+            "missing_initial_price": 12
+          },
+          "1h_completed": {
+            "insufficient_completed_clock_hours": 12,
+            "sparse_recent_trade_hours": 13,
+            "stale_completed_hour": 15
+          }
+        },
+        "research_only": true,
+        "thresholds_modified": false
+      },
+      "breakout_research": {
+        "measured": 3,
+        "eligible_from_transactions": 0,
+        "eligible_after_shadow_gates": 0,
+        "rejection_reasons": {
+          "consolidation_too_wide": 3,
+          "insufficient_buy_transactions": 3,
+          "insufficient_recent_trades": 3,
+          "insufficient_recent_volume": 3,
+          "outside_early_breakout_zone": 3,
+          "volume_not_accelerating": 3,
+          "weak_buying_pressure": 3,
+          "recent_price_momentum_not_confirmed": 2
+        },
+        "qualified_samples": []
+      },
+      "v33_cost_breakout_research": {
+        "mode": "RESEARCH_ONLY",
+        "paper_champion_unchanged": true,
+        "measured": 40,
+        "eligible_after_cost_gate": 0,
+        "eligible_after_shadow_gates": 0,
+        "fresh_quote_ready": 0,
+        "rejections": {
+          "missing_observed_breakout_features": 37,
+          "missing_same_scan_breakout": 37,
+          "insufficient_observed_turnover": 3,
+          "original_breakout_entry_not_eligible": 3,
+          "too_late_or_no_early_breakout": 3,
+          "weak_activity_acceleration": 3,
+          "weak_buy_pressure": 3,
+          "wide_consolidation": 3,
+          "already_reversing": 1
+        },
+        "modeled_friction_per_side_pct": 1.5,
+        "execution_parity_verified": false
+      },
+      "v33_flow_research": {
+        "mode": "RESEARCH_ONLY",
+        "paper_champion_unchanged": true,
+        "measured": 40,
+        "has_observed_market_data": 1,
+        "observed_pressure_ready": 0,
+        "eligible_after_common_shadow_gates": 0,
+        "fresh_price_quote_ready": 0,
+        "rejections": {
+          "insufficient_observed_swaps": 40,
+          "weak_trade_activity": 40,
+          "stale_or_future_quote": 39,
+          "weak_recent_buy_pressure": 39,
+          "missing_or_overheated_momentum": 38,
+          "late_four_hour_chase": 12
+        },
+        "pool_liquidity_verified": false,
+        "execution_parity_verified": false
+      },
+      "most_common_rejection_gates": {
+        "temporal_recovery": 40,
+        "v31_activity": 38,
+        "quote_continuity": 37,
+        "v31_age": 37,
+        "late_spike": 2
+      },
+      "temporal_recovery_research": {
+        "compared_current_candidates": 10,
+        "recovered_this_cycle": 0,
+        "recovered_total": 51,
+        "recent_examples": [
+          {
+            "at": "2026-12-06T14:59:41.026500+00:00",
+            "address": "0x7a15ff7b396ec76268d9d0dd0e5821e41841f768",
+            "symbol": "TSLA",
+            "previous_age_sec": 343.9,
+            "current_age_sec": 235.2,
+            "previous_score": 95.1,
+            "current_score": 83.3,
+            "previous_impulse": 20.0,
+            "current_impulse": 20.0,
+            "quote_advanced": true,
+            "research_only": true,
+            "current_gates": []
+          },
+          {
+            "at": "2026-12-08T15:52:07.329242+00:00",
+            "address": "0x0d3ec7134ac8708a891773b35329555c24a3bad6",
+            "symbol": "DBN",
+            "previous_age_sec": 328.5,
+            "current_age_sec": 144.5,
+            "previous_score": 83.1,
+            "current_score": 79.6,
+            "previous_impulse": 18.2,
+            "current_impulse": 7.3,
+            "quote_advanced": true,
+            "research_only": true,
+            "current_gates": []
+          },
+          {
+            "at": "2026-12-10T13:49:21.317229+00:00",
+            "address": "0x9d4df8f0d3c294d8168d97455e947706ffdf8991",
+            "symbol": "SDX",
+            "previous_age_sec": 471.6,
+            "current_age_sec": 95.4,
+            "previous_score": 73.5,
+            "current_score": 69.3,
+            "previous_impulse": 20.0,
+            "current_impulse": 19.6,
+            "quote_advanced": true,
+            "research_only": true,
+            "current_gates": []
+          }
+        ],
+        "paper_only": true,
+        "changes_champion": false,
+        "entry_requires_current_fresh_quote": true
+      },
+      "missed_pump_learning": {
+        "research_only": true,
+        "active_policy_count": 0,
+        "forward_qualified": {},
+        "paper_champion_unchanged": true
+      },
+      "strategy_evolution": {
+        "active_experiments": 0,
+        "tracked_experiments": 0,
+        "qualified": {},
+        "research_only": true,
+        "paper_champion_unchanged": true
+      },
+      "trend_runner_research": {
+        "entry_reference": "same_entry_filters_as_baseline",
+        "open": 2,
+        "open_after_first_take": 1,
+        "closed_trade_rows": 424,
+        "valid_closed": 200,
+        "partial_legs_are_not_closed_trades": true,
+        "paper_only": true
+      }
+    },
+    {
+      "at": "2026-12-12T07:54:00.136763+00:00",
+      "market_tokens_with_quote": 183,
+      "sampled_candidates": 40,
+      "all_candidate_phases": {
+        "WATCH": 3,
+        "NO": 180
+      },
+      "sampled_candidate_phases": {
+        "WATCH": 3,
+        "NO": 37
+      },
+      "policy_qualified": {
+        "baseline": 0,
+        "quality": 0,
+        "momentum": 0,
+        "selective": 0,
+        "score": 0,
+        "quality_plus": 0,
+        "research_watch": 0,
+        "research_watch_strict": 0,
+        "research_macd_antipump": 0,
+        "research_macd_confirmation": 0,
+        "research_breakout_volume_trend": 0,
+        "research_sparse_volume_ignition": 0,
+        "research_trend_runner": 0,
+        "research_temporal_recovery": 0,
+        "research_v33_flow_continuation": 0,
+        "research_v33_cost_aware_breakout": 0,
+        "research_unconfirmed_fresh_momentum": 0,
+        "research_temporal_recovery_tp4": 0,
+        "research_loss_cooldown_6h": 0,
+        "research_loss_cooldown_12h": 0,
+        "research_loss_cooldown_24h": 0,
+        "research_loss_cooldown_48h": 0
+      },
+      "policy_quote_ready": {
+        "baseline": 0,
+        "quality": 0,
+        "momentum": 0,
+        "selective": 0,
+        "score": 0,
+        "quality_plus": 0,
+        "research_watch": 0,
+        "research_watch_strict": 0,
+        "research_macd_antipump": 0,
+        "research_macd_confirmation": 0,
+        "research_breakout_volume_trend": 0,
+        "research_sparse_volume_ignition": 0,
+        "research_trend_runner": 0,
+        "research_temporal_recovery": 0,
+        "research_v33_flow_continuation": 0,
+        "research_v33_cost_aware_breakout": 0,
+        "research_unconfirmed_fresh_momentum": 0,
+        "research_temporal_recovery_tp4": 0,
+        "research_loss_cooldown_6h": 0,
+        "research_loss_cooldown_12h": 0,
+        "research_loss_cooldown_24h": 0,
+        "research_loss_cooldown_48h": 0
+      },
+      "macd_research_coverage": {
+        "5m": 0,
+        "15m": 0,
+        "1h_completed": 0,
+        "market_tokens_analyzed": 183,
+        "sampled_candidates": 40,
+        "market_unavailability_by_reason": {
+          "5m": {
+            "insufficient_traded_bars": 175,
+            "missing_initial_price": 7,
+            "too_many_consecutive_missing_bars": 1
+          },
+          "15m": {
+            "insufficient_traded_bars": 164,
+            "missing_initial_price": 19
+          },
+          "1h_completed": {
+            "insufficient_completed_clock_hours": 19,
+            "sparse_recent_trade_hours": 34,
+            "stale_completed_hour": 130
+          }
+        },
+        "candidate_unavailability_by_reason": {
+          "5m": {
+            "insufficient_traded_bars": 36,
+            "missing_initial_price": 3,
+            "too_many_consecutive_missing_bars": 1
+          },
+          "15m": {
+            "insufficient_traded_bars": 28,
+            "missing_initial_price": 12
+          },
+          "1h_completed": {
+            "insufficient_completed_clock_hours": 12,
+            "sparse_recent_trade_hours": 12,
+            "stale_completed_hour": 16
+          }
+        },
+        "research_only": true,
+        "thresholds_modified": false
+      },
+      "breakout_research": {
+        "measured": 4,
+        "eligible_from_transactions": 0,
+        "eligible_after_shadow_gates": 0,
+        "rejection_reasons": {
+          "insufficient_recent_trades": 4,
+          "volume_not_accelerating": 4,
+          "consolidation_too_wide": 3,
+          "insufficient_buy_transactions": 3,
+          "insufficient_recent_volume": 3,
+          "outside_early_breakout_zone": 3,
+          "recent_price_momentum_not_confirmed": 3,
+          "weak_buying_pressure": 3
+        },
+        "qualified_samples": []
+      },
+      "v33_cost_breakout_research": {
+        "mode": "RESEARCH_ONLY",
+        "paper_champion_unchanged": true,
+        "measured": 40,
+        "eligible_after_cost_gate": 0,
+        "eligible_after_shadow_gates": 0,
+        "fresh_quote_ready": 0,
+        "rejections": {
+          "missing_observed_breakout_features": 36,
+          "missing_same_scan_breakout": 36,
+          "insufficient_observed_turnover": 4,
+          "original_breakout_entry_not_eligible": 4,
+          "weak_activity_acceleration": 4,
+          "too_late_or_no_early_breakout": 3,
+          "weak_buy_pressure": 3,
+          "wide_consolidation": 3,
+          "already_reversing": 1
+        },
+        "modeled_friction_per_side_pct": 1.5,
+        "execution_parity_verified": false
+      },
+      "v33_flow_research": {
+        "mode": "RESEARCH_ONLY",
+        "paper_champion_unchanged": true,
+        "measured": 40,
+        "has_observed_market_data": 1,
+        "observed_pressure_ready": 0,
+        "eligible_after_common_shadow_gates": 0,
+        "fresh_price_quote_ready": 0,
+        "rejections": {
+          "insufficient_observed_swaps": 39,
+          "stale_or_future_quote": 39,
+          "weak_trade_activity": 39,
+          "missing_or_overheated_momentum": 38,
+          "weak_recent_buy_pressure": 38,
+          "late_four_hour_chase": 11
+        },
+        "pool_liquidity_verified": false,
+        "execution_parity_verified": false
+      },
+      "most_common_rejection_gates": {
+        "temporal_recovery": 39,
+        "v31_activity": 38,
+        "quote_continuity": 36,
+        "v31_age": 36,
+        "late_spike": 2
+      },
+      "temporal_recovery_research": {
+        "compared_current_candidates": 9,
+        "recovered_this_cycle": 0,
+        "recovered_total": 51,
+        "recent_examples": [
+          {
+            "at": "2026-12-06T14:59:41.026500+00:00",
+            "address": "0x7a15ff7b396ec76268d9d0dd0e5821e41841f768",
+            "symbol": "TSLA",
+            "previous_age_sec": 343.9,
+            "current_age_sec": 235.2,
+            "previous_score": 95.1,
+            "current_score": 83.3,
+            "previous_impulse": 20.0,
+            "current_impulse": 20.0,
+            "quote_advanced": true,
+            "research_only": true,
+            "current_gates": []
+          },
+          {
+            "at": "2026-12-08T15:52:07.329242+00:00",
+            "address": "0x0d3ec7134ac8708a891773b35329555c24a3bad6",
+            "symbol": "DBN",
+            "previous_age_sec": 328.5,
+            "current_age_sec": 144.5,
+            "previous_score": 83.1,
+            "current_score": 79.6,
+            "previous_impulse": 18.2,
+            "current_impulse": 7.3,
+            "quote_advanced": true,
+            "research_only": true,
+            "current_gates": []
+          },
+          {
+            "at": "2026-12-10T13:49:21.317229+00:00",
+            "address": "0x9d4df8f0d3c294d8168d97455e947706ffdf8991",
+            "symbol": "SDX",
+            "previous_age_sec": 471.6,
+            "current_age_sec": 95.4,
+            "previous_score": 73.5,
+            "current_score": 69.3,
+            "previous_impulse": 20.0,
+            "current_impulse": 19.6,
+            "quote_advanced": true,
+            "research_only": true,
+            "current_gates": []
+          }
+        ],
+        "paper_only": true,
+        "changes_champion": false,
+        "entry_requires_current_fresh_quote": true
+      },
+      "missed_pump_learning": {
+        "research_only": true,
+        "active_policy_count": 0,
+        "forward_qualified": {},
+        "paper_champion_unchanged": true
+      },
+      "strategy_evolution": {
+        "active_experiments": 0,
+        "tracked_experiments": 0,
+        "qualified": {},
+        "research_only": true,
+        "paper_champion_unchanged": true
+      },
+      "trend_runner_research": {
+        "entry_reference": "same_entry_filters_as_baseline",
+        "open": 2,
+        "open_after_first_take": 1,
+        "closed_trade_rows": 424,
+        "valid_closed": 200,
+        "partial_legs_are_not_closed_trades": true,
+        "paper_only": true
+      }
+    },
+    {
+      "at": "2026-12-12T07:55:01.151968+00:00",
+      "market_tokens_with_quote": 184,
+      "sampled_candidates": 40,
+      "all_candidate_phases": {
+        "IGNITION": 1,
+        "WATCH": 3,
+        "NO": 180
+      },
+      "sampled_candidate_phases": {
+        "IGNITION": 1,
+        "WATCH": 3,
+        "NO": 36
+      },
+      "policy_qualified": {
+        "baseline": 0,
+        "quality": 0,
+        "momentum": 0,
+        "selective": 0,
+        "score": 0,
+        "quality_plus": 0,
+        "research_watch": 0,
+        "research_watch_strict": 0,
+        "research_macd_antipump": 0,
+        "research_macd_confirmation": 0,
+        "research_breakout_volume_trend": 0,
+        "research_sparse_volume_ignition": 0,
+        "research_trend_runner": 0,
+        "research_temporal_recovery": 0,
+        "research_v33_flow_continuation": 0,
+        "research_v33_cost_aware_breakout": 0,
+        "research_unconfirmed_fresh_momentum": 0,
+        "research_temporal_recovery_tp4": 0,
+        "research_loss_cooldown_6h": 0,
+        "research_loss_cooldown_12h": 0,
+        "research_loss_cooldown_24h": 0,
+        "research_loss_cooldown_48h": 0
+      },
+      "policy_quote_ready": {
+        "baseline": 0,
+        "quality": 0,
+        "momentum": 0,
+        "selective": 0,
+        "score": 0,
+        "quality_plus": 0,
+        "research_watch": 0,
+        "research_watch_strict": 0,
+        "research_macd_antipump": 0,
+        "research_macd_confirmation": 0,
+        "research_breakout_volume_trend": 0,
+        "research_sparse_volume_ignition": 0,
+        "research_trend_runner": 0,
+        "research_temporal_recovery": 0,
+        "research_v33_flow_continuation": 0,
+        "research_v33_cost_aware_breakout": 0,
+        "research_unconfirmed_fresh_momentum": 0,
+        "research_temporal_recovery_tp4": 0,
+        "research_loss_cooldown_6h": 0,
+        "research_loss_cooldown_12h": 0,
+        "research_loss_cooldown_24h": 0,
+        "research_loss_cooldown_48h": 0
+      },
+      "macd_research_coverage": {
+        "5m": 0,
+        "15m": 0,
+        "1h_completed": 0,
+        "market_tokens_analyzed": 184,
+        "sampled_candidates": 40,
+        "market_unavailability_by_reason": {
+          "5m": {
+            "insufficient_traded_bars": 175,
+            "missing_initial_price": 8,
+            "too_many_consecutive_missing_bars": 1
+          },
+          "15m": {
+            "insufficient_traded_bars": 164,
+            "missing_initial_price": 20
+          },
+          "1h_completed": {
+            "insufficient_completed_clock_hours": 19,
+            "no_completed_observed_trades": 1,
+            "sparse_recent_trade_hours": 35,
+            "stale_completed_hour": 129
+          }
+        },
+        "candidate_unavailability_by_reason": {
+          "5m": {
+            "insufficient_traded_bars": 35,
+            "missing_initial_price": 4,
+            "too_many_consecutive_missing_bars": 1
+          },
+          "15m": {
+            "insufficient_traded_bars": 27,
+            "missing_initial_price": 13
+          },
+          "1h_completed": {
+            "insufficient_completed_clock_hours": 12,
+            "no_completed_observed_trades": 1,
+            "sparse_recent_trade_hours": 12,
+            "stale_completed_hour": 15
+          }
+        },
+        "research_only": true,
+        "thresholds_modified": false
+      },
+      "breakout_research": {
+        "measured": 3,
+        "eligible_from_transactions": 0,
+        "eligible_after_shadow_gates": 0,
+        "rejection_reasons": {
+          "insufficient_recent_trades": 2,
+          "volume_not_accelerating": 2,
+          "consolidation_too_wide": 1,
+          "insufficient_base_trades": 1,
+          "insufficient_buy_transactions": 1,
+          "insufficient_recent_volume": 1,
+          "outside_early_breakout_zone": 1,
+          "recent_price_momentum_not_confirmed": 1
+        },
+        "qualified_samples": []
+      },
+      "v33_cost_breakout_research": {
+        "mode": "RESEARCH_ONLY",
+        "paper_champion_unchanged": true,
+        "measured": 40,
+        "eligible_after_cost_gate": 0,
+        "eligible_after_shadow_gates": 0,
+        "fresh_quote_ready": 0,
+        "rejections": {
+          "missing_observed_breakout_features": 38,
+          "missing_same_scan_breakout": 37,
+          "original_breakout_entry_not_eligible": 3,
+          "weak_activity_acceleration": 2,
+          "insufficient_observed_turnover": 1,
+          "too_late_or_no_early_breakout": 1,
+          "weak_buy_pressure": 1,
+          "wide_consolidation": 1
+        },
+        "modeled_friction_per_side_pct": 1.5,
+        "execution_parity_verified": false
+      },
+      "v33_flow_research": {
+        "mode": "RESEARCH_ONLY",
+        "paper_champion_unchanged": true,
+        "measured": 40,
+        "has_observed_market_data": 2,
+        "observed_pressure_ready": 0,
+        "eligible_after_common_shadow_gates": 0,
+        "fresh_price_quote_ready": 0,
+        "rejections": {
+          "insufficient_observed_swaps": 39,
+          "weak_trade_activity": 39,
+          "missing_or_overheated_momentum": 38,
+          "stale_or_future_quote": 38,
+          "weak_recent_buy_pressure": 36,
+          "late_four_hour_chase": 10
+        },
+        "pool_liquidity_verified": false,
+        "execution_parity_verified": false
+      },
+      "most_common_rejection_gates": {
+        "temporal_recovery": 39,
+        "v31_activity": 38,
+        "quote_continuity": 37,
+        "v31_age": 37,
+        "late_spike": 2
+      },
+      "temporal_recovery_research": {
+        "compared_current_candidates": 11,
+        "recovered_this_cycle": 0,
+        "recovered_total": 51,
+        "recent_examples": [
+          {
+            "at": "2026-12-06T14:59:41.026500+00:00",
+            "address": "0x7a15ff7b396ec76268d9d0dd0e5821e41841f768",
+            "symbol": "TSLA",
+            "previous_age_sec": 343.9,
+            "current_age_sec": 235.2,
+            "previous_score": 95.1,
+            "current_score": 83.3,
+            "previous_impulse": 20.0,
+            "current_impulse": 20.0,
+            "quote_advanced": true,
+            "research_only": true,
+            "current_gates": []
+          },
+          {
+            "at": "2026-12-08T15:52:07.329242+00:00",
+            "address": "0x0d3ec7134ac8708a891773b35329555c24a3bad6",
+            "symbol": "DBN",
+            "previous_age_sec": 328.5,
+            "current_age_sec": 144.5,
+            "previous_score": 83.1,
+            "current_score": 79.6,
+            "previous_impulse": 18.2,
+            "current_impulse": 7.3,
+            "quote_advanced": true,
+            "research_only": true,
+            "current_gates": []
+          },
+          {
+            "at": "2026-12-10T13:49:21.317229+00:00",
+            "address": "0x9d4df8f0d3c294d8168d97455e947706ffdf8991",
+            "symbol": "SDX",
+            "previous_age_sec": 471.6,
+            "current_age_sec": 95.4,
+            "previous_score": 73.5,
+            "current_score": 69.3,
+            "previous_impulse": 20.0,
+            "current_impulse": 19.6,
+            "quote_advanced": true,
+            "research_only": true,
+            "current_gates": []
+          }
+        ],
+        "paper_only": true,
+        "changes_champion": false,
+        "entry_requires_current_fresh_quote": true
+      },
+      "missed_pump_learning": {
+        "research_only": true,
+        "active_policy_count": 0,
+        "forward_qualified": {},
+        "paper_champion_unchanged": true
+      },
+      "strategy_evolution": {
+        "active_experiments": 0,
+        "tracked_experiments": 0,
+        "qualified": {},
+        "research_only": true,
+        "paper_champion_unchanged": true
+      },
+      "trend_runner_research": {
+        "entry_reference": "same_entry_filters_as_baseline",
+        "open": 2,
+        "open_after_first_take": 1,
+        "closed_trade_rows": 424,
+        "valid_closed": 200,
+        "partial_legs_are_not_closed_trades": true,
+        "paper_only": true
+      }
+    },
+    {
+      "at": "2026-12-12T07:56:08.161798+00:00",
+      "market_tokens_with_quote": 184,
+      "sampled_candidates": 40,
+      "all_candidate_phases": {
+        "IGNITION": 1,
+        "BREAKOUT": 1,
+        "WATCH": 2,
+        "NO": 180
+      },
+      "sampled_candidate_phases": {
+        "IGNITION": 1,
+        "BREAKOUT": 1,
+        "WATCH": 2,
+        "NO": 36
+      },
+      "policy_qualified": {
+        "baseline": 0,
+        "quality": 0,
+        "momentum": 0,
+        "selective": 0,
+        "score": 0,
+        "quality_plus": 0,
+        "research_watch": 0,
+        "research_watch_strict": 0,
+        "research_macd_antipump": 0,
+        "research_macd_confirmation": 0,
+        "research_breakout_volume_trend": 0,
+        "research_sparse_volume_ignition": 0,
+        "research_trend_runner": 0,
+        "research_temporal_recovery": 0,
+        "research_v33_flow_continuation": 0,
+        "research_v33_cost_aware_breakout": 0,
+        "research_unconfirmed_fresh_momentum": 0,
+        "research_temporal_recovery_tp4": 0,
+        "research_loss_cooldown_6h": 0,
+        "research_loss_cooldown_12h": 0,
+        "research_loss_cooldown_24h": 0,
+        "research_loss_cooldown_48h": 0
+      },
+      "policy_quote_ready": {
+        "baseline": 0,
+        "quality": 0,
+        "momentum": 0,
+        "selective": 0,
+        "score": 0,
+        "quality_plus": 0,
+        "research_watch": 0,
+        "research_watch_strict": 0,
+        "research_macd_antipump": 0,
+        "research_macd_confirmation": 0,
+        "research_breakout_volume_trend": 0,
+        "research_sparse_volume_ignition": 0,
+        "research_trend_runner": 0,
+        "research_temporal_recovery": 0,
+        "research_v33_flow_continuation": 0,
+        "research_v33_cost_aware_breakout": 0,
+        "research_unconfirmed_fresh_momentum": 0,
+        "research_temporal_recovery_tp4": 0,
+        "research_loss_cooldown_6h": 0,
+        "research_loss_cooldown_12h": 0,
+        "research_loss_cooldown_24h": 0,
+        "research_loss_cooldown_48h": 0
+      },
+      "macd_research_coverage": {
+        "5m": 0,
+        "15m": 0,
+        "1h_completed": 0,
+        "market_tokens_analyzed": 184,
+        "sampled_candidates": 40,
+        "market_unavailability_by_reason": {
+          "5m": {
+            "insufficient_traded_bars": 176,
+            "missing_initial_price": 8
+          },
+          "15m": {
+            "insufficient_traded_bars": 164,
+            "missing_initial_price": 20
+          },
+          "1h_completed": {
+            "insufficient_completed_clock_hours": 19,
+            "no_completed_observed_trades": 1,
+            "sparse_recent_trade_hours": 35,
+            "stale_completed_hour": 129
+          }
+        },
+        "candidate_unavailability_by_reason": {
+          "5m": {
+            "insufficient_traded_bars": 36,
+            "missing_initial_price": 4
+          },
+          "15m": {
+            "insufficient_traded_bars": 27,
+            "missing_initial_price": 13
+          },
+          "1h_completed": {
+            "insufficient_completed_clock_hours": 12,
+            "no_completed_observed_trades": 1,
+            "sparse_recent_trade_hours": 12,
+            "stale_completed_hour": 15
+          }
+        },
+        "research_only": true,
+        "thresholds_modified": false
+      },
+      "breakout_research": {
+        "measured": 4,
+        "eligible_from_transactions": 0,
+        "eligible_after_shadow_gates": 0,
+        "rejection_reasons": {
+          "volume_not_accelerating": 3,
+          "consolidation_too_wide": 2,
+          "insufficient_recent_trades": 2,
+          "insufficient_recent_volume": 2,
+          "outside_early_breakout_zone": 2,
+          "recent_price_momentum_not_confirmed": 2,
+          "weak_buying_pressure": 2,
+          "already_reversing_from_peak": 1
+        },
+        "qualified_samples": []
+      },
+      "v33_cost_breakout_research": {
+        "mode": "RESEARCH_ONLY",
+        "paper_champion_unchanged": true,
+        "measured": 40,
+        "eligible_after_cost_gate": 0,
+        "eligible_after_shadow_gates": 0,
+        "fresh_quote_ready": 0,
+        "rejections": {
+          "missing_observed_breakout_features": 37,
+          "missing_same_scan_breakout": 36,
+          "original_breakout_entry_not_eligible": 4,
+          "insufficient_observed_turnover": 2,
+          "too_late_or_no_early_breakout": 2,
+          "weak_activity_acceleration": 2,
+          "weak_buy_pressure": 2,
+          "wide_consolidation": 2,
+          "already_reversing": 1
+        },
+        "modeled_friction_per_side_pct": 1.5,
+        "execution_parity_verified": false
+      },
+      "v33_flow_research": {
+        "mode": "RESEARCH_ONLY",
+        "paper_champion_unchanged": true,
+        "measured": 40,
+        "has_observed_market_data": 2,
+        "observed_pressure_ready": 0,
+        "eligible_after_common_shadow_gates": 0,
+        "fresh_price_quote_ready": 0,
+        "rejections": {
+          "insufficient_observed_swaps": 39,
+          "missing_or_overheated_momentum": 39,
+          "weak_trade_activity": 39,
+          "stale_or_future_quote": 38,
+          "weak_recent_buy_pressure": 36,
+          "late_four_hour_chase": 10
+        },
+        "pool_liquidity_verified": false,
+        "execution_parity_verified": false
+      },
+      "most_common_rejection_gates": {
+        "temporal_recovery": 39,
+        "v31_activity": 38,
+        "quote_continuity": 36,
+        "v31_age": 36,
+        "late_spike": 2
+      },
+      "temporal_recovery_research": {
+        "compared_current_candidates": 9,
+        "recovered_this_cycle": 0,
+        "recovered_total": 51,
+        "recent_examples": [
+          {
+            "at": "2026-12-06T14:59:41.026500+00:00",
+            "address": "0x7a15ff7b396ec76268d9d0dd0e5821e41841f768",
+            "symbol": "TSLA",
+            "previous_age_sec": 343.9,
+            "current_age_sec": 235.2,
+            "previous_score": 95.1,
+            "current_score": 83.3,
+            "previous_impulse": 20.0,
+            "current_impulse": 20.0,
+            "quote_advanced": true,
+            "research_only": true,
+            "current_gates": []
+          },
+          {
+            "at": "2026-12-08T15:52:07.329242+00:00",
+            "address": "0x0d3ec7134ac8708a891773b35329555c24a3bad6",
+            "symbol": "DBN",
+            "previous_age_sec": 328.5,
+            "current_age_sec": 144.5,
+            "previous_score": 83.1,
+            "current_score": 79.6,
+            "previous_impulse": 18.2,
+            "current_impulse": 7.3,
+            "quote_advanced": true,
+            "research_only": true,
+            "current_gates": []
+          },
+          {
+            "at": "2026-12-10T13:49:21.317229+00:00",
+            "address": "0x9d4df8f0d3c294d8168d97455e947706ffdf8991",
+            "symbol": "SDX",
+            "previous_age_sec": 471.6,
+            "current_age_sec": 95.4,
+            "previous_score": 73.5,
+            "current_score": 69.3,
+            "previous_impulse": 20.0,
+            "current_impulse": 19.6,
+            "quote_advanced": true,
+            "research_only": true,
+            "current_gates": []
+          }
+        ],
+        "paper_only": true,
+        "changes_champion": false,
+        "entry_requires_current_fresh_quote": true
+      },
+      "missed_pump_learning": {
+        "research_only": true,
+        "active_policy_count": 0,
+        "forward_qualified": {},
+        "paper_champion_unchanged": true
+      },
+      "strategy_evolution": {
+        "active_experiments": 0,
+        "tracked_experiments": 0,
+        "qualified": {},
+        "research_only": true,
+        "paper_champion_unchanged": true
+      },
+      "trend_runner_research": {
+        "entry_reference": "same_entry_filters_as_baseline",
+        "open": 2,
+        "open_after_first_take": 1,
+        "closed_trade_rows": 424,
+        "valid_closed": 200,
+        "partial_legs_are_not_closed_trades": true,
+        "paper_only": true
+      }
     }
   ],
   "timing_research": {
     "last_signals": {
       "0x013eb10649de41a73d8cc7a95bd972dbe60dec8d": {
-        "decision_at": "2026-12-12T07:49:53.360777+00:00",
-        "quote_at": "2026-12-12T07:42:04+00:00",
-        "data_age_sec": 469.6,
-        "score": 7.2,
+        "decision_at": "2026-12-12T07:56:07.723201+00:00",
+        "quote_at": "2026-12-12T07:51:42+00:00",
+        "data_age_sec": 266.0,
+        "score": 11.8,
         "impulse": 0.0,
-        "price_sda": 0.0002333561903252195,
-        "phase": "NO",
-        "paper_confirmation": null
-      },
-      "0x4765561e63914e72168bbd2a7e2ce72f9057ca04": {
-        "decision_at": "2026-12-12T07:39:49.309238+00:00",
-        "quote_at": "2026-12-12T07:25:46+00:00",
-        "data_age_sec": 843.6,
-        "score": 10.8,
-        "impulse": 0.0,
-        "price_sda": 0.0008470914008806235,
+        "price_sda": 0.0002324386231174111,
         "phase": "NO",
         "paper_confirmation": null
       },
       "0xf97c154c08b2436d027b36d3f45d732921da9c08": {
-        "decision_at": "2026-12-12T07:49:53.360777+00:00",
-        "quote_at": "2026-12-12T07:42:14+00:00",
-        "data_age_sec": 459.6,
-        "score": 32.2,
+        "decision_at": "2026-12-12T07:56:07.723201+00:00",
+        "quote_at": "2026-12-12T07:50:28+00:00",
+        "data_age_sec": 340.0,
+        "score": 54.1,
         "impulse": 0.0,
-        "price_sda": 0.00023120996089287196,
-        "phase": "NO",
+        "price_sda": 0.0002483098898711097,
+        "phase": "BREAKOUT",
         "paper_confirmation": {
           "decision_at": "2026-12-12T07:46:53.465129+00:00",
           "quote_at": "2026-12-12T07:42:14+00:00",
@@ -110809,22 +110807,12 @@
         }
       },
       "0xe58a958092749d90a210f35b9ca23cbeb63c3a2d": {
-        "decision_at": "2026-12-12T07:49:53.360777+00:00",
+        "decision_at": "2026-12-12T07:56:07.723201+00:00",
         "quote_at": "2026-12-12T07:43:36+00:00",
-        "data_age_sec": 377.7,
-        "score": 8.4,
+        "data_age_sec": 752.0,
+        "score": 8.0,
         "impulse": 0.0,
         "price_sda": 0.0001817086128841522,
-        "phase": "NO",
-        "paper_confirmation": null
-      },
-      "0xa4bf7ac4c64dbf1f731ed23c9ff77d3f016a031a": {
-        "decision_at": "2026-12-12T07:39:49.309238+00:00",
-        "quote_at": "2026-12-12T07:25:22+00:00",
-        "data_age_sec": 867.6,
-        "score": 15.5,
-        "impulse": 0.0,
-        "price_sda": 0.08266557457149586,
         "phase": "NO",
         "paper_confirmation": null
       },
@@ -110839,75 +110827,37 @@
         "paper_confirmation": null
       },
       "0xa082db3d32368fa4df443b17e092b790530b64e0": {
-        "decision_at": "2026-12-12T07:49:53.360777+00:00",
-        "quote_at": "2026-12-12T07:40:18+00:00",
-        "data_age_sec": 575.6,
-        "score": 48.9,
-        "impulse": 1.2,
-        "price_sda": 0.871101240533698,
-        "phase": "WATCH",
+        "decision_at": "2026-12-12T07:56:07.723201+00:00",
+        "quote_at": "2026-12-12T07:52:58+00:00",
+        "data_age_sec": 190.0,
+        "score": 63.5,
+        "impulse": 1.9,
+        "price_sda": 0.8760789943421057,
+        "phase": "IGNITION",
         "paper_confirmation": {
-          "decision_at": "2026-12-12T07:44:48.282573+00:00",
-          "quote_at": "2026-12-12T07:40:18+00:00",
-          "data_age_sec": 270.5,
-          "score": 58.6,
-          "impulse": 1.0,
-          "price_sda": 0.871101240533698,
-          "phase": "WATCH"
+          "decision_at": "2026-12-12T07:55:00.737298+00:00",
+          "quote_at": "2026-12-12T07:52:58+00:00",
+          "data_age_sec": 123.0,
+          "score": 63.4,
+          "impulse": 1.9,
+          "price_sda": 0.8760789943421057,
+          "phase": "IGNITION"
         }
-      },
-      "0x8d7a3eefbc25187a229d442c20b443d7675b44cd": {
-        "decision_at": "2026-12-12T07:40:50.168212+00:00",
-        "quote_at": "2026-12-12T07:25:56+00:00",
-        "data_age_sec": 894.4,
-        "score": 43.2,
-        "impulse": 0.0,
-        "price_sda": 2.3232258402784556e-05,
-        "phase": "WATCH",
-        "paper_confirmation": {
-          "decision_at": "2026-12-12T07:30:28.821638+00:00",
-          "quote_at": "2026-12-12T07:25:56+00:00",
-          "data_age_sec": 273.0,
-          "score": 43.2,
-          "impulse": 0.0,
-          "price_sda": 2.3232258402784556e-05,
-          "phase": "WATCH"
-        }
-      },
-      "0xc716d2d396298d061f4cbd78dc00590a2638e825": {
-        "decision_at": "2026-12-12T07:40:50.168212+00:00",
-        "quote_at": "2026-12-12T07:26:20+00:00",
-        "data_age_sec": 870.4,
-        "score": 16.5,
-        "impulse": 0.0,
-        "price_sda": 0.12646118377506393,
-        "phase": "NO",
-        "paper_confirmation": null
-      },
-      "0x8df6ceaa8af5829cb06e74cd5eb44cbd0199ae10": {
-        "decision_at": "2026-12-12T07:40:50.168212+00:00",
-        "quote_at": "2026-12-12T07:26:18+00:00",
-        "data_age_sec": 872.4,
-        "score": 33.6,
-        "impulse": 0.0,
-        "price_sda": 0.0034930815760780805,
-        "phase": "NO",
-        "paper_confirmation": null
       },
       "0x2d74b8846ffe9442b158a6767199a47c0e655038": {
-        "decision_at": "2026-12-12T07:49:53.360777+00:00",
+        "decision_at": "2026-12-12T07:55:00.737298+00:00",
         "quote_at": "2026-12-12T07:40:12+00:00",
-        "data_age_sec": 581.6,
-        "score": 21.5,
+        "data_age_sec": 888.9,
+        "score": 25.5,
         "impulse": 0.0,
         "price_sda": 2.605250237828476,
         "phase": "NO",
         "paper_confirmation": null
       },
       "0x5f37152b8bfdb758339a279a7fdf88e84bd30b6e": {
-        "decision_at": "2026-12-12T07:49:53.360777+00:00",
+        "decision_at": "2026-12-12T07:51:08.116899+00:00",
         "quote_at": "2026-12-12T07:36:14+00:00",
-        "data_age_sec": 819.6,
+        "data_age_sec": 894.4,
         "score": 6.5,
         "impulse": 0.0,
         "price_sda": 0.000804625236575065,
@@ -110915,19 +110865,19 @@
         "paper_confirmation": null
       },
       "0x1c0981a4b8d7a641530acd2fe8eeceabd6013db2": {
-        "decision_at": "2026-12-12T07:45:55.160947+00:00",
-        "quote_at": "2026-12-12T07:31:46+00:00",
-        "data_age_sec": 849.4,
-        "score": 53.2,
+        "decision_at": "2026-12-12T07:56:07.723201+00:00",
+        "quote_at": "2026-12-12T07:54:56+00:00",
+        "data_age_sec": 72.0,
+        "score": 11.3,
         "impulse": 0.0,
-        "price_sda": 9.940875866129136e-05,
-        "phase": "WATCH",
+        "price_sda": 5.755012234494394e-05,
+        "phase": "NO",
         "paper_confirmation": null
       },
       "0xacb361fee5537c08b5504ccf936f5aa3e1c62f3d": {
-        "decision_at": "2026-12-12T07:49:53.360777+00:00",
+        "decision_at": "2026-12-12T07:53:05.768589+00:00",
         "quote_at": "2026-12-12T07:38:14+00:00",
-        "data_age_sec": 699.6,
+        "data_age_sec": 892.0,
         "score": 5.8,
         "impulse": 0.0,
         "price_sda": 0.00020927392857921415,
@@ -110945,9 +110895,9 @@
         "paper_confirmation": null
       },
       "0x6d1537bee4f1ee3f55f4bc9319aa40252cd39133": {
-        "decision_at": "2026-12-12T07:49:53.360777+00:00",
+        "decision_at": "2026-12-12T07:51:08.116899+00:00",
         "quote_at": "2026-12-12T07:36:54+00:00",
-        "data_age_sec": 779.6,
+        "data_age_sec": 854.4,
         "score": 5.8,
         "impulse": 0.0,
         "price_sda": 3.971905506063173e-05,
@@ -110955,9 +110905,9 @@
         "paper_confirmation": null
       },
       "0xe91cac00c1092611eb598b284a87a623a35af9b7": {
-        "decision_at": "2026-12-12T07:49:53.360777+00:00",
+        "decision_at": "2026-12-12T07:56:07.723201+00:00",
         "quote_at": "2026-12-12T07:41:20+00:00",
-        "data_age_sec": 513.6,
+        "data_age_sec": 888.0,
         "score": 33.3,
         "impulse": 0.0,
         "price_sda": 0.0011804046902533973,
@@ -110965,12 +110915,50 @@
         "paper_confirmation": null
       },
       "0xe78aa3d51dc5fb48babd3bdd4a1fe87efc76fb67": {
-        "decision_at": "2026-12-12T07:49:53.360777+00:00",
+        "decision_at": "2026-12-12T07:55:00.737298+00:00",
         "quote_at": "2026-12-12T07:40:28+00:00",
-        "data_age_sec": 565.6,
+        "data_age_sec": 873.0,
         "score": 14.3,
         "impulse": 0.0,
         "price_sda": 0.0012979520919318619,
+        "phase": "NO",
+        "paper_confirmation": null
+      },
+      "0xcebc6c33d49ff0e2396a0c1b178c440d74e605d5": {
+        "decision_at": "2026-12-12T07:56:07.723201+00:00",
+        "quote_at": "2026-12-12T07:49:36+00:00",
+        "data_age_sec": 392.0,
+        "score": 53.3,
+        "impulse": 0.0,
+        "price_sda": 8.426965725570468e-05,
+        "phase": "WATCH",
+        "paper_confirmation": {
+          "decision_at": "2026-12-12T07:53:59.723208+00:00",
+          "quote_at": "2026-12-12T07:49:36+00:00",
+          "data_age_sec": 264.0,
+          "score": 53.3,
+          "impulse": 0.0,
+          "price_sda": 8.426965725570468e-05,
+          "phase": "WATCH"
+        }
+      },
+      "0x4ce5ef02f9aebb80bb4e327f76dfb95eac1b69a6": {
+        "decision_at": "2026-12-12T07:56:07.723201+00:00",
+        "quote_at": "2026-12-12T07:48:24+00:00",
+        "data_age_sec": 463.9,
+        "score": 45.3,
+        "impulse": 0.0,
+        "price_sda": 1.3498919679668868,
+        "phase": "WATCH",
+        "paper_confirmation": null
+      },
+      "0xabbddee5623d422e7317a0bac2a3d9a68252de2b": {
+        "decision_at": "2026-12-12T07:56:07.723201+00:00",
+        "quote_at": "2026-12-12T07:53:44+00:00",
+        "data_age_sec": 144.0,
+        "score": 28.9,
+        "impulse": 0.0,
+        "price_sda": 0.02763807204562185,
         "phase": "NO",
         "paper_confirmation": null
       }
@@ -111720,6 +111708,6 @@
       }
     ],
     "total_recovered": 51,
-    "last_at": "2026-12-12T07:49:53.807732+00:00"
+    "last_at": "2026-12-12T07:56:08.161798+00:00"
   }
 }
