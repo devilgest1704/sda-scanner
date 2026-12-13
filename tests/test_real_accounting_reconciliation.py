@@ -146,7 +146,7 @@ def test_wsda_sell_proceeds_uses_router_fallback_without_wallet_receipt():
 
 
 def test_confirmed_sell_wsda_receipt_is_not_counted_again_as_external_inflow():
-    flows = [("0xpool", "0xwallet", Decimal("112.089205424448730824")]
+    flows = [("0xpool", "0xwallet", Decimal("112.089205424448730824"))]
     assert wsda_sell_proceeds(flows, "0xwallet", "0xrouter", "0xzero") == Decimal("112.089205424448730824")
     assert wsda_external_in_for_transaction(
         flows, "0xwallet", "0xrouter", confirmed_sell=True
