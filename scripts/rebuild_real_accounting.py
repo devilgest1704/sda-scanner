@@ -139,7 +139,7 @@ def match_manual_sell_remainders(unmatched, ledger_trades, token_meta,
     edges=[]
     for sell_index,sell in enumerate(unmatched or []):
         contract=str(sell.get("contract") or "").lower()
-        if not contract: continue
+        if not contract or str(sell.get("token") or "").upper()=="PINE": continue
         meta=token_meta.get(contract,{}) if isinstance(token_meta,dict) else {}
         try:
             decimals=int(meta.get("decimals") or 0)
