@@ -1,17 +1,17 @@
 {
   "mode": "READ_ONLY_PAPER_NO_BUY_DIAGNOSTIC",
-  "checked_at": "2026-12-13T00:46:13.199827+00:00",
+  "checked_at": "2026-12-13T00:52:15.116058+00:00",
   "market": {
     "status": "OK",
-    "market_at": "2026-12-13T00:45:24.790378+00:00",
+    "market_at": "2026-12-13T00:51:28.578890+00:00",
     "tokens": 187,
     "quotes_last_5m": 1,
-    "quotes_last_15m": 2,
-    "quotes_last_60m": 22,
+    "quotes_last_15m": 5,
+    "quotes_last_60m": 25,
     "fresh_with_8_trades_1h": 1,
-    "fresh_with_12_trades_1h": 1,
-    "fresh_m15_ge_1_5pct": 0,
-    "fresh_m15_ge_1_5pct_and_8_trades": 0,
+    "fresh_with_12_trades_1h": 0,
+    "fresh_m15_ge_1_5pct": 1,
+    "fresh_m15_ge_1_5pct_and_8_trades": 1,
     "fresh_m15_ge_1_5pct_8_trades_and_net_flow_200": 0
   },
   "paper_loss_circuit": {
@@ -32,38 +32,38 @@
   "last_paper_close_at": "2026-12-12T09:41:24.314480+00:00",
   "funnel": {
     "status": "CURRENT",
-    "at": "2026-12-13T00:46:08.956326+00:00",
+    "at": "2026-12-13T00:52:11.000601+00:00",
     "age_minutes": 0.1,
     "aligned_to_market": true,
     "tokens_scored": 187,
-    "fresh_tokens": 2,
+    "fresh_tokens": 5,
     "champion_ready": 0,
     "shadow_ready": 0,
     "sampled_rows": 40,
     "sampled_phases": {
-      "WATCH": 1,
-      "NO": 39
+      "WATCH": 3,
+      "NO": 37
     },
     "sampled_rejections": {
       "temporal_recovery": 40,
-      "v31_age": 39,
       "quote_continuity": 39,
-      "v31_activity": 37,
+      "v31_age": 39,
+      "v31_activity": 36,
       "late_spike": 2
     },
     "fresh_rejections": {
-      "temporal_recovery": 2,
-      "quote_continuity": 1,
-      "v31_activity": 1,
-      "v31_age": 1
+      "temporal_recovery": 5,
+      "quote_continuity": 4,
+      "v31_activity": 4,
+      "v31_age": 4
     },
     "temporal_lane_rejections": {
       "temporal_recovery": {
-        "single_quote_swing_filters_insufficient": 1,
-        "stale_or_invalid_current_quote": 1
+        "stale_or_invalid_current_quote": 4,
+        "single_quote_swing_filters_insufficient": 1
       },
       "confirmed_continuation": {
-        "missing_reason": 2
+        "missing_reason": 5
       }
     },
     "temporal_lane_ready": {
@@ -74,17 +74,65 @@
     "would_buy_if_only_loss_circuit_cleared": false,
     "top_near_ready": [
       {
+        "address": "0x908da7121a392cb929c3578bed9a1e5a6ad15939",
+        "symbol": "FLT",
+        "score": 47.3,
+        "quality": 41.3,
+        "impulse": 6.0,
+        "phase": "WATCH",
+        "data_age_sec": 145.9,
+        "gates": [
+          "temporal_recovery",
+          "v31_activity"
+        ],
+        "reason": "WATCH / temporal_recovery; v31_activity: single_quote_swing_filters_insufficient / "
+      },
+      {
         "address": "0x2d74b8846ffe9442b158a6767199a47c0e655038",
         "symbol": "REGS",
-        "score": 26.9,
-        "quality": 26.9,
+        "score": 28.2,
+        "quality": 28.2,
         "impulse": 0.0,
         "phase": "NO",
-        "data_age_sec": 179.8,
+        "data_age_sec": 541.9,
         "gates": [
-          "temporal_recovery"
+          "temporal_recovery",
+          "v31_age",
+          "quote_continuity"
         ],
-        "reason": "NO / temporal_recovery: single_quote_swing_filters_insufficient / "
+        "reason": "quote_continuity: stale_or_invalid_current_quote"
+      },
+      {
+        "address": "0x0f3dd867f29a0fcf1fe0fc6c07907141febaf8ab",
+        "symbol": "VH",
+        "score": 34.6,
+        "quality": 34.6,
+        "impulse": 0.0,
+        "phase": "NO",
+        "data_age_sec": 513.9,
+        "gates": [
+          "temporal_recovery",
+          "v31_age",
+          "v31_activity",
+          "quote_continuity"
+        ],
+        "reason": "quote_continuity: stale_or_invalid_current_quote"
+      },
+      {
+        "address": "0x8d7a3eefbc25187a229d442c20b443d7675b44cd",
+        "symbol": "XAUS",
+        "score": 24.6,
+        "quality": 24.6,
+        "impulse": 0.0,
+        "phase": "NO",
+        "data_age_sec": 719.9,
+        "gates": [
+          "temporal_recovery",
+          "v31_age",
+          "v31_activity",
+          "quote_continuity"
+        ],
+        "reason": "quote_continuity: stale_or_invalid_current_quote"
       },
       {
         "address": "0x8df6ceaa8af5829cb06e74cd5eb44cbd0199ae10",
@@ -93,7 +141,7 @@
         "quality": 5.7,
         "impulse": 0.0,
         "phase": "NO",
-        "data_age_sec": 369.9,
+        "data_age_sec": 731.9,
         "gates": [
           "temporal_recovery",
           "v31_age",
