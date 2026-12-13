@@ -231,7 +231,37 @@ def _build_dashboard_data(dashboard):
         worker=None
     stats=accounting.get("statistics") if isinstance(accounting.get("statistics"),dict) else {}
     complete=str(accounting.get("bot_reconciliation_status") or "INCOMPLETE").upper()=="COMPLETE"
-    accounting_positions={str(p.get("token") or "").lower():p for p in (accounting.get("open_positions") or []) if isinstance(p,dict) and p.get("token")}
+    # The accounting snapshot is FIFO lot-based, while REAL capacity and SELL V2
+    # manage one position per token contract. Aggregate all open lots by contract
+    # before building dashboard rows so repeated buys do not inflate position count
+    # or multiply/understate their cost basis.
+    accounting_positions={}
+    for lot in accounting.get("open_positions") or []:
+        if not isinstance(lot,dict) or not lot.get("token"):
+            continue
+        token=str(lot.get("token") or "").lower()
+        current=accounting_positions.get(token)
+        if current is None:
+            current=dict(lot)
+            current["buy_txs"]=[str(lot.get("buy_tx"))] if lot.get("buy_tx") else []
+            current["lot_count"]=1
+            accounting_positions[token]=current
+            continue
+        for field in ("quantity","cost_basis_sda","value_sda","open_pnl_sda"):
+            left,right=current.get(field),lot.get(field)
+            if left is None or right is None:
+                current[field]=None
+            else:
+                current[field]=str(Decimal(str(left))+Decimal(str(right)))
+        if lot.get("buy_tx"):
+            current["buy_txs"].append(str(lot.get("buy_tx")))
+        current["lot_count"]+=1
+        if lot.get("at") and (not current.get("at") or str(lot["at"])<str(current["at"])):
+            current["at"]=lot["at"]
+    for position in accounting_positions.values():
+        cost=rb._finite_number(position.get("cost_basis_sda"))
+        pnl=rb._finite_number(position.get("open_pnl_sda"))
+        position["pnl_pct"]=(pnl/cost*100 if pnl is not None and cost is not None and cost>0 else None)
     try:
         runtime_state=dashboard.load("real_trade_state.json",{})
     except Exception:
@@ -251,9 +281,7 @@ def _build_dashboard_data(dashboard):
     for item in holdings:
         if isinstance(item,dict):
             holdings_by_address[str(item.get("address") or "").lower()]=item
-    position_source=[(str(p.get("token") or "").lower(),p,False)
-        for p in (accounting.get("open_positions") or [])
-        if isinstance(p,dict) and p.get("token")]
+    position_source=[(token,position,False) for token,position in accounting_positions.items()]
     positions=[]
     for token,position,is_runtime in position_source:
         if not token: continue
