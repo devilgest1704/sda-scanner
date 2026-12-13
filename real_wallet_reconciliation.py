@@ -203,11 +203,18 @@ def reconcile_manual_buys(real_trader, *, snapshot_path=None,
                 already_imported = any(str(item.get("tx") or "").lower() == tx and
                                         str(item.get("token") or "").lower() == token
                                         for item in imports if isinstance(item, dict))
-                if token in positions and isinstance(positions[token], dict):
-                    # Do not merge distinct lots into an existing position with a
-                    # different cost basis. Leave it for explicit multi-lot handling.
+                existing_position = positions.get(token)
+                if token in positions and not isinstance(existing_position, dict):
                     skipped.append({"token": token, "tx": tx,
-                                    "reason": "token already has a different REAL position"})
+                                    "reason": "existing REAL position record is invalid"})
+                    continue
+                known_buy_txs = set()
+                if isinstance(existing_position, dict):
+                    known_buy_txs.add(str(existing_position.get("buy_tx") or "").lower())
+                    known_buy_txs.update(str(value or "").lower()
+                                         for value in existing_position.get("buy_txs", [])
+                                         if value)
+                if tx in known_buy_txs or (already_imported and isinstance(existing_position, dict)):
                     continue
                 try:
                     decimals = int(row.get("decimals") if row.get("decimals") is not None
@@ -244,38 +251,7 @@ def reconcile_manual_buys(real_trader, *, snapshot_path=None,
                         existing_source = str((existing_trade or {}).get("source") or "BOT").upper()
                         existing_action = str((existing_trade or {}).get("action") or "").upper()
                         source = "MANUAL" if existing_source.startswith("MANUAL") or existing_action == "MANUAL_BUY" else "BOT"
-                    position = {
-                        "symbol": str(row.get("symbol") or buy.get("symbol") or token[:8]),
-                        "token": token,
-                        "status": "OPEN",
-                        "amount_sda": float(cost),
-                        "quoted_out_raw": raw_quantity,
-                        "minimum_out_raw": raw_quantity,
-                        "token_amount_raw": raw_quantity,
-                        "opened_at": opened,
-                        "buy_tx": tx,
-                        "position_id": tx,
-                        "initial_quantity": raw_quantity,
-                        "remaining_quantity": raw_quantity,
-                        "confirmed_sold_quantity": 0,
-                        "initial_cost_basis": str(cost),
-                        "remaining_cost_basis": str(cost),
-                        "sold_cost_basis": "0",
-                        "realized_proceeds": "0",
-                        "realized_pnl": "0",
-                        "wallet_available_quantity": wallet_quantity,
-                        "source": source,
-                        "sellManagementEnabled": True,
-                        "manual_imported": source == "MANUAL",
-                        "manual_imported_at": attempted if source == "MANUAL" else None,
-                        "accounting_identity": f"{CHAIN_ID}:{wallet}:{tx}:{token}",
-                        "execution_price_sda": str(price),
-                        "last_market_price": str(Decimal(str(row.get("value_sda") or invested)) /
-                                                 Decimal(str(row.get("quantity")))),
-                        "profit_partial_done": False,
-                        "trailing_armed": False,
-                    }
-                    positions[token] = position
+
                     receipt_fee = None
                     try:
                         gas_used = int(receipt.get("gasUsed", "0x0"), 16)
@@ -283,15 +259,116 @@ def reconcile_manual_buys(real_trader, *, snapshot_path=None,
                         receipt_fee = str(Decimal(gas_used * gas_price) / Decimal(10 ** 18))
                     except (TypeError, ValueError):
                         pass
-                    position["network_fee_sda"] = receipt_fee
-                    position["swap_fee_sda"] = None
-                    position["swap_fee_tier"] = pool_fee_tier
-                    position["swap_fee_rate_pct"] = (str(Decimal(pool_fee_tier) / Decimal(10000))
-                                                     if pool_fee_tier is not None else None)
-                    position["swap_fee_status"] = ("pool fee tier recorded; exact fee amount not separately itemized"
-                                                   if pool_fee_tier is not None else
-                                                   "embedded in swap execution; not separately itemized")
-                    position["all_in_cost_price_sda"] = str(cost / Decimal(str(row.get("quantity"))))
+                    accounting_identity = f"{CHAIN_ID}:{wallet}:{tx}:{token}"
+                    if isinstance(existing_position, dict):
+                        # One REAL position is managed per token, but the wallet may
+                        # contain several independently verified open BUY lots for it.
+                        # Aggregate quantity and weighted cost basis without changing
+                        # the stable SELL V2 position identity or its policy flags.
+                        old_initial_qty = int(existing_position.get(
+                            "initial_quantity", existing_position.get("token_amount_raw", 0)) or 0)
+                        old_remaining_qty = int(existing_position.get(
+                            "remaining_quantity", existing_position.get("token_amount_raw", 0)) or 0)
+                        old_initial_cost = Decimal(str(existing_position.get(
+                            "initial_cost_basis", existing_position.get("amount_sda", 0))))
+                        old_remaining_cost = Decimal(str(existing_position.get(
+                            "remaining_cost_basis", existing_position.get("amount_sda", 0))))
+                        if old_initial_qty <= 0 or old_remaining_qty <= 0:
+                            raise ValueError("existing REAL position has no valid remaining quantity")
+                        if old_initial_cost <= 0 or old_remaining_cost <= 0:
+                            raise ValueError("existing REAL position has no valid cost basis")
+                        new_initial_qty = old_initial_qty + raw_quantity
+                        new_remaining_qty = old_remaining_qty + raw_quantity
+                        if new_remaining_qty > wallet_quantity:
+                            raise ValueError("wallet balance below aggregate REAL open-lot quantity")
+                        new_initial_cost = old_initial_cost + cost
+                        new_remaining_cost = old_remaining_cost + cost
+                        lots = existing_position.get("buy_lots")
+                        if not isinstance(lots, list):
+                            lots = [{
+                                "tx": str(existing_position.get("buy_tx") or ""),
+                                "quantity_raw": str(old_initial_qty),
+                                "cost_basis_sda": str(old_initial_cost),
+                                "source": str(existing_position.get("source") or "BOT"),
+                                "at": existing_position.get("opened_at"),
+                                "accounting_identity": existing_position.get("accounting_identity"),
+                            }]
+                        lots.append({
+                            "tx": tx, "quantity_raw": str(raw_quantity),
+                            "cost_basis_sda": str(cost),
+                            "source": source, "at": opened, "decimals": decimals,
+                            "accounting_identity": accounting_identity,
+                            "network_fee_sda": receipt_fee,
+                            "swap_fee_tier": pool_fee_tier,
+                        })
+                        existing_position["buy_lots"] = lots
+                        existing_position["buy_txs"] = sorted(known_buy_txs | {tx})
+                        existing_position["initial_quantity"] = new_initial_qty
+                        existing_position["remaining_quantity"] = new_remaining_qty
+                        existing_position["token_amount_raw"] = new_remaining_qty
+                        existing_position["initial_cost_basis"] = str(new_initial_cost)
+                        existing_position["remaining_cost_basis"] = str(new_remaining_cost)
+                        existing_position["amount_sda"] = float(new_initial_cost)
+                        existing_position["wallet_available_quantity"] = wallet_quantity
+                        average_cost = new_initial_cost / (Decimal(new_initial_qty) / (Decimal(10) ** decimals))
+                        existing_position["execution_price_sda"] = str(average_cost)
+                        existing_position["all_in_cost_price_sda"] = str(average_cost)
+                        existing_position["updated_at"] = attempted
+                        position = existing_position
+                    else:
+                        position = {
+                            "symbol": str(row.get("symbol") or buy.get("symbol") or token[:8]),
+                            "token": token,
+                            "status": "OPEN",
+                            "amount_sda": float(cost),
+                            "quoted_out_raw": raw_quantity,
+                            "minimum_out_raw": raw_quantity,
+                            "token_amount_raw": raw_quantity,
+                            "opened_at": opened,
+                            "buy_tx": tx,
+                            "buy_txs": [tx],
+                            "buy_lots": [{
+                                "tx": tx, "quantity_raw": str(raw_quantity),
+                                "remaining_quantity_raw": str(raw_quantity),
+                                "cost_basis_sda": str(cost),
+                                "remaining_cost_basis_sda": str(cost),
+                                "source": source, "at": opened, "decimals": decimals,
+                                "accounting_identity": accounting_identity,
+                            }],
+                            "position_id": tx,
+                            "initial_quantity": raw_quantity,
+                            "remaining_quantity": raw_quantity,
+                            "confirmed_sold_quantity": 0,
+                            "initial_cost_basis": str(cost),
+                            "remaining_cost_basis": str(cost),
+                            "sold_cost_basis": "0",
+                            "realized_proceeds": "0",
+                            "realized_pnl": "0",
+                            "wallet_available_quantity": wallet_quantity,
+                            "source": source,
+                            "sellManagementEnabled": True,
+                            "manual_imported": source == "MANUAL",
+                            "manual_imported_at": attempted if source == "MANUAL" else None,
+                            "accounting_identity": accounting_identity,
+                            "execution_price_sda": str(price),
+                            "last_market_price": str(Decimal(str(row.get("value_sda") or invested)) /
+                                                     Decimal(str(row.get("quantity")))),
+                            "profit_partial_done": False,
+                            "trailing_armed": False,
+                        }
+                        positions[token] = position
+                    position.setdefault("buy_txs", [str(position.get("buy_tx") or tx)])
+                    position["network_fee_sda"] = position.get("network_fee_sda") or receipt_fee
+                    position["swap_fee_sda"] = position.get("swap_fee_sda")
+                    position["swap_fee_tier"] = position.get("swap_fee_tier", pool_fee_tier)
+                    position["swap_fee_rate_pct"] = position.get(
+                        "swap_fee_rate_pct",
+                        str(Decimal(pool_fee_tier) / Decimal(10000)) if pool_fee_tier is not None else None)
+                    position["swap_fee_status"] = position.get(
+                        "swap_fee_status",
+                        "pool fee tier recorded; exact fee amount not separately itemized"
+                        if pool_fee_tier is not None else
+                        "embedded in swap execution; not separately itemized")
                     record = {
                         "action": "MANUAL_BUY" if source == "MANUAL" else "BUY_RECONCILED",
                         "source": source, "status": "OPEN",
@@ -307,7 +384,7 @@ def reconcile_manual_buys(real_trader, *, snapshot_path=None,
                                               if pool_fee_tier is not None else None),
                         "swap_fee_included_in_execution_price": True,
                         "all_in_cost_price_sda": str(cost / Decimal(str(row.get("quantity")))),
-                        "accounting_identity": position["accounting_identity"],
+                        "accounting_identity": accounting_identity,
                         "sellManagementEnabled": True,
                     }
                     if pending_match:
@@ -316,7 +393,7 @@ def reconcile_manual_buys(real_trader, *, snapshot_path=None,
                         trades.append(record)
                     if source == "MANUAL" and not already_imported:
                         imports.append({"tx": tx, "token": token, "at": opened,
-                                        "accounting_identity": position["accounting_identity"]})
+                                        "accounting_identity": accounting_identity})
                     imported.append({"token": token, "symbol": position["symbol"], "tx": tx,
                                      "source": source, "quantity_raw": raw_quantity,
                                      "cost_basis_sda": str(cost)})

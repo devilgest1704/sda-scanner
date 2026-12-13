@@ -359,3 +359,99 @@ def test_expired_cache_only_portfolio_does_not_show_stale_manual_sell(monkeypatc
     assert "DBN" not in text
     assert "not loaded yet" in text
 
+
+
+def test_multiple_open_lots_for_one_token_render_as_one_aggregated_position(monkeypatch):
+    state = _accounting_state()
+    first = dict(state["open_positions"][0])
+    extra = dict(first, quantity="50", value_sda="9.5", cost_basis_sda="10",
+                 open_pnl_sda="-0.5", buy_tx="buy-extra")
+    state["open_positions"].append(extra)
+
+    runtime = {
+        "positions": {p["token"]: {"source": "BOT"} for p in state["open_positions"]},
+        "trades": [{"action": "BUY", "tx": p["buy_tx"], "token": p["token"]}
+                   for p in state["open_positions"]],
+    }
+    dashboard = SimpleNamespace(load=lambda path, default: (
+        state if path == "real_accounting_state.json" else
+        runtime if path == "real_trade_state.json" else default))
+    monkeypatch.setattr(rb, "_load_worker_status", lambda _d: {"enabled": True, "dry_run": False})
+    monkeypatch.setattr(rb, "_status", lambda _w: "🟢 LIVE")
+
+    holdings_by_token = {}
+    for lot in state["open_positions"]:
+        token = lot["token"]
+        current = holdings_by_token.setdefault(token, {
+            "address": token, "symbol": lot["symbol"], "market_value_sda": Decimal("0")})
+        current["market_value_sda"] += Decimal(lot["value_sda"])
+    tracked_snapshot = {
+        "native_sda": 100.0,
+        "wallet_address": rb.BOT_WALLET_ADDRESS,
+        "token_balances_loaded": True,
+        "holdings": list(holdings_by_token.values()),
+        "tracked_expected_count": len(holdings_by_token),
+        "tracked_missing_contracts": [],
+        "market_complete": True,
+    }
+    monkeypatch.setattr(views, "_tracked_wallet_snapshot",
+                        lambda _accounting, _dashboard=None: tracked_snapshot)
+
+    data = views._build_dashboard_data(dashboard)
+    first_token = first["token"]
+    position = next(item for item in data["positions"] if item["token"] == first_token)
+    expected_cost = Decimal(first["cost_basis_sda"]) + Decimal("10")
+    expected_value = Decimal(first["value_sda"]) + Decimal("9.5")
+
+    assert len(data["positions"]) == 9
+    assert position["amount"] == "150"
+    assert position["cost_sda"] == pytest.approx(float(expected_cost))
+    assert position["value_sda"] == pytest.approx(float(expected_value))
+    assert position["pnl_sda"] == pytest.approx(float(expected_value - expected_cost))
+    assert "Positions 9/10" in views._main_text(data)
+
+
+def test_pine_buy_history_requires_matching_runtime_ledger_transaction(monkeypatch):
+    state = _accounting_state()
+    pine_tx = "0x" + "f" * 64
+    state["buy_transactions"].append({
+        "tx": pine_tx, "contract": "0x" + "a" * 40,
+        "symbol": "PINE", "at": "2026-12-01T10:00:00Z",
+        "invested_sda": "30", "quantity": "100",
+    })
+    runtime = {
+        "positions": {p["token"]: {"source": "BOT"} for p in state["open_positions"]},
+        "trades": [{"action": "BUY", "tx": p["buy_tx"], "token": p["token"]}
+                   for p in state["open_positions"]],
+    }
+    dashboard = SimpleNamespace(load=lambda path, default: (
+        state if path == "real_accounting_state.json" else
+        runtime if path == "real_trade_state.json" else default))
+    monkeypatch.setattr(rb, "_load_worker_status", lambda _d: {"enabled": True, "dry_run": False})
+    monkeypatch.setattr(rb, "_status", lambda _w: "🟢 LIVE")
+    tracked_snapshot = {
+        "native_sda": 100.0,
+        "wallet_address": rb.BOT_WALLET_ADDRESS,
+        "token_balances_loaded": True,
+        "holdings": [
+            {"address": p["token"], "symbol": p["symbol"], "market_value_sda": p["value_sda"]}
+            for p in state["open_positions"]
+        ],
+        "tracked_expected_count": len({p["token"] for p in state["open_positions"]}),
+        "tracked_missing_contracts": [],
+        "market_complete": True,
+    }
+    monkeypatch.setattr(views, "_tracked_wallet_snapshot", lambda _a, _d=None: tracked_snapshot)
+
+    unverified = views._build_dashboard_data(dashboard)
+    assert all(item["symbol"] != "PINE" for item in unverified["buy_records"])
+
+    runtime["trades"].append({
+        "action": "BUY", "tx": pine_tx, "token": "0x" + "a" * 40,
+        "symbol": "PINE", "amount_sda": 30,
+    })
+    verified = views._build_dashboard_data(dashboard)
+    pine_records = [item for item in verified["buy_records"] if item["symbol"] == "PINE"]
+    assert len(pine_records) == 1
+    assert pine_records[0]["tx"] == pine_tx
+    assert verified["buy_count"] == len(verified["buy_records"])

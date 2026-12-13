@@ -231,7 +231,37 @@ def _build_dashboard_data(dashboard):
         worker=None
     stats=accounting.get("statistics") if isinstance(accounting.get("statistics"),dict) else {}
     complete=str(accounting.get("bot_reconciliation_status") or "INCOMPLETE").upper()=="COMPLETE"
-    accounting_positions={str(p.get("token") or "").lower():p for p in (accounting.get("open_positions") or []) if isinstance(p,dict) and p.get("token")}
+    # The accounting snapshot is FIFO lot-based, while REAL capacity and SELL V2
+    # manage one position per token contract. Aggregate all open lots by contract
+    # before building dashboard rows so repeated buys do not inflate position count
+    # or multiply/understate their cost basis.
+    accounting_positions={}
+    for lot in accounting.get("open_positions") or []:
+        if not isinstance(lot,dict) or not lot.get("token"):
+            continue
+        token=str(lot.get("token") or "").lower()
+        current=accounting_positions.get(token)
+        if current is None:
+            current=dict(lot)
+            current["buy_txs"]=[str(lot.get("buy_tx"))] if lot.get("buy_tx") else []
+            current["lot_count"]=1
+            accounting_positions[token]=current
+            continue
+        for field in ("quantity","cost_basis_sda","value_sda","open_pnl_sda"):
+            left,right=current.get(field),lot.get(field)
+            if left is None or right is None:
+                current[field]=None
+            else:
+                current[field]=str(Decimal(str(left))+Decimal(str(right)))
+        if lot.get("buy_tx"):
+            current["buy_txs"].append(str(lot.get("buy_tx")))
+        current["lot_count"]+=1
+        if lot.get("at") and (not current.get("at") or str(lot["at"])<str(current["at"])):
+            current["at"]=lot["at"]
+    for position in accounting_positions.values():
+        cost=rb._finite_number(position.get("cost_basis_sda"))
+        pnl=rb._finite_number(position.get("open_pnl_sda"))
+        position["pnl_pct"]=(pnl/cost*100 if pnl is not None and cost is not None and cost>0 else None)
     try:
         runtime_state=dashboard.load("real_trade_state.json",{})
     except Exception:
@@ -243,7 +273,7 @@ def _build_dashboard_data(dashboard):
     runtime_buy_txs = {
         str(trade.get("tx") or trade.get("tx_hash") or "").lower()
         for trade in (runtime_state.get("trades") or [])
-        if isinstance(trade,dict) and str(trade.get("action") or "").upper() in {"BUY","MANUAL_BUY"}
+        if isinstance(trade,dict) and str(trade.get("action") or "").upper() in {"BUY","MANUAL_BUY","BUY_RECONCILED"}
     } if isinstance(runtime_state,dict) else set()
     holdings_by_address={}
     snapshot=_tracked_wallet_snapshot(accounting, dashboard)
@@ -251,9 +281,7 @@ def _build_dashboard_data(dashboard):
     for item in holdings:
         if isinstance(item,dict):
             holdings_by_address[str(item.get("address") or "").lower()]=item
-    position_source=[(str(p.get("token") or "").lower(),p,False)
-        for p in (accounting.get("open_positions") or [])
-        if isinstance(p,dict) and p.get("token")]
+    position_source=[(token,position,False) for token,position in accounting_positions.items()]
     positions=[]
     for token,position,is_runtime in position_source:
         if not token: continue
@@ -304,8 +332,12 @@ def _build_dashboard_data(dashboard):
                         and bool(snapshot.get("market_complete"))
                         and not snapshot.get("tracked_missing_contracts"))
     buy_records=[{"symbol":x.get("symbol") or "UNKNOWN","at":x.get("at"),
-        "invested_sda":rb._finite_number(x.get("invested_sda")),"tx":x.get("tx")}
-        for x in (accounting.get("buy_transactions") or []) if isinstance(x,dict)]
+        "invested_sda":rb._finite_number(x.get("invested_sda")),"tx":x.get("tx"),
+        "token":str(x.get("contract") or "").lower()}
+        for x in (accounting.get("buy_transactions") or [])
+        if isinstance(x,dict) and (
+            str(x.get("symbol") or "").upper()!="PINE"
+            or str(x.get("tx") or "").lower() in runtime_buy_txs)]
     buy_records.sort(key=lambda x:str(x.get("at") or ""),reverse=True)
     unresolved=accounting.get("bot_unresolved_transactions") or []
     buy_values=[x["invested_sda"] for x in buy_records]
@@ -329,7 +361,7 @@ def _build_dashboard_data(dashboard):
     return {"source":"blockchain_fifo","load_error":None,"worker":worker,
         "worker_status":rb._status(worker),"state":accounting,"snapshot":snapshot,
         "positions":positions,"buy_records":buy_records,"sell_records":sell_records,
-        "buy_count":int(stats.get("confirmed_buys_count") or len(buy_records)),
+        "buy_count":len(buy_records),
         "sell_count":int(stats.get("matched_sells_count") or len(sell_records)),
         "unverified_buy_count":0,"unverified_sell_count":len(unresolved),
         "closed_count":int(stats.get("matched_sells_count") or len(sell_records)),

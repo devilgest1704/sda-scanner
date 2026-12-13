@@ -340,3 +340,87 @@ def test_wallet_transfer_without_router_open_lot_is_not_imported_as_buy(tmp_path
     assert result["imported"] == []
     assert trader.state["positions"] == {}
     assert trader.state["trades"] == []
+
+
+def test_multiple_confirmed_open_lots_for_one_token_are_aggregated_idempotently(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    path = tmp_path / "real_accounting_state.json"
+    data = snapshot()
+    path.write_text(json.dumps(data))
+    trader = FakeTrader()
+    first = reconciliation.reconcile_manual_buys(trader, snapshot_path=path)
+    assert first["ok"] is True
+
+    tx2 = "0x" + "b" * 64
+    data["buy_transactions"].append({
+        "tx": tx2, "contract": TOKEN, "symbol": "RIDE",
+        "at": datetime.now(timezone.utc).isoformat(),
+        "invested_sda": "4", "quantity": "200",
+    })
+    data["open_positions"].append({
+        "token": TOKEN, "symbol": "RIDE", "buy_tx": tx2,
+        "at": datetime.now(timezone.utc).isoformat(), "quantity": "200",
+        "decimals": 18, "cost_basis_sda": "4", "value_sda": "3.8",
+    })
+    path.write_text(json.dumps(data))
+
+    original_rpc = trader.rpc
+    def rpc(method, params):
+        if params == [tx2]:
+            return original_rpc(method, [TX])
+        return original_rpc(method, params)
+    trader.rpc = rpc
+
+    merged = reconciliation.reconcile_manual_buys(trader, snapshot_path=path)
+    position = trader.state["positions"][TOKEN]
+    assert merged["ok"] is True
+    assert len(merged["imported"]) == 1
+    assert position["position_id"] == TX
+    assert position["buy_tx"] == TX
+    assert set(position["buy_txs"]) == {TX, tx2}
+    assert len(position["buy_lots"]) == 2
+    assert position["initial_quantity"] == 1_200 * 10**18
+    assert position["remaining_quantity"] == 1_200 * 10**18
+    assert Decimal(position["initial_cost_basis"]) == Decimal("24.00087134388836")
+    assert Decimal(position["remaining_cost_basis"]) == Decimal("24.00087134388836")
+    assert len(trader.state["trades"]) == 2
+    assert len(trader.state["manual_imports"]) == 2
+
+    repeated = reconciliation.reconcile_manual_buys(trader, snapshot_path=path)
+    assert repeated["ok"] is True
+    assert repeated["imported"] == []
+    assert position["remaining_quantity"] == 1_200 * 10**18
+    assert len(trader.state["trades"]) == 2
+
+
+def test_additional_open_lot_cannot_overstate_wallet_balance(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    path = tmp_path / "real_accounting_state.json"
+    data = snapshot()
+    path.write_text(json.dumps(data))
+    trader = FakeTrader()
+    first = reconciliation.reconcile_manual_buys(trader, snapshot_path=path)
+    assert first["ok"] is True
+
+    tx2 = "0x" + "c" * 64
+    data["buy_transactions"].append({
+        "tx": tx2, "contract": TOKEN, "symbol": "RIDE",
+        "at": datetime.now(timezone.utc).isoformat(),
+        "invested_sda": "6", "quantity": "300",
+    })
+    data["open_positions"].append({
+        "token": TOKEN, "symbol": "RIDE", "buy_tx": tx2,
+        "at": datetime.now(timezone.utc).isoformat(), "quantity": "300",
+        "decimals": 18, "cost_basis_sda": "6", "value_sda": "5.7",
+    })
+    path.write_text(json.dumps(data))
+    original_rpc = trader.rpc
+    trader.rpc = lambda method, params: original_rpc(method, [TX]) if params == [tx2] else original_rpc(method, params)
+
+    result = reconciliation.reconcile_manual_buys(trader, snapshot_path=path)
+    assert result["ok"] is False
+    assert "wallet balance below aggregate REAL open-lot quantity" in result["syncError"]
+    position = trader.state["positions"][TOKEN]
+    assert position["remaining_quantity"] == 1_000 * 10**18
+    assert Decimal(position["remaining_cost_basis"]) == Decimal("20.00087134388836")
+    assert len(trader.state["trades"]) == 1
