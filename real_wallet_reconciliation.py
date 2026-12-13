@@ -288,18 +288,14 @@ def reconcile_manual_buys(real_trader, *, snapshot_path=None,
                             lots = [{
                                 "tx": str(existing_position.get("buy_tx") or ""),
                                 "quantity_raw": str(old_initial_qty),
-                                "remaining_quantity_raw": str(old_remaining_qty),
                                 "cost_basis_sda": str(old_initial_cost),
-                                "remaining_cost_basis_sda": str(old_remaining_cost),
                                 "source": str(existing_position.get("source") or "BOT"),
                                 "at": existing_position.get("opened_at"),
                                 "accounting_identity": existing_position.get("accounting_identity"),
                             }]
                         lots.append({
                             "tx": tx, "quantity_raw": str(raw_quantity),
-                            "remaining_quantity_raw": str(raw_quantity),
                             "cost_basis_sda": str(cost),
-                            "remaining_cost_basis_sda": str(cost),
                             "source": source, "at": opened, "decimals": decimals,
                             "accounting_identity": accounting_identity,
                             "network_fee_sda": receipt_fee,
