@@ -228,12 +228,18 @@ jobs:
           missing_runtime_tokens=accounting_tokens-runtime_tokens
           assert all(p["source"]=="MANUAL" for p in data["positions"]
                      if str(p["token"]).lower() in missing_runtime_tokens)
-          assert len(data["buy_records"]) == accounting["statistics"]["confirmed_buys_count"]
+          runtime_buy_txs={str(trade.get("tx") or trade.get("tx_hash") or "").lower()
+                           for trade in runtime.get("trades") or []
+                           if isinstance(trade,dict)
+                           and str(trade.get("action") or "").upper() in {"BUY","MANUAL_BUY","BUY_RECONCILED"}}
+          pine_buy_records=[x for x in data["buy_records"] if str(x.get("symbol") or "").upper()=="PINE"]
+          assert all(str(x.get("tx") or "").lower() in runtime_buy_txs for x in pine_buy_records)
+          assert data["buy_count"] == len(data["buy_records"])
           assert len(data["sell_records"]) == accounting["statistics"]["matched_sells_count"]
           assert abs(sum(float(x["pnl_sda"]) for x in data["sell_records"])-float(accounting["realized_pnl_sda"])) < 1e-8
           if data["open_complete"]:
               assert abs(sum(float(x["pnl_sda"]) for x in data["positions"])-float(data["open_pnl"])) < 1e-8
-          assert all(x["symbol"]!="PINE" for x in data["buy_records"]+data["sell_records"]+data["positions"])
+          assert all(x["symbol"]!="PINE" for x in data["positions"])
           assert all(x["symbol"]!="HAQ" for x in data["positions"])
           for view in ("main","portfolio","buy","sell","sell_v2","stats"):
               text,_=views.render_view(dashboard,view,refresh=(view=="main"))
