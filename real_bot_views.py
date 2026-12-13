@@ -273,7 +273,7 @@ def _build_dashboard_data(dashboard):
     runtime_buy_txs = {
         str(trade.get("tx") or trade.get("tx_hash") or "").lower()
         for trade in (runtime_state.get("trades") or [])
-        if isinstance(trade,dict) and str(trade.get("action") or "").upper() in {"BUY","MANUAL_BUY"}
+        if isinstance(trade,dict) and str(trade.get("action") or "").upper() in {"BUY","MANUAL_BUY","BUY_RECONCILED"}
     } if isinstance(runtime_state,dict) else set()
     holdings_by_address={}
     snapshot=_tracked_wallet_snapshot(accounting, dashboard)
@@ -332,8 +332,12 @@ def _build_dashboard_data(dashboard):
                         and bool(snapshot.get("market_complete"))
                         and not snapshot.get("tracked_missing_contracts"))
     buy_records=[{"symbol":x.get("symbol") or "UNKNOWN","at":x.get("at"),
-        "invested_sda":rb._finite_number(x.get("invested_sda")),"tx":x.get("tx")}
-        for x in (accounting.get("buy_transactions") or []) if isinstance(x,dict)]
+        "invested_sda":rb._finite_number(x.get("invested_sda")),"tx":x.get("tx"),
+        "token":str(x.get("contract") or "").lower()}
+        for x in (accounting.get("buy_transactions") or [])
+        if isinstance(x,dict) and (
+            str(x.get("symbol") or "").upper()!="PINE"
+            or str(x.get("tx") or "").lower() in runtime_buy_txs)]
     buy_records.sort(key=lambda x:str(x.get("at") or ""),reverse=True)
     unresolved=accounting.get("bot_unresolved_transactions") or []
     buy_values=[x["invested_sda"] for x in buy_records]
@@ -357,7 +361,7 @@ def _build_dashboard_data(dashboard):
     return {"source":"blockchain_fifo","load_error":None,"worker":worker,
         "worker_status":rb._status(worker),"state":accounting,"snapshot":snapshot,
         "positions":positions,"buy_records":buy_records,"sell_records":sell_records,
-        "buy_count":int(stats.get("confirmed_buys_count") or len(buy_records)),
+        "buy_count":len(buy_records),
         "sell_count":int(stats.get("matched_sells_count") or len(sell_records)),
         "unverified_buy_count":0,"unverified_sell_count":len(unresolved),
         "closed_count":int(stats.get("matched_sells_count") or len(sell_records)),
