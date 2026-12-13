@@ -105,6 +105,87 @@ def consume_fifo_lots(queue, quantity):
     return matches,remaining
 
 
+
+def allocate_partial_sell(total_quantity, matched_quantity, proceeds, sell_gas):
+    """Allocate a mixed-lot router sale only to its confirmed FIFO-matched quantity."""
+    total=Decimal(str(total_quantity)); matched=Decimal(str(matched_quantity))
+    if total<=0 or matched<0 or matched>total:
+        raise ValueError("invalid partial sell quantity")
+    share=matched/total
+    return {"share":share,"proceeds":Decimal(str(proceeds))*share,
+            "sell_gas":Decimal(str(sell_gas))*share}
+
+
+def match_manual_sell_remainders(unmatched, ledger_trades, token_meta,
+                                 max_age_seconds=6*60*60):
+    """Resolve only a unique exact-quantity remainder recorded as a legacy manual sell.
+
+    The legacy basis is retained for audit but is deliberately excluded from BOT PnL.
+    """
+    manual_rows=[]
+    for index,row in enumerate(ledger_trades or []):
+        if not isinstance(row,dict): continue
+        if str(row.get("action") or "").upper()!="MANUAL_SELL": continue
+        if str(row.get("source") or "").lower()!="wallet_reconciliation": continue
+        if str(row.get("accounting_status") or "").upper()!="PROCEEDS_UNKNOWN": continue
+        try:
+            raw=int(row.get("sold_quantity_raw") or 0)
+            cost=Decimal(str(row.get("cost_basis_sda") or "0"))
+        except Exception:
+            continue
+        if raw<=0 or not cost.is_finite() or cost<=0: continue
+        manual_rows.append((index,row,raw,cost))
+
+    edges=[]
+    for sell_index,sell in enumerate(unmatched or []):
+        contract=str(sell.get("contract") or "").lower()
+        if not contract: continue
+        meta=token_meta.get(contract,{}) if isinstance(token_meta,dict) else {}
+        try:
+            decimals=int(meta.get("decimals") or 0)
+            quantity=Decimal(str(sell.get("unmatched_quantity") or "0"))
+            tx_at=datetime.fromisoformat(str(sell.get("timestamp") or "").replace("Z","+00:00"))
+        except Exception:
+            continue
+        if decimals<0 or decimals>36 or quantity<=0 or tx_at.tzinfo is None: continue
+        for row_index,row,raw,cost in manual_rows:
+            if str(row.get("token") or "").lower()!=contract: continue
+            ledger_quantity=Decimal(raw)/(Decimal(10)**decimals)
+            tolerance=max(Decimal("1e-12"),ledger_quantity*Decimal("1e-15"))
+            if abs(quantity-ledger_quantity)>tolerance: continue
+            try:
+                ledger_at=datetime.fromisoformat(str(row.get("at") or "").replace("Z","+00:00"))
+            except Exception:
+                continue
+            if ledger_at.tzinfo is None: continue
+            age=(ledger_at-tx_at).total_seconds()
+            if age<0 or age>max_age_seconds: continue
+            edges.append((sell_index,row_index,sell,row,raw,cost,age))
+
+    by_sell=defaultdict(list); by_row=defaultdict(list)
+    for edge in edges:
+        by_sell[edge[0]].append(edge)
+        by_row[edge[1]].append(edge)
+    matches=[]
+    for edge in edges:
+        sell_index,row_index,sell,row,raw,cost,age=edge
+        if len(by_sell[sell_index])!=1 or len(by_row[row_index])!=1:
+            continue
+        matches.append({
+            "sell_tx":str(sell.get("sell_tx") or "").lower(),
+            "contract":str(sell.get("contract") or "").lower(),
+            "symbol":sell.get("token"),
+            "unmatched_quantity":str(sell.get("unmatched_quantity")),
+            "ledger_sold_quantity_raw":str(raw),
+            "ledger_cost_basis_sda":str(cost),
+            "ledger_at":row.get("at"),
+            "transaction_at":sell.get("timestamp"),
+            "time_delta_seconds":round(age,3),
+            "basis_included_in_bot_pnl":False,
+            "reason":"Unique exact-quantity match to a legacy wallet-reconciled MANUAL_SELL; manual basis remains excluded from BOT PnL",
+        })
+    return matches
+
 def allocate_open_lot_value(total_value, lot_quantity, wallet_quantity):
     """Allocate a whole-wallet quote to one fungible FIFO lot without duplication."""
     total=Decimal(str(total_value)); quantity=Decimal(str(lot_quantity))
@@ -397,10 +478,14 @@ def main():
                     "unmatched_quantity":str(remaining),
                     "reason":"Token transfer out exceeds confirmed open BUY lots"})
             continue
-        if remaining>Decimal("1e-12"):
-            unmatched.append({"sell_tx":r["hash"],"token":r["symbol"],"contract":c,
-                "unmatched_quantity":str(remaining),"proceeds_sda":str(r["proceeds"]),
-                "reason":"No confirmed on-chain BUY lot in the retrieved wallet history"})
+        matched_quantity=sum((m["qty"] for m in matches),Decimal(0))
+        if matched_quantity<=Decimal("1e-18"):
+            if remaining>Decimal("1e-12"):
+                unmatched.append({"sell_tx":r["hash"],"token":r["symbol"],"contract":c,
+                    "unmatched_quantity":str(remaining),"proceeds_sda":str(r["proceeds"]),
+                    "timestamp":r["timestamp"],"total_quantity":str(r["quantity"]),
+                    "matched_quantity":"0",
+                    "reason":"No confirmed on-chain BUY lot in the retrieved wallet history"})
             continue
         basis=sum((m["cost"] for m in matches),Decimal(0))
         buygas=sum((m["gas"] for m in matches),Decimal(0))
@@ -416,15 +501,29 @@ def main():
             udt=datetime.fromisoformat(u["timestamp"].replace("Z","+00:00"))
             if 0 <= (udt-sell_dt).total_seconds() <= 120:
                 ug=u["fee"]; unwrap_hash=u["hash"]; u["used"]=True; break
-        gas=buygas+r["gas"]+ag+ug
-        closed.append({"contract":c,"token":r["symbol"],"timestamp":r["timestamp"],"quantity_sold":str(r["quantity"]),
-            "buy_cost_sda":str(basis),"sell_proceeds_sda":str(r["proceeds"]),
-            "gross_pnl_sda":str(r["proceeds"]-basis),"gas_sda":str(gas),
-            "net_pnl_sda":str(r["proceeds"]-basis-gas),
+        allocation=allocate_partial_sell(r["quantity"],matched_quantity,r["proceeds"],r["gas"])
+        allocated_ag=ag*allocation["share"]
+        allocated_ug=ug*allocation["share"]
+        gas=buygas+allocation["sell_gas"]+allocated_ag+allocated_ug
+        if remaining>Decimal("1e-12"):
+            unmatched.append({"sell_tx":r["hash"],"token":r["symbol"],"contract":c,
+                "unmatched_quantity":str(remaining),"proceeds_sda":str(r["proceeds"]),
+                "timestamp":r["timestamp"],"total_quantity":str(r["quantity"]),
+                "matched_quantity":str(matched_quantity),
+                "reason":"Sell exceeds confirmed FIFO BUY lots; matched portion retained separately"})
+        matched_proceeds=allocation["proceeds"]
+        gross=matched_proceeds-basis
+        closed.append({"contract":c,"token":r["symbol"],"timestamp":r["timestamp"],
+            "quantity_sold":str(matched_quantity),"total_sell_quantity":str(r["quantity"]),
+            "unmatched_quantity":str(remaining),"partial_match":remaining>Decimal("1e-12"),
+            "buy_cost_sda":str(basis),"sell_proceeds_sda":str(matched_proceeds),
+            "total_sell_proceeds_sda":str(r["proceeds"]),
+            "gross_pnl_sda":str(gross),"gas_sda":str(gas),
+            "net_pnl_sda":str(gross-gas),
             "buy_tx":[m["lot"]["buy_hash"] for m in matches],"sell_tx":r["hash"],
-            "approval_gas_sda":str(ag),"unwrap_tx":unwrap_hash,
-            "gas_components":{"entry_gas":str(buygas),"sell_gas":str(r["gas"]),
-                "approval_gas":str(ag),"unwrap_gas":str(ug)}})
+            "approval_gas_sda":str(allocated_ag),"unwrap_tx":unwrap_hash,
+            "gas_components":{"entry_gas":str(buygas),"sell_gas":str(allocation["sell_gas"]),
+                "approval_gas":str(allocated_ag),"unwrap_gas":str(allocated_ug)}})
 
     open_lots=[]
     for c,queue in lots.items():
@@ -642,7 +741,9 @@ def main():
                 "proceeds_delta_sda":str(amount_delta),"ledger_pnl_sda":m.get("pnl_sda"),
                 "blockchain_gross_pnl_sda":next((x["gross_pnl_sda"] for x in closed if x["sell_tx"]==r["hash"]),None)})
         else: manual_unmatched.append(m)
-    matched_manual_hashes={x["matched_sell_tx"] for x in manual_matches}
+    manual_remainder_matches=match_manual_sell_remainders(unmatched,ledger_trades,token_meta)
+    matched_manual_remainder_hashes={x["sell_tx"] for x in manual_remainder_matches}
+    matched_manual_hashes={x["matched_sell_tx"] for x in manual_matches} | matched_manual_remainder_hashes
     active_open_contracts={x["contract"] for x in open_lots if Decimal(x["quantity"])>DUST_TOKEN_QUANTITY}
     ledger_contracts={str(k).lower() for k in ledger_positions}
     historical_buys=sorted(r["hash"] for r in records if r["action"]=="BUY" and ledger_start and str(r["timestamp"])<ledger_start)
@@ -796,7 +897,8 @@ def main():
     bot_open_pnl=sum((Decimal(x["open_pnl_sda"]) for x in bot_open_positions),Decimal(0))
     bot_total=bot_realized+bot_open_pnl
     bot_open_complete=all(x["value_sda"] is not None for x in bot_open_positions)
-    bot_unmatched=[x for x in unmatched if str(x.get("contract") or "").lower() in bot_buy_contracts
+    bot_unmatched=[x for x in unmatched if str(x.get("sell_tx") or "").lower() not in matched_manual_remainder_hashes
+                   and str(x.get("contract") or "").lower() in bot_buy_contracts
                    and (str(x.get("token") or "").upper()!="PINE"
                         or verified_bot_sell_contracts.get(str(x.get("sell_tx") or "").lower()) == str(x.get("contract") or "").lower())]
     bot_blockers=[]
@@ -821,7 +923,8 @@ def main():
                        "sell_tx":best.get("sell_tx"),"timestamp":best.get("timestamp")} if best else None),
         "worst_trade":({"symbol":worst.get("token"),"net_pnl_sda":worst.get("net_pnl_sda"),
                         "sell_tx":worst.get("sell_tx"),"timestamp":worst.get("timestamp")} if worst else None)}
-    excluded_external_sells=[x for x in unmatched if x not in bot_unmatched]
+    excluded_external_sells=[x for x in unmatched if x not in bot_unmatched
+                              and str(x.get("sell_tx") or "").lower() not in matched_manual_remainder_hashes]
     bot_state={"schema_version":1,"generated_at":evidence["meta"]["retrieved_at"],
         "wallet":WALLET,"chain_id":CHAIN,"source":"blockchain_raw.json / confirmed router transactions / FIFO",
         "raw_evidence_sha256":raw_sha,"blockchain_range":report["blockchain_range"],
@@ -851,6 +954,7 @@ def main():
             "open_positions_valued":bot_open_complete,
             "wallet_value_complete":wallet_value_complete,
             "unmatched_sell_count":len(bot_unmatched)},
+        "manual_sell_remainder_matches":manual_remainder_matches,
         "excluded_external_activity":{"unmatched_sells":excluded_external_sells,
             "unknown_basis_assets":[{"symbol":x.get("symbol"),"contract":x.get("contract")} for x in external_assets]},
         "method":{"lot_matching":"FIFO","bot_buy_rule":"successful wallet-funded router BUY; PINE additionally requires exact REAL ledger BUY hash",
@@ -858,6 +962,7 @@ def main():
             "dust_threshold_token_quantity":str(DUST_TOKEN_QUANTITY),
             "external_receipts":"excluded from BOT performance without verified router BUY cost basis",
             "wallet_value":"all priced wallet assets, including external receipts/airdrops"}}
+    report["manual_sell_remainder_matches"]=manual_remainder_matches
     report["bot_reconciliation_status"]=bot_state["bot_reconciliation_status"]
     report["bot_unresolved_transactions"]=bot_blockers
     report["bot_realized_pnl_net_sda"]=bot_state["realized_pnl_sda"]
