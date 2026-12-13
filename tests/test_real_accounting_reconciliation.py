@@ -191,3 +191,21 @@ def test_production_wallet_cash_reconciles_both_sell_settlement_paths():
     assert proceeds == Decimal("500.123395562807468071")
     assert external_in == Decimal("0")
     assert expected_native == Decimal("272.615149809461441143")
+
+
+def test_manual_sell_remainder_never_bypasses_exact_pine_ownership_gate():
+    token = "0xa082db3d32368fa4df443b17e092b790530b64e0"
+    unmatched = [{
+        "sell_tx": "0x87fc686399fc8986ffaf20759dfbc8e8fae5ce0cc4cfc1c2e81fa27bf1a88fbb",
+        "contract": token, "token": "PINE",
+        "unmatched_quantity": "263.75",
+        "timestamp": "2026-12-13T19:48:04.000000Z",
+    }]
+    ledger = [{
+        "action": "MANUAL_SELL", "source": "wallet_reconciliation",
+        "accounting_status": "PROCEEDS_UNKNOWN", "token": token,
+        "sold_quantity_raw": "263750000000000000000",
+        "cost_basis_sda": "30",
+        "at": "2026-12-13T20:00:00.000000+00:00",
+    }]
+    assert match_manual_sell_remainders(unmatched, ledger, {token: {"decimals": 18}}) == []
