@@ -214,7 +214,7 @@ def reconcile_manual_buys(real_trader, *, snapshot_path=None,
                     known_buy_txs.update(str(value or "").lower()
                                          for value in existing_position.get("buy_txs", [])
                                          if value)
-                if already_imported or tx in known_buy_txs:
+                if tx in known_buy_txs or (already_imported and isinstance(existing_position, dict)):
                     continue
                 try:
                     decimals = int(row.get("decimals") if row.get("decimals") is not None
