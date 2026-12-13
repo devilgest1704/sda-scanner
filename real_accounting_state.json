@@ -5,8 +5,10 @@
     "latest_block": 38753998,
     "latest_timestamp": "2026-12-13T19:48:34.000000Z"
   },
-  "bot_reconciliation_status": "COMPLETE",
-  "bot_unresolved_transactions": [],
+  "bot_reconciliation_status": "INCOMPLETE",
+  "bot_unresolved_transactions": [
+    "NATIVE_CASH_RECONCILIATION_DELTA"
+  ],
   "buy_transactions": [
     {
       "at": "2026-09-20T15:59:33.000000Z",
@@ -461,19 +463,24 @@
         "sell_tx": "0x945e3f15355472a893ef76163676923d7975275a2da5b6dd6f0dee6017ca5446",
         "token": "WPay",
         "unmatched_quantity": "100000000"
-      },
-      {
-        "contract": "0xe17222dd0c40c7d51b160a3c332b68e42300ba98",
-        "proceeds_sda": "0.280102595960553103",
-        "reason": "No confirmed on-chain BUY lot in the retrieved wallet history",
-        "sell_tx": "0xd0248da861a2deebdd631e368b8e8f5cf2938cca18509fc32be8a74739ef8204",
-        "token": "TSLA",
-        "unmatched_quantity": "193.0813"
       }
     ]
   },
-  "external_transfer_outs": [],
-  "generated_at": "2026-12-13T22:32:31.331523+00:00",
+  "external_transfer_outs": [
+    {
+      "at": "2026-11-24T19:50:18.000000Z",
+      "buy_tx": [
+        "0x037fe025eaa43cf331f1e4d739da34df11535b5746d61c6c55a7c667425ddfd4"
+      ],
+      "contract": "0x2d74b8846ffe9442b158a6767199a47c0e655038",
+      "cost_basis_sda": "30.00049642589294833333830883",
+      "quantity": "13.1758",
+      "symbol": "REGS",
+      "tx": "0xc85c2315e7052421008643811a58f6b3c8f9e76cef87d88db4b24710654eb81e",
+      "unmatched_quantity": "0.0000"
+    }
+  ],
+  "generated_at": "2026-12-13T22:35:05.952349+00:00",
   "method": {
     "bot_buy_rule": "successful wallet-funded router BUY; PINE additionally requires exact REAL ledger BUY hash",
     "bot_sell_rule": "successful SELL fully matched to confirmed bot BUY FIFO basis",
@@ -565,8 +572,8 @@
     "transactions_pages": 4
   },
   "pagination_exhausted": true,
-  "raw_evidence_sha256": "6735a56cd17aa073601b9584e1180a9f98283c7d0babfbb34e97d374e29507be",
-  "realized_pnl_sda": "150.8308879462837695538260221",
+  "raw_evidence_sha256": "a9e956b0a4a1159ec30cfc8fc2da8cdeb2a1874ad854a05ae7fcdd24a268eb0b",
+  "realized_pnl_sda": "150.4456529873927454691643310",
   "schema_version": 1,
   "sell_transactions": [
     {
@@ -744,21 +751,6 @@
       "quantity": "7916.9187",
       "symbol": "sUSDT",
       "tx": "0xbb387d0fa1f61afa712d5965fea507af3e8ab1536b265ebcd86a8021e4add675"
-    },
-    {
-      "at": "2026-11-24T19:50:18.000000Z",
-      "buy_tx": [
-        "0x037fe025eaa43cf331f1e4d739da34df11535b5746d61c6c55a7c667425ddfd4"
-      ],
-      "contract": "0x2d74b8846ffe9442b158a6767199a47c0e655038",
-      "cost_basis_sda": "29.99986875437549391071467248",
-      "gas_sda": "0.002555910252199594623636352307",
-      "gross_pnl_sda": "0.38779086914322367928532752",
-      "net_pnl_sda": "0.3852349588910240846616911677",
-      "proceeds_sda": "30.38765962351871759",
-      "quantity": "13.1758",
-      "symbol": "REGS",
-      "tx": "0xc85c2315e7052421008643811a58f6b3c8f9e76cef87d88db4b24710654eb81e"
     },
     {
       "at": "2026-11-23T19:57:44.000000Z",
@@ -1160,8 +1152,8 @@
   "source": "blockchain_raw.json / confirmed router transactions / FIFO",
   "statistics": {
     "average_loss_sda": "-1.841133164109142347952709158",
-    "average_trade_sda": "3.969233893323257093521737424",
-    "average_win_sda": "7.758603713387865424918115639",
+    "average_trade_sda": "4.066098729388993120788225162",
+    "average_win_sda": "8.093756838592267304020680386",
     "best_trade": {
       "net_pnl_sda": "54.78470585567794375954296685",
       "sell_tx": "0x2d23d63194f415eb9898653160d2b6e0e107af65f09e18171ca52f4830210203",
@@ -1170,10 +1162,10 @@
     },
     "confirmed_buys_count": 46,
     "losses": 15,
-    "matched_sells_count": 38,
+    "matched_sells_count": 37,
     "open_positions_count": 6,
-    "win_rate_pct": "60.52631578947368421052631579",
-    "wins": 23,
+    "win_rate_pct": "59.45945945945945945945945946",
+    "wins": 22,
     "worst_trade": {
       "net_pnl_sda": "-9.665916562931411684018265377",
       "sell_tx": "0x1c7b79d93275f388e35e966aa7ea8f6c60b00ffc6249502892ce6384ed713f4c",
@@ -1181,11 +1173,11 @@
       "timestamp": "2026-11-28T17:29:39.000000Z"
     }
   },
-  "total_pnl_sda": "134.4329838518625926838260221",
+  "total_pnl_sda": "134.0477488929715685991643310",
   "unmatched_transfer_outs": [],
   "validation": {
     "all_pagination_exhausted": true,
-    "cash_reconciliation_zero": true,
+    "cash_reconciliation_zero": false,
     "detail_fetch_errors": {},
     "ledger_loaded": true,
     "log_fetch_errors": {},
@@ -1219,5 +1211,5 @@
     "valued_assets_count": 42
   },
   "wallet_value_complete": false,
-  "wallet_value_sda": "509.9350823336821203729612614"
+  "wallet_value_sda": "509.9356015644374069069612614"
 }
