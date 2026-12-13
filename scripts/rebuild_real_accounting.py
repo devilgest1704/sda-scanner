@@ -105,6 +105,48 @@ def consume_fifo_lots(queue, quantity):
     return matches,remaining
 
 
+
+def router_buy_calldata_matches(detail, tx, token_contract, native_value, wallet, wsda):
+    """Verify an exactInputSingle WSDA->token BUY from calldata when explorer logs are absent."""
+    candidates=[]
+    raw=str((detail or {}).get("raw_input") or (tx or {}).get("raw_input") or "")
+    if raw: candidates.append(raw)
+    decoded=(detail or {}).get("decoded_input") or {}
+    for parameter in decoded.get("parameters",[]) if isinstance(decoded,dict) else []:
+        value=parameter.get("value") if isinstance(parameter,dict) else None
+        if not isinstance(value,list): continue
+        if len(value)>=8 and all(isinstance(x,(str,int)) for x in value[:8]):
+            candidates.append(value)
+        candidates.extend(x for x in value if isinstance(x,str) and x.lower().startswith("0x414bf389"))
+
+    expected_native=Decimal(str(native_value))*Decimal(10**18)
+    wallet=str(wallet or "").lower()
+    wsda=str(wsda or "").lower()
+    token_contract=str(token_contract or "").lower()
+    for candidate in candidates:
+        try:
+            if isinstance(candidate,list):
+                token_in=str(candidate[0]).lower()
+                token_out=str(candidate[1]).lower()
+                recipient=str(candidate[3]).lower()
+                amount_in=Decimal(str(candidate[5]))
+            else:
+                data=str(candidate).lower()
+                if not data.startswith("0x414bf389"): continue
+                payload=data[10:]
+                if len(payload)<8*64: continue
+                words=[payload[i*64:(i+1)*64] for i in range(8)]
+                token_in="0x"+words[0][-40:]
+                token_out="0x"+words[1][-40:]
+                recipient="0x"+words[3][-40:]
+                amount_in=Decimal(int(words[5],16))
+        except (ValueError,TypeError,ArithmeticError):
+            continue
+        if (token_in==wsda and token_out==token_contract and recipient==wallet
+                and abs(amount_in-expected_native)<=Decimal(1)):
+            return True
+    return False
+
 def allocate_open_lot_value(total_value, lot_quantity, wallet_quantity):
     """Allocate a whole-wallet quote to one fungible FIFO lot without duplication."""
     total=Decimal(str(total_value)); quantity=Decimal(str(lot_quantity))
@@ -328,7 +370,9 @@ def main():
         if not success: kind="FAILED"
         elif "approve(" in method or method.startswith("approve"): kind="APPROVAL"
         elif "withdraw(" in method or method.startswith("withdraw"): kind="UNWRAP"
-        elif to==ROUTER and value>0 and nonws_in and any(t==ROUTER and f==ZERO for f,t,q in ws):
+        elif to==ROUTER and value>0 and nonws_in and (
+                any(t==ROUTER and f==ZERO for f,t,q in ws)
+                or router_buy_calldata_matches(d,tx,nonws_in[0]["contract"],value,WALLET,WSDA)):
             kind="BUY"
             x=nonws_in[0]
             records.append({"hash":h,"timestamp":d.get("timestamp") or tx.get("timestamp"),

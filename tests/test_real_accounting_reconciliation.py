@@ -4,6 +4,7 @@ from decimal import Decimal
 from scripts.rebuild_real_accounting import (
     allocate_open_lot_value,
     consume_fifo_lots,
+    router_buy_calldata_matches,
     native_cash_expected,
     wsda_sell_proceeds,
     wsda_external_in_for_transaction,
@@ -134,3 +135,55 @@ def test_production_wallet_cash_reconciles_both_sell_settlement_paths():
     assert proceeds == Decimal("500.123395562807468071")
     assert external_in == Decimal("0")
     assert expected_native == Decimal("272.615149809461441143")
+
+
+def _exact_input_single_data(token_in, token_out, recipient, amount_in):
+    def address_word(address):
+        return address.lower().replace("0x", "").rjust(64, "0")
+    def number_word(value):
+        return f"{int(value):064x}"
+    return "0x414bf389" + "".join([
+        address_word(token_in), address_word(token_out), number_word(3000),
+        address_word(recipient), number_word(1795465557), number_word(amount_in),
+        number_word(0), number_word(0),
+    ])
+
+
+def test_router_buy_is_verified_from_exact_input_single_calldata_without_logs():
+    wallet = "0x9e3643f2ac15c91ee83aa2814015f15b18d573f2"
+    wsda = "0xe4095a910209d7be03b55d02f40d4554b1666182"
+    token = "0x29c6c953e7436170f79d3106639194d506d15d37"
+    detail = {
+        "raw_input": _exact_input_single_data(wsda, token, wallet, 30 * 10**18),
+        "decoded_input": {"parameters": []},
+    }
+    assert router_buy_calldata_matches(
+        detail, {}, token, Decimal("30"), wallet, wsda
+    )
+
+
+def test_router_buy_is_verified_from_multicall_inner_exact_input_single():
+    wallet = "0x9e3643f2ac15c91ee83aa2814015f15b18d573f2"
+    wsda = "0xe4095a910209d7be03b55d02f40d4554b1666182"
+    token = "0x29c6c953e7436170f79d3106639194d506d15d37"
+    inner = _exact_input_single_data(wsda, token, wallet, 30 * 10**18)
+    detail = {
+        "raw_input": "0xac9650d8",
+        "decoded_input": {"parameters": [{"name": "arg0", "value": [inner]}]},
+    }
+    assert router_buy_calldata_matches(
+        detail, {}, token, Decimal("30"), wallet, wsda
+    )
+
+
+def test_router_buy_calldata_fallback_rejects_sell_wrong_recipient_and_wrong_value():
+    wallet = "0x9e3643f2ac15c91ee83aa2814015f15b18d573f2"
+    other = "0x5c76fa70407c54243af0a86db23094bc38a4b6f1"
+    wsda = "0xe4095a910209d7be03b55d02f40d4554b1666182"
+    token = "0x29c6c953e7436170f79d3106639194d506d15d37"
+    sell = {"raw_input": _exact_input_single_data(token, wsda, wallet, 0)}
+    wrong_recipient = {"raw_input": _exact_input_single_data(wsda, token, other, 30 * 10**18)}
+    valid = {"raw_input": _exact_input_single_data(wsda, token, wallet, 30 * 10**18)}
+    assert not router_buy_calldata_matches(sell, {}, token, Decimal("30"), wallet, wsda)
+    assert not router_buy_calldata_matches(wrong_recipient, {}, token, Decimal("30"), wallet, wsda)
+    assert not router_buy_calldata_matches(valid, {}, token, Decimal("29"), wallet, wsda)
