@@ -3,7 +3,9 @@ from decimal import Decimal
 
 from scripts.rebuild_real_accounting import (
     allocate_open_lot_value,
+    allocate_partial_sell,
     consume_fifo_lots,
+    match_manual_sell_remainders,
     native_cash_expected,
     wsda_sell_proceeds,
     wsda_external_in_for_transaction,
@@ -75,6 +77,61 @@ def test_whole_wallet_quote_is_allocated_pro_rata_across_fifo_lots():
     assert first + second == Decimal("30")
 
 
+def test_partial_sell_allocates_proceeds_and_transaction_gas_to_confirmed_fifo_quantity():
+    allocation = allocate_partial_sell(
+        "3856.4611", "3290.4785262305949",
+        "76.320284300242090371", "0.000446217462112272",
+    )
+    assert allocation["share"] == Decimal("3290.4785262305949") / Decimal("3856.4611")
+    assert allocation["proceeds"] < Decimal("76.320284300242090371")
+    assert allocation["sell_gas"] < Decimal("0.000446217462112272")
+    assert allocation["proceeds"] + (
+        Decimal("76.320284300242090371") - allocation["proceeds"]
+    ) == Decimal("76.320284300242090371")
+
+
+def test_manual_sell_remainder_matches_only_unique_exact_wallet_reconciliation_evidence():
+    tx = "0x02faa21862e14fe92e1fe48356ba519b7aa757f7c1b54bfeb608f6fddd184b83"
+    token = "0x29c6c953e7436170f79d3106639194d506d15d37"
+    unmatched = [{
+        "sell_tx": tx, "contract": token, "token": "SNVA",
+        "unmatched_quantity": "565.982573769405076486",
+        "timestamp": "2026-12-13T19:48:04.000000Z",
+    }]
+    ledger = [{
+        "action": "MANUAL_SELL", "source": "wallet_reconciliation",
+        "accounting_status": "PROCEEDS_UNKNOWN", "token": token,
+        "sold_quantity_raw": "565982573769405100000",
+        "cost_basis_sda": "29.999998234508723",
+        "at": "2026-12-13T21:36:56.129875+00:00",
+    }]
+    matches = match_manual_sell_remainders(unmatched, ledger, {token: {"decimals": 18}})
+    assert len(matches) == 1
+    assert matches[0]["sell_tx"] == tx
+    assert matches[0]["basis_included_in_bot_pnl"] is False
+    assert matches[0]["ledger_cost_basis_sda"] == "29.999998234508723"
+
+
+def test_manual_sell_remainder_rejects_ambiguous_or_unrelated_ledger_rows():
+    token = "0x29c6c953e7436170f79d3106639194d506d15d37"
+    unmatched = [{
+        "sell_tx": "0x02faa21862e14fe92e1fe48356ba519b7aa757f7c1b54bfeb608f6fddd184b83",
+        "contract": token, "token": "SNVA",
+        "unmatched_quantity": "565.982573769405076486",
+        "timestamp": "2026-12-13T19:48:04.000000Z",
+    }]
+    row = {
+        "action": "MANUAL_SELL", "source": "wallet_reconciliation",
+        "accounting_status": "PROCEEDS_UNKNOWN", "token": token,
+        "sold_quantity_raw": "565982573769405100000",
+        "cost_basis_sda": "29.999998234508723",
+        "at": "2026-12-13T21:36:56.129875+00:00",
+    }
+    assert match_manual_sell_remainders(unmatched, [row, dict(row)], {token: {"decimals": 18}}) == []
+    unrelated = dict(row, source="external", at="2026-12-13T21:36:56.129875+00:00")
+    assert match_manual_sell_remainders(unmatched, [unrelated], {token: {"decimals": 18}}) == []
+
+
 def test_wsda_sell_proceeds_counts_router_hop_only_once():
     flows = [
         ("0xpool", "0xrouter", Decimal("20")),
@@ -89,7 +146,7 @@ def test_wsda_sell_proceeds_uses_router_fallback_without_wallet_receipt():
 
 
 def test_confirmed_sell_wsda_receipt_is_not_counted_again_as_external_inflow():
-    flows = [("0xpool", "0xwallet", Decimal("112.089205424448730824"))]
+    flows = [("0xpool", "0xwallet", Decimal("112.089205424448730824")]
     assert wsda_sell_proceeds(flows, "0xwallet", "0xrouter", "0xzero") == Decimal("112.089205424448730824")
     assert wsda_external_in_for_transaction(
         flows, "0xwallet", "0xrouter", confirmed_sell=True
