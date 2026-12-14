@@ -1,0 +1,59 @@
+name: Keyless REAL protection integration
+on:
+  pull_request:
+    paths: ['protection/**', 'tests/test_protection_*.py', '.github/workflows/protection-journal-ci.yml']
+  push:
+    branches: [main]
+    paths: ['protection/**', 'tests/test_protection_*.py', '.github/workflows/protection-journal-ci.yml']
+permissions:
+  contents: read
+jobs:
+  staged-only:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: disposable-ci
+          POSTGRES_DB: protection_test
+        ports: ['5432:5432']
+        options: --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      REAL_TRADING_ENABLED: 'false'
+      REAL_TRADING_DRY_RUN: 'true'
+      PROTECTION_TEST_DSN: postgresql://postgres:disposable-ci@127.0.0.1:5432/protection_test
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false}
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.11'}
+      - run: python -m pip install -r requirements.txt -r protection/requirements.txt pytest
+      - name: Test keyless worker and journal with PostgreSQL
+        run: |
+          set -eu
+          for module in tests/test_protection_*.py; do
+            python -m pytest -q -p no:cacheprovider "$module"
+          done
+      - name: Recover an in-flight mock swap across a PostgreSQL restart
+        env:
+          PG_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          set -eu
+          export PYTHONPATH=.
+          tx=$(python tests/test_protection_journal.py seed-restart)
+          docker restart "$PG_CONTAINER"
+          for n in $(seq 1 30); do
+            docker exec "$PG_CONTAINER" pg_isready -U postgres && break
+            sleep 1
+          done
+          python tests/test_protection_journal.py verify-restart "$tx"
+      - name: Validate staged systemd unit (no service started)
+        run: |
+          set -eu
+          sh -n protection/systemd/install-shadow.sh
+          sudo mkdir -p /opt/sda-protection/venv/bin /etc/sda-protection
+          sudo ln -s "$GITHUB_WORKSPACE" /opt/sda-protection/release
+          sudo ln -s "$(command -v python)" /opt/sda-protection/venv/bin/python
+          sudo cp protection/systemd/shadow.env.example /etc/sda-protection/shadow.env
+          systemd-analyze verify protection/systemd/sda-protection-shadow.service
