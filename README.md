@@ -6,23 +6,23 @@ SDA Scanner
 
 ## REAL SELL V2: stagnant profit
 
-`MAX_HOLD_STAGNANT_PROFIT` runs after loss limit, hard TP, partial TP and
-trailing stop. Age alone never triggers it. It requires a positive mark,
+`MAX_HOLD_STAGNANT_PROFIT` is a shadow observation, never a REAL exit.
+Only Swing SELL V2 can initiate a normal automatic REAL sale. The
+shadow signal requires a positive mark,
 72 hours of age, and less than 1 percentage point of improvement over the
 last 24 hours. At least 75% of the window must be covered by fresh samples;
 gaps over 30 minutes do not count. The reference price and scanner trend
 must be at most 300 seconds old. Missing required trend data, bullish
 momentum or recovery, an active SELL intent, partial TP and armed trailing
-all prevent a MAX HOLD exit.
+all block the shadow signal.
 
 The REAL position stores time-bounded price/PnL observations and the latest
 64 shadow evaluations. No PAPER state is used. There is no history backfill:
 existing positions start with no eligible history until the worker collects it.
-The full-quantity router simulation already includes the pool fee and price
-impact. The NET check subtracts the remaining basis and a gas budget for the
-swap and unwrap. `minOut` retains the existing slippage protection and is
-raised above break-even when needed. Missing allowance blocks the rule;
-it does not send an approval just to obtain a quote.
+The worker does not request an executable quote, approve, sign or broadcast
+on a V2 HOLD. A historical pending max-hold intent requires separate
+reconciliation; it is not replayed or cancelled. The separate read-only
+preflight may explicitly request a diagnostic quote to estimate net proceeds.
 
 For read-only diagnostics on Linux, run from a current state checkout:
 

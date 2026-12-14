@@ -17,7 +17,7 @@ class MaxHoldTests(TestCase):
     def setUp(self):
         self.chain = FakeChain(self)
         self.position = self.chain.position()
-        self.position["opened_at"] = (self.chain.clock - timedelta(hours=100)).isoformat()
+        self.position["opened_at"] = (self.chain.clock - timedelta(hours=96)).isoformat()
         self.mark = "0.21"
         self.quote = 21 * 10**18
         self.snapshot = self.market_snapshot()
@@ -26,7 +26,7 @@ class MaxHoldTests(TestCase):
         self.start_patch(trader, "gas_price", return_value=10**9)
         self.start_patch(trader, "native_balance", return_value=10**18)
         self.start_patch(trader, "estimate_gas", return_value=100000)
-        self.quote_call = self.start_patch(trader, "quote_best_live_fee", side_effect=self.executable_quote)
+        self.quote_call = trader.quote_best_live_fee
         self.history()
 
     def start_patch(self, module, name, **kwargs):
@@ -40,10 +40,6 @@ class MaxHoldTests(TestCase):
                 "momentum": {"15m_pct": 0, "1h_pct": 0, "4h_pct": 0},
                 "flow": {key: {"net_flow": 0, "transactions": 5} for key in ("15m", "1h", "4h")}}}}
 
-    def executable_quote(self, _in, _out, _token, _owner, amount, value_wei=0):
-        self.assertEqual((amount, value_wei), (100, 0))
-        return 3000, self.quote, "0x", int(self.chain.clock.timestamp()) + 120
-
     def history(self, starting="4.7"):
         price = Decimal("0.2") * (1 + Decimal(starting) / 100)
         start = self.chain.clock.timestamp() - rule.STAGNATION_WINDOW
@@ -55,42 +51,74 @@ class MaxHoldTests(TestCase):
     def shadow(self):
         return self.chain.position()[rule.SHADOW_KEY][-1]
 
-    def assert_hold(self, blocker):
-        result = self.evaluate()
+    def assert_no_execution(self):
+        trader.allowance.assert_not_called()
+        self.quote_call.assert_not_called()
+        trader.private_account.assert_not_called()
+        trader.send_transaction.assert_not_called()
+        self.assertFalse(self.chain.sent)
+
+    def assert_hold(self, blocker, stamp=None):
+        result = self.evaluate(stamp)
         self.assertEqual(result["action"], "HOLD")
         self.assertEqual(self.shadow()["blocker"], blocker)
-        self.assertEqual(self.shadow()["decision"], "SHADOW_MAX_HOLD_HOLD")
-        self.assertFalse(self.chain.sent)
+        self.assertEqual(self.shadow()["decision"], "SHADOW_MAX_HOLD_HOLD" if blocker
+                         else "SHADOW_MAX_HOLD_STAGNANT_PROFIT")
+        self.assert_no_execution()
         self.assertFalse(self.chain.state["pending_sells"])
+        self.assertFalse(self.chain.state["sell_intents"])
 
-    def test_manual_stagnant_profit_full_sell_and_slot_release(self):
-        self.chain.auto_mine["swap"] = lambda tx: self.chain.mine_swap(tx, 100, self.quote)
+    def test_manual_stagnant_profit_is_shadow_only(self):
+        self.assert_hold(None)
+
+    def test_bot_stagnant_profit_is_shadow_only(self):
+        self.position.pop("source")  # Ordinary BOT lot has a buy_tx.
+        self.assert_hold(None)
+
+    def test_month_old_holds(self):
+        self.position["opened_at"] = (self.chain.clock - timedelta(days=30)).isoformat()
+        self.history("10")
+        self.mark = "0.22"
+        self.assert_hold(None)
+        self.mark = "0.15"
+        self.assert_hold("NON_POSITIVE_PNL")
+
+    def confirmed_v2_exit(self, price, quantity, reason):
+        self.position["opened_at"] = (self.chain.clock - timedelta(days=30)).isoformat()
+        self.chain.auto_mine["swap"] = lambda tx: self.chain.mine_swap(tx, quantity, self.quote)
         self.chain.auto_mine["unwrap"] = self.chain.mine_plain
-        self.assertEqual(len(self.chain.state["positions"]), 1)
-        result = self.evaluate()
-        self.assertEqual(result["status"], "CONFIRMED")
-        self.assertEqual(self.chain.sent_kinds(), ["swap", "unwrap"])
-        self.assertEqual(self.chain.trades("SELL")[0]["sell_reason"], rule.REASON)
-        self.assertFalse(self.chain.state["positions"])
-        self.assertEqual(trader.deployed_cost_basis(self.chain.state), 0)
-        self.assertFalse(self.chain.state["pending_sells"])
+        self.mark = price
+        self.assertEqual(self.evaluate()["status"], "CONFIRMED")
+        self.assertEqual(self.chain.trades("SELL")[-1]["sell_reason"], reason)
+        self.assertEqual(self.quote_call.call_args.args[4], quantity)
 
-    def test_auto_small_positive_net_passes_without_treating_slippage_as_cost(self):
-        self.position.update(source="AUTO")
-        self.mark = "0.201"
-        self.quote = 20 * 10**18 + 10**17
-        self.history("0.2")
-        self.evaluate()
-        shadow = self.shadow()
-        self.assertEqual(self.chain.sent_kinds(), ["swap"])
-        self.assertEqual(shadow["decision"], "SHADOW_MAX_HOLD_STAGNANT_PROFIT")
-        self.assertEqual(shadow["source"], "AUTO")
-        self.assertEqual(Decimal(shadow["improvement_pp"]), Decimal("0.3"))
-        self.assertGreater(shadow["executable_sell_quote"]["minimum_wsda_raw"], 20 * 10**18)
+    def test_loss_limit(self):
+        self.confirmed_v2_exit("0.10", 100, "STOP_LOSS")
 
-    def test_nonpositive_net_exit_holds(self):
-        self.quote = 20 * 10**18 + 1
-        self.assert_hold("NET_EXIT_NOT_PROFITABLE")
+    def test_hard_tp(self):
+        self.confirmed_v2_exit("0.30", 100, "HARD_TP")
+
+    def test_partial_only_once(self):
+        self.confirmed_v2_exit("0.25", 20, "PROFIT_PARTIAL_25")
+        self.assertTrue(self.chain.position()["profit_partial_done"])
+        for mock in (self.quote_call, trader.allowance, trader.private_account, trader.send_transaction):
+            mock.reset_mock()
+        self.chain.sent.clear()
+        self.assertEqual(self.evaluate()["action"], "HOLD")
+        self.assert_no_execution()
+        self.assertEqual(len(self.chain.state["sell_intents"]), 1)
+
+    def test_trailing_reversal(self):
+        self.position.update(profit_partial_done=True, trailing_armed=True,
+                             highest_price_since_trailing_activation="0.28")
+        self.confirmed_v2_exit("0.238", 100, "TRAILING_STOP")
+
+    def test_unresolved_basis_does_not_sell(self):
+        self.position.update(cost_basis_status="UNKNOWN")
+        self.mark = "0.4"
+        self.assertEqual(self.evaluate()["status"], "INVALID_POSITION_BASIS")
+        self.assert_no_execution()
+        self.assertFalse(self.chain.state["sell_intents"])
 
     def test_loss_never_passes_max_hold(self):
         self.mark = "0.198"
@@ -119,8 +147,7 @@ class MaxHoldTests(TestCase):
         self.assert_hold("INSUFFICIENT_TREND")
 
     def test_stale_price_is_not_recorded(self):
-        self.evaluate((self.chain.clock - timedelta(seconds=301)).isoformat())
-        self.assertEqual(self.shadow()["blocker"], "STALE_PRICE")
+        self.assert_hold("STALE_PRICE", (self.chain.clock - timedelta(seconds=301)).isoformat())
         self.assertEqual(len(self.chain.position()[rule.HISTORY_KEY]), 96)
         self.quote_call.assert_not_called()
 
@@ -134,36 +161,20 @@ class MaxHoldTests(TestCase):
 
     def test_restart_recovers_real_history_from_disk(self):
         self.snapshot["updated_at"] = None
-        self.evaluate()
+        self.assert_hold("STALE_TREND")
         SAVE_STATE(self.chain.state)
         self.chain.state = LOAD_STATE()
         self.snapshot.update(self.market_snapshot())
-        self.evaluate()
-        self.assertEqual(self.chain.sent_kinds(), ["swap"])
+        self.assert_hold(None)
         self.assertEqual(self.shadow()["history_coverage"], 1)
 
-    def test_pending_sell_cannot_create_second_intent(self):
-        self.evaluate()
-        first = self.chain.state["pending_sells"][TOKEN]["sell_intent_id"]
-        self.evaluate()
-        self.assertEqual(self.chain.sent_kinds(), ["swap"])
-        self.assertEqual(self.chain.state["pending_sells"][TOKEN]["sell_intent_id"], first)
+    def test_persisted_time_exit_is_preserved_not_replayed(self):
+        intent = {"sell_reason": rule.REASON, "stage": "READY_TO_SWAP", "sell_intent_id": "old"}
+        self.chain.state["pending_sells"][TOKEN] = dict(intent)
+        self.assertEqual(self.evaluate()["status"], "LEGACY_TIME_EXIT_REQUIRES_RECONCILIATION")
+        self.assertEqual(self.chain.state["pending_sells"][TOKEN], intent)
+        self.assert_no_execution()
 
-    def test_sparse_history_and_missing_allowance_fail_closed(self):
+    def test_sparse_history(self):
         self.position[rule.HISTORY_KEY] = [self.position[rule.HISTORY_KEY][0]]
         self.assert_hold("INSUFFICIENT_HISTORY")
-        self.position = self.chain.position()
-        self.history()
-        self.chain.allowance_value = 0
-        self.assert_hold("EXECUTABLE_QUOTE_REQUIRES_ALLOWANCE")
-        self.quote_call.assert_not_called()
-
-    def test_quote_rechecked_before_swap(self):
-        allowed = self.executable_quote(None, None, TOKEN, None, 100)
-        self.quote = 20 * 10**18
-        denied = self.executable_quote(None, None, TOKEN, None, 100)
-        self.quote_call.side_effect = [allowed, denied]
-        result = self.evaluate()
-        self.assertEqual(result["status"], "NET_EXIT_NOT_PROFITABLE")
-        self.assertFalse(self.chain.sent)
-        self.assertFalse(self.chain.state["pending_sells"])
