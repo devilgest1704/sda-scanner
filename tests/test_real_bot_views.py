@@ -2,6 +2,7 @@ from types import SimpleNamespace
 from decimal import Decimal
 
 import pytest
+import requests
 
 import real_bot_menu as rb
 import real_bot_views as views
@@ -104,8 +105,19 @@ def _accounting_state():
     }
 
 
+@pytest.fixture(autouse=True)
+def isolated_views(monkeypatch):
+    def unexpected_http(_session, method, url, **kwargs):
+        pytest.fail(f"unexpected HTTP {method} in REAL view unit test")
+
+    monkeypatch.setattr(requests.Session, "request", unexpected_http)
+    views.clear_cache()
+    yield
+    views.clear_cache()
+
+
 @pytest.fixture
-def built_data(monkeypatch):
+def portfolio_dashboard(monkeypatch):
     state = _accounting_state()
     runtime = {
         "positions": {p["token"]: {"source": "BOT"} for p in state["open_positions"]},
@@ -130,7 +142,12 @@ def built_data(monkeypatch):
         "market_complete": True,
     }
     monkeypatch.setattr(views, "_tracked_wallet_snapshot", lambda _accounting, _dashboard=None: tracked_snapshot)
-    return views._build_dashboard_data(dashboard)
+    return dashboard
+
+
+@pytest.fixture
+def built_data(portfolio_dashboard):
+    return views._build_dashboard_data(portfolio_dashboard)
 
 
 def test_main_menu_uses_bot_pnl_and_wallet_total_separately(built_data):
@@ -199,14 +216,13 @@ def test_external_pine_and_unpriced_assets_do_not_make_bot_pnl_partial(built_dat
     assert "Wallet valuation partial" not in views._stats_text(built_data)
 
 
-def test_unreconciled_bot_transaction_keeps_partial_and_reports_exact_hash(monkeypatch):
-    state = _accounting_state()
+def test_unreconciled_bot_transaction_keeps_partial_and_reports_exact_hash(monkeypatch, portfolio_dashboard):
+    state = portfolio_dashboard.load("real_accounting_state.json", {})
     state["bot_reconciliation_status"] = "INCOMPLETE"
     state["bot_unresolved_transactions"] = ["0xbot-unmatched-sell"]
-    dashboard = SimpleNamespace(load=lambda _path, _default: state)
     monkeypatch.setattr(rb, "_load_worker_status", lambda _d: None)
     monkeypatch.setattr(rb, "_status", lambda _w: "⚪ UNKNOWN")
-    data = views._build_dashboard_data(dashboard)
+    data = views._build_dashboard_data(portfolio_dashboard)
     assert "(partial)" in views._main_text(data)
     assert "0xbot-unmatched-sell" in views._stats_text(data)
 
@@ -225,25 +241,18 @@ def test_all_views_share_the_same_cached_accounting_snapshot(monkeypatch, built_
     views.clear_cache()
 
 
-def test_legacy_real_wallet_and_statistics_reports_use_the_same_state(monkeypatch):
-    state = _accounting_state()
-    dashboard = SimpleNamespace(load=lambda _path, _default: state)
-    monkeypatch.setattr(rb, "_load_worker_status", lambda _d: {"enabled": True, "dry_run": False})
-    monkeypatch.setattr(rb, "_status", lambda _w: "🟢 LIVE")
-    views.clear_cache()
+def test_legacy_real_wallet_and_statistics_reports_use_the_same_state(portfolio_dashboard):
+    dashboard = portfolio_dashboard
     expected_main, _ = views.render_view(dashboard, "main", refresh=True)
     expected_stats, _ = views.render_view(dashboard, "stats", refresh=True)
+    assert "Portfolio 296.63 SDA" in expected_main
     assert real_wallet_market_fix.real_trading_report(dashboard) == expected_main
     assert real_wallet_market_fix.real_statistics_report(dashboard) == expected_stats
     assert position_action_v20._real_statistics_report(dashboard) == expected_stats
 
 
-def test_legacy_position_action_panel_shows_only_verified_bot_positions(monkeypatch):
-    state = _accounting_state()
-    dashboard = SimpleNamespace(load=lambda _path, _default: state)
-    monkeypatch.setattr(rb, "_load_worker_status", lambda _d: {"enabled": True, "dry_run": False})
-    monkeypatch.setattr(rb, "_status", lambda _w: "🟢 LIVE")
-    lines = real_wallet_market_fix.position_action_section(dashboard)
+def test_legacy_position_action_panel_shows_only_verified_bot_positions(portfolio_dashboard):
+    lines = real_wallet_market_fix.position_action_section(portfolio_dashboard)
     text = "\n".join(lines)
     assert "POSITION ACTION • REAL BOT" in text
     assert len([line for line in lines if " • Value " in line]) == 9
@@ -282,6 +291,7 @@ def test_wallet_portfolio_includes_new_live_bot_position_while_fifo_lags(monkeyp
         ],
     }
     monkeypatch.setattr(views, "_ORIGINAL_FETCH_WALLET_SNAPSHOT", lambda include_prices=False: wallet_snapshot)
+    monkeypatch.setattr(rb, "_remote_json", lambda _dashboard, _path: {})
     monkeypatch.setattr(views, "_price_holding", lambda holding, wallet, analysis=None: holding)
     result = views._tracked_wallet_snapshot(state, dashboard)
     addresses = {item["address"] for item in result["holdings"]}
