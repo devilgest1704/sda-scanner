@@ -426,6 +426,34 @@ while true; do
       echo "::warning::Worker rotation deferred: durable checkpoint unavailable; retrying in 30s."
       sleep 30
     done
+
+    # A clean worker exit must not depend solely on GitHub's workflow_run
+    # event or scheduled watchdog (both can be delayed/missed). Dispatch the
+    # successor while this run still owns the scanner concurrency group:
+    # GitHub queues exactly one replacement, which starts after this process
+    # exits. The watchdog remains the independent fallback if dispatch fails.
+    if [ -n "${GITHUB_ACTIONS:-}" ] && [ -n "${GH_TOKEN:-}" ] && [ -n "${GITHUB_REPOSITORY:-}" ]; then
+      successor_dispatched=false
+      for attempt in 1 2 3; do
+        echo "Dispatching scanner successor after safe rotation (attempt ${attempt}/3)."
+        if timeout 30s gh workflow run scanner_v18.yml \\
+            --repo "$GITHUB_REPOSITORY" \\
+            --ref main \\
+            -f run_reason=worker_rotation; then
+          echo "Scanner successor dispatch accepted; concurrency gate will start it after this worker exits."
+          successor_dispatched=true
+          break
+        fi
+        if [ "$attempt" -lt 3 ]; then
+          sleep 5
+        fi
+      done
+      if [ "$successor_dispatched" != "true" ]; then
+        echo "::warning::Scanner successor dispatch failed; scheduled/workflow_run watchdog must recover the worker."
+      fi
+    else
+      echo "::warning::Scanner successor dispatch unavailable outside GitHub Actions; watchdog remains responsible for recovery."
+    fi
     exit 0
   elif [ "$rotation_status" -ne 1 ]; then
     echo "::error::Worker lifecycle health is unknown; refusing an unsafe continuation."
