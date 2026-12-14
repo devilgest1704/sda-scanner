@@ -1,0 +1,32 @@
+[Unit]
+Description=SDA keyless REAL protection observer (no execution authority)
+Wants=network-online.target
+After=network-online.target
+StartLimitIntervalSec=300
+StartLimitBurst=10
+
+[Service]
+Type=simple
+DynamicUser=yes
+WorkingDirectory=/opt/sda-protection/release
+ExecStart=/opt/sda-protection/venv/bin/python -B -m protection.worker
+Restart=always
+RestartSec=10
+EnvironmentFile=/etc/sda-protection/shadow.env
+UnsetEnvironment=REAL_TRADING_PRIVATE_KEY GH_TOKEN GITHUB_TOKEN TELEGRAM_TOKEN
+Environment=REAL_TRADING_ENABLED=false REAL_TRADING_DRY_RUN=true
+StateDirectory=sda-protection-shadow
+UMask=0077
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+
+[Install]
+WantedBy=multi-user.target
