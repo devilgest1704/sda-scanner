@@ -436,9 +436,9 @@ while true; do
       successor_dispatched=false
       for attempt in 1 2 3; do
         echo "Dispatching scanner successor after safe rotation (attempt ${attempt}/3)."
-        if timeout 30s gh workflow run scanner_v18.yml \\
-            --repo "$GITHUB_REPOSITORY" \\
-            --ref main \\
+        if timeout 30s gh workflow run scanner_v18.yml \
+            --repo "$GITHUB_REPOSITORY" \
+            --ref main \
             -f run_reason=worker_rotation; then
           echo "Scanner successor dispatch accepted; concurrency gate will start it after this worker exits."
           successor_dispatched=true
