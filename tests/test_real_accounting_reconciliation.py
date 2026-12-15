@@ -1,5 +1,6 @@
 from collections import deque
 from decimal import Decimal
+from pathlib import Path
 import json
 
 import pytest
@@ -584,3 +585,13 @@ def test_explorer_retry_after_http_date_is_supported():
     response = requests.Response()
     response.headers["Retry-After"] = "Wed, 21 Oct 2037 07:28:00 GMT"
     assert accounting._retry_delay(response, 0) == accounting.EXPLORER_MAX_RETRY_DELAY_SECONDS
+
+
+def test_accounting_code_guard_ignores_unrelated_deployment_workflow_changes():
+    workflow = Path(".github/workflows/real-accounting-readonly.yml").read_text(encoding="utf-8")
+    guard = next(line for line in workflow.splitlines() if "git diff --name-only HEAD origin/main" in line)
+    assert "'*.py'" in guard
+    assert "'*.sh'" in guard
+    assert "requirements.txt" in guard
+    assert "'*.yml'" not in guard
+    assert "'*.yaml'" not in guard
