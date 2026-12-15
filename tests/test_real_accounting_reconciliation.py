@@ -519,7 +519,7 @@ def test_explorer_honors_retry_after_with_a_hard_upper_bound(monkeypatch):
     monkeypatch.setattr(accounting.time, "sleep", delays.append)
     assert accounting.get("/test") == {}
     assert len(calls) == 2
-    assert delays == [60]
+    assert delays == [120]
 
 
 
