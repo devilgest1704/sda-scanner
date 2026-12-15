@@ -154,7 +154,7 @@ def verify_transaction_evidence(transaction_hash, receipt, block, explorer_logs)
             ]}
         verified_logs.append(verified)
     if sorted(receipt_fingerprints) != sorted(explorer_fingerprints):
-        raise LogEvidenceError("RECEIPT_MISMATCH: explorer logs do not match canonical receipt")
+        raise LogEvidenceError("RECEIPT_MISMATCH: explorer logs do not match receipt (canonical receipt differs)")
     return verified_logs
 
 def wsda_transfer_flows(logs):
