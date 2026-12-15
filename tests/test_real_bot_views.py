@@ -331,6 +331,7 @@ def test_jsft_is_current_bot_position_when_runtime_ledger_and_wallet_balance_mat
     wallet_quantity = 60289292740346120000
     accounting = {
         "schema_version": 1,
+        "validation": {"router_evidence_verified": True, "open_positions_valued": True},
         "bot_reconciliation_status": "COMPLETE",
         "bot_unresolved_transactions": [],
         "realized_pnl_sda": "22.817132860146615733",
