@@ -232,6 +232,16 @@ def verified_router_logs(transaction_hash, expected_success=None, expected_fee_r
     return {"items": logs, "next_page_params": None,
             "evidence_status": cache["evidence_status"]}
 
+def _retry_delay(response, attempt):
+    """Bound transient HTTP backoff and honor Retry-After without unbounded waits."""
+    fallback = min(60, 5 * (2 ** attempt))
+    try:
+        requested = float(response.headers.get("Retry-After", "0")) if response is not None else 0
+    except (TypeError, ValueError):
+        requested = 0
+    return min(60, max(fallback, requested))
+
+
 def get(path,params=None):
     global REQ
     if not hasattr(THREAD_STATE,"session"):
@@ -240,18 +250,21 @@ def get(path,params=None):
         THREAD_STATE.session=session
     retryable_statuses = {429, 500, 502, 503, 520, 521, 522, 523, 524}
     for n in range(6):
+        response = None
+        delay = min(60, 2 ** n)
         try:
-            r=THREAD_STATE.session.get(BASE+path,params=params,timeout=(15,90))
+            response=THREAD_STATE.session.get(BASE+path,params=params,timeout=(15,90))
             with REQ_LOCK: REQ+=1
-            if r.status_code not in retryable_statuses:
-                r.raise_for_status()
-                return r.json()
+            if response.status_code not in retryable_statuses:
+                response.raise_for_status()
+                return response.json()
             if n == 5:
-                r.raise_for_status()
+                response.raise_for_status()
+            delay = _retry_delay(response, n)
         except (requests.Timeout, requests.ConnectionError, requests.exceptions.JSONDecodeError):
             if n == 5:
                 raise
-        time.sleep(2**n)
+        time.sleep(delay)
 
 def paged(path,params=None):
     p=dict(params or {}); rows=[]; pages=0; seen=set()
@@ -303,12 +316,14 @@ def fetch_transaction_detail(transaction_hash):
 def rpc(method,params):
     retryable_statuses = {429, 500, 502, 503, 520, 521, 522, 523, 524}
     for attempt in range(6):
+        response = None
+        delay = min(60, 2 ** attempt)
         try:
-            r=requests.post(RPC,json={"jsonrpc":"2.0","id":1,"method":method,"params":params},
+            response=requests.post(RPC,json={"jsonrpc":"2.0","id":1,"method":method,"params":params},
                 timeout=(10,30),headers={"Content-Type":"application/json","User-Agent":"sda-accounting-readonly/2.0"})
-            if r.status_code not in retryable_statuses:
-                r.raise_for_status()
-                d=r.json()
+            if response.status_code not in retryable_statuses:
+                response.raise_for_status()
+                d=response.json()
                 if d is not None:
                     if not isinstance(d,dict):
                         raise RuntimeError(f"RPC {method} returned an invalid response")
@@ -317,12 +332,14 @@ def rpc(method,params):
                     if result is not None or method not in {"eth_getTransactionReceipt", "eth_getBlockByNumber"}:
                         return result
             elif attempt == 5:
-                r.raise_for_status()
+                response.raise_for_status()
+            else:
+                delay = _retry_delay(response, attempt)
         except (requests.Timeout, requests.ConnectionError, requests.exceptions.JSONDecodeError):
             if attempt == 5:
                 raise
         if attempt < 5:
-            time.sleep(2**attempt)
+            time.sleep(delay)
     raise RuntimeError(f"RPC {method} returned null after bounded retries")
 
 def addr(x):
