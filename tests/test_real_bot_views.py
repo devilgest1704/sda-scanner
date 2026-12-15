@@ -336,6 +336,8 @@ def test_jsft_is_current_bot_position_when_runtime_ledger_and_wallet_balance_mat
         "bot_reconciliation_status": "COMPLETE",
         "bot_unresolved_transactions": [],
         "realized_pnl_sda": "22.817132860146615733",
+        "open_pnl_sda": "3.71490450371827644328",
+        "total_pnl_sda": "26.53203736386489217628",
         "open_positions": [{"token": token, "symbol": "JSFT",
                     "quantity": str(Decimal(raw_quantity) / Decimal(10**18)),
                     "cost_basis_sda": "20"}],
