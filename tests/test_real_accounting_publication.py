@@ -73,3 +73,60 @@ def test_rollout_waits_for_a_fresh_approved_fail_closed_worker():
     for changed in ({"accounting_sync_health_version": None}, {"worker_code_approval": "PENDING"},
                     {"code_integrity": "CODE_SHA_DRIFT"}, {"lastWorkerHeartbeat": "2020-01-01T00:00:00Z"}):
         assert not real_accounting_health.worker_ready({**worker, **changed}, now)
+
+
+
+def test_incomplete_rebuild_preserves_last_verified_metadata_and_writes_diagnostics(paths, monkeypatch):
+    snapshot = _candidate()
+    snapshot["blockchain_range"] = {"latest_block": 123456}
+    publication.SNAPSHOT.write_text(json.dumps(snapshot), encoding="utf-8")
+    digest = real_accounting_health.snapshot_digest(snapshot)
+    publication.HEALTH.write_text(json.dumps({
+        "schema_version": 1, "status": "COMPLETE",
+        "snapshot_sha256": digest, "snapshot_generated_at": snapshot["generated_at"],
+        "last_verified_generated_at": snapshot["generated_at"],
+        "last_verified_block": 123456,
+        "updated_at": snapshot["generated_at"],
+    }), encoding="utf-8")
+    (paths / "candidate_accounting_state.json").write_text(
+        json.dumps({**snapshot, "bot_reconciliation_status": "INCOMPLETE"}),
+        encoding="utf-8",
+    )
+    (paths / "real_accounting_report.json").write_text(
+        json.dumps({"reconciliation_status": "INCOMPLETE", "cash_reconciliation_delta": "2.5"}),
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("GITHUB_RUN_ID", "987654")
+    monkeypatch.setenv("GITHUB_SHA", "a" * 40)
+
+    original = publication.SNAPSHOT.read_bytes()
+    assert not publication.publish("success")
+    assert publication.SNAPSHOT.read_bytes() == original
+    health = json.loads(publication.HEALTH.read_text(encoding="utf-8"))
+    assert health["last_verified_generated_at"] == snapshot["generated_at"]
+    assert health["last_verified_block"] == 123456
+    assert health["latest_rebuild_status"] == "INCOMPLETE"
+    assert health["latest_rebuild_attempt_at"]
+    diagnostic = json.loads((paths / "failed_rebuild_diagnostics.json").read_text(encoding="utf-8"))
+    assert diagnostic["workflow_run_id"] == "987654"
+    assert diagnostic["code_sha"] == "a" * 40
+    assert diagnostic["cash_reconciliation_delta"] == "2.5"
+    assert diagnostic["bot_reconciliation_status"] == "INCOMPLETE"
+
+
+def test_start_preserves_verified_snapshot_identity_and_marks_attempt_in_progress(paths):
+    snapshot = _candidate()
+    publication.SNAPSHOT.write_text(json.dumps(snapshot), encoding="utf-8")
+    digest = real_accounting_health.snapshot_digest(snapshot)
+    publication.HEALTH.write_text(json.dumps({
+        "schema_version": 1, "status": "COMPLETE",
+        "snapshot_sha256": digest, "snapshot_generated_at": snapshot["generated_at"],
+        "last_verified_generated_at": snapshot["generated_at"],
+        "last_verified_block": 123,
+    }), encoding="utf-8")
+    assert not publication.publish("start")
+    health = json.loads(publication.HEALTH.read_text(encoding="utf-8"))
+    assert health["status"] == "DEGRADED"
+    assert health["latest_rebuild_status"] == "IN_PROGRESS"
+    assert health["last_verified_generated_at"] == snapshot["generated_at"]
+    assert health["snapshot_sha256"] == digest
