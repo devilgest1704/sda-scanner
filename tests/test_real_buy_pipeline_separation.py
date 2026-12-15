@@ -15,7 +15,13 @@ class RealPaperIsolation(unittest.TestCase):
   self.at=datetime.now(timezone.utc); self.state=p.initial_state()
   self.real={"positions":{f"0x{i:040x}":{"cost_sda":30} for i in range(7)},
              "pending_buys":{},"daily_realized_pnl_sda":0,"syncStatus":"FRESH",
-             "lastSuccessfulWalletSync":datetime.now(timezone.utc).isoformat()}
+             "lastSuccessfulWalletSync":datetime.now(timezone.utc).isoformat(),
+             "lastBlockchainSnapshotGeneratedAt":self.at.isoformat(),
+             "lastBlockchainSnapshotSha256":"a"*64}
+  self.health={"schema_version":1,"status":"COMPLETE","updated_at":self.at.isoformat(),
+               "snapshot_generated_at":self.at.isoformat(),"snapshot_sha256":"a"*64}
+  health_patch=patch.object(p.real_accounting_health,"remote_json",return_value=self.health)
+  health_patch.start(); self.addCleanup(health_patch.stop)
   self.analysis={"price_in_sda":1,"last_transaction":self.at.isoformat(),
    "momentum":{"1h_pct":3,"15m_pct":2,"4h_pct":1},
    "flow":{"1h":{"buy_volume":900,"sell_volume":100,"buy_count":8,"sell_count":4,"net_flow":800},
@@ -60,23 +66,27 @@ class RealPaperIsolation(unittest.TestCase):
  def test_real_capacity_7_of_10_has_room_under_300_sda(self):
   with patch.object(p.real_trader,"wallet_address",return_value="0x"+"c"*40),\
        patch.object(p.real_trader,"native_balance",return_value=1000*10**18):
-   ok,reason,capacity=p._capacity(self.real)
+   ok,reason,capacity=p._capacity(self.real,self.health)
   self.assertTrue(ok); self.assertEqual(reason,"REAL_CAPACITY_AVAILABLE")
   self.assertEqual(capacity["positions"],7); self.assertEqual(capacity["deployed_sda"],210)
  def test_real_capacity_blocks_at_ten_positions(self):
   real=dict(self.real); real["positions"]={f"0x{i:040x}":{"cost_sda":20} for i in range(10)}
-  ok,reason,_=p._capacity(real)
+  ok,reason,_=p._capacity(real,self.health)
   self.assertFalse(ok); self.assertEqual(reason,"REAL_POSITION_LIMIT")
  def test_real_capacity_blocks_over_300_sda(self):
   real=dict(self.real); real["positions"]={f"0x{i:040x}":{"cost_sda":34} for i in range(8)}
   with patch.object(p.real_trader,"wallet_address",return_value="0x"+"c"*40),\
        patch.object(p.real_trader,"native_balance",return_value=1000*10**18):
-   ok,reason,_=p._capacity(real)
+   ok,reason,_=p._capacity(real,self.health)
   self.assertFalse(ok); self.assertEqual(reason,"REAL_CAPITAL_LIMIT")
  def test_real_capacity_fails_closed_on_stale_wallet_sync(self):
   real=dict(self.real); real["lastSuccessfulWalletSync"]="2020-01-01T00:00:00+00:00"
   ok,reason,_=p._capacity(real)
   self.assertFalse(ok); self.assertEqual(reason,"REAL_WALLET_SYNC_STALE")
+ def test_real_capacity_fails_closed_on_unverified_accounting(self):
+  for health in (None, {**self.health,"status":"DEGRADED"}, {**self.health,"snapshot_sha256":"b"*64}):
+   ok,reason,_=p._capacity(self.real,health)
+   self.assertFalse(ok); self.assertIn("REAL_ACCOUNTING_SYNC_UNVERIFIED",reason)
  def test_real_loss_circuit_blocks(self):
   self.real["daily_realized_pnl_sda"]=-cfg.MAX_DAILY_LOSS_SDA
   self.assertFalse(self.ready()["ready"])
@@ -269,6 +279,17 @@ class RealBuyClaimTests(unittest.TestCase):
         state, error = p.load_state(self.path)
         self.assertIsNone(error)
         return state
+
+    def test_sync_failure_before_reservation_blocks_buy(self):
+        signal_id = p.signal_identity(self.token, self.analysis["last_transaction"])
+        with patch.object(p.real_accounting_health, "remote_json",
+                          side_effect=[self.health, {**self.health, "status": "DEGRADED"}]), \
+             patch.object(p, "evaluate_candidate", return_value={"ready": True, "signal_id": signal_id}):
+            ready, actions, reservations = p._prepare_scan({self.token: self.analysis}, True, self.path)
+        self.assertEqual(ready, 0)
+        self.assertEqual(reservations, [])
+        self.assertIn("REAL_ACCOUNTING_SYNC_UNVERIFIED", actions[0]["status"])
+        self.execute.assert_not_called()
 
     def expire(self, reservation):
         with p.state_lock(self.path):

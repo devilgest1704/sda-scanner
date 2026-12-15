@@ -13,6 +13,7 @@ from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
+import real_accounting_health
 import real_trader
 import real_trading_config as cfg
 import real_wallet_reconciliation as wallet_reconciliation
@@ -178,7 +179,7 @@ def _reserved_real(state,real,at):
             reserved["pending_buys"][token]={"position_sda":claim["position_sda"]}
     return reserved
 
-def _capacity(real):
+def _capacity(real, sync_health=None):
     from decimal import Decimal
     positions=real.get("positions"); pending=real.get("pending_buys")
     if not isinstance(positions,dict) or not isinstance(pending,dict):
@@ -188,6 +189,13 @@ def _capacity(real):
     synced=stamp(real.get("lastSuccessfulWalletSync"))
     if synced is None or not 0 <= (now()-synced).total_seconds() <= wallet_reconciliation.MAX_SNAPSHOT_AGE_SECONDS:
         return False,"REAL_WALLET_SYNC_STALE",None
+    if isinstance(sync_health,dict) and sync_health.get("fetch_error"):
+        return False,"REAL_ACCOUNTING_SYNC_UNAVAILABLE:"+str(sync_health["fetch_error"]),None
+    healthy,reason=real_accounting_health.sync_status(
+        real.get("lastBlockchainSnapshotSha256"),real.get("lastBlockchainSnapshotGeneratedAt"),
+        sync_health,now(),wallet_reconciliation.MAX_SNAPSHOT_AGE_SECONDS)
+    if not healthy:
+        return False,"REAL_ACCOUNTING_SYNC_UNVERIFIED:"+str(reason),None
     count=len(positions)+len(pending)
     if count>=cfg.MAX_OPEN_POSITIONS: return False,"REAL_POSITION_LIMIT",None
     deployed=real_trader.deployed_cost_basis(real)
@@ -257,7 +265,7 @@ def _current_signal(analysis,scored,at=None):
         "trades_1h":c.get("trades"),"buy_ratio":c.get("buy_ratio"),
         "decision_at":(at or now()).isoformat()}
 
-def evaluate_candidate(token,analysis,state,real_state,at=None):
+def evaluate_candidate(token,analysis,state,real_state,at=None,sync_health=None):
     at=at or now(); token=str(token).lower()
     scored=strategy.score(token,analysis,persist=True,state=state)
     signal=_current_signal(analysis,scored,at)
@@ -281,7 +289,7 @@ def evaluate_candidate(token,analysis,state,real_state,at=None):
     legacy_id=hashlib.sha256(f"{token}|{signal['quote_at']}|{strategy.VERSION}|REAL".encode()).hexdigest() if signal["quote_at"] else None
     duplicate=bool(signal_id and (signal_id in state["consumed_signal_ids"] or legacy_id in state["consumed_signal_ids"]))
     exists=token in real_state.get("positions",{}) or token in real_state.get("pending_buys",{})
-    cap_ok,cap_reason,capacity=_capacity(real_state)
+    cap_ok,cap_reason,capacity=_capacity(real_state,sync_health)
     reasons=[]
     if market_block: reasons.append("MARKET:"+str(temporal.get("reason")) if not temporal.get("ready") else "MARKET_FILTER")
     if cooldown: reasons.append("REAL_COOLDOWN")
@@ -309,8 +317,15 @@ def _mark_unavailable(state_path,status):
             state["buy_ready"][token]={"ready":False,"reason":status,"at":now().isoformat()}
         _save_updated(state,state_path)
 
+def _read_sync_health():
+    try:
+        return real_accounting_health.remote_json(real_accounting_health.HEALTH_URL)
+    except (OSError,ValueError,TypeError,real_accounting_health.requests.RequestException) as exc:
+        return {"fetch_error":type(exc).__name__}
+
 def _prepare_scan(tokens,execute,state_path):
     reservations=[]; actions=[]; ready=0
+    sync_health=_read_sync_health()
     with state_lock(state_path):
         state=_required_state(state_path)
         real=real_trader.load_state()
@@ -327,16 +342,22 @@ def _prepare_scan(tokens,execute,state_path):
                 actions.append({"token":token,"status":blocked,"signal_id":signal_id})
                 state["buy_ready"][token]={"ready":False,"reason":blocked,"signal_id":signal_id,"at":at.isoformat()}
                 continue
-            result=evaluate_candidate(token,row,state,_reserved_real(state,real,at))
+            result=evaluate_candidate(token,row,state,_reserved_real(state,real,at),sync_health=sync_health)
             if not result["ready"]:
                 continue
             if signal_id is None or result["signal_id"]!=signal_id:
                 state["buy_ready"][token]={"ready":False,"reason":"SIGNAL_IDENTITY_MISMATCH","at":at.isoformat()}
                 continue
-            ready+=1
             if not execute or len(reservations)>=MAX_BUYS_PER_SCAN:
+                ready+=1
                 actions.append({"token":token,"status":"BUY_READY_ONLY","signal_id":signal_id})
                 continue
+            cap_ok,cap_reason,_capacity_data=_capacity(_reserved_real(state,real,at),_read_sync_health())
+            if not cap_ok:
+                state["buy_ready"][token]={"ready":False,"reason":cap_reason,"signal_id":signal_id,"at":at.isoformat()}
+                actions.append({"token":token,"status":cap_reason,"signal_id":signal_id})
+                continue
+            ready+=1
             claim={"signal_id":signal_id,"token":token,"claimed_at":at.isoformat(),
                 "status":"CLAIMED","worker_id":f"{socket.gethostname()}:{os.getpid()}:{os.getenv('GITHUB_RUN_ID','local')}:{uuid.uuid4().hex}",
                 "claim_id":uuid.uuid4().hex,"expires_at":(at+timedelta(seconds=CLAIM_TTL_SECONDS)).isoformat(),

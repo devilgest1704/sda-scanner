@@ -121,10 +121,19 @@ def real_capacity(dashboard):
         return None
     if not isinstance(accounting, dict) or accounting.get("bot_reconciliation_status") != "COMPLETE":
         return None
+    validation = accounting.get("validation")
+    if not isinstance(validation, dict) or validation.get("router_evidence_verified") is not True:
+        return None
+    if (not real_bot_views._accounting_is_current(dashboard, accounting)
+            or worker.get("lastBlockchainSnapshotGeneratedAt") != accounting.get("generated_at")):
+        return None
     sync_stamp = worker.get("lastSuccessfulWalletSync") or accounting.get("generated_at")
     try:
         stamp = datetime.fromisoformat(str(sync_stamp).replace("Z", "+00:00"))
-        if stamp.tzinfo is None or (datetime.now(timezone.utc) - stamp.astimezone(timezone.utc)).total_seconds() > wallet_reconciliation.MAX_SNAPSHOT_AGE_SECONDS:
+        if stamp.tzinfo is None:
+            return None
+        age = (datetime.now(timezone.utc) - stamp.astimezone(timezone.utc)).total_seconds()
+        if not 0 <= age <= wallet_reconciliation.MAX_SNAPSHOT_AGE_SECONDS:
             return None
     except (TypeError, ValueError):
         return None
@@ -261,7 +270,7 @@ def _scanner_inputs(dashboard):
                     and (market_state.get("source_health") == "SOURCE_UNAVAILABLE"
                          or (market_stamp is not None and _scanner_stale(market_rows))))
     market_stale = market_stale or source_health in ("STALE", "SOURCE_UNAVAILABLE")
-    wallet_sync_stale = (worker.get("syncStatus") != "FRESH"
+    wallet_sync_stale = (real is None or worker.get("syncStatus") != "FRESH"
                          or "STATUS UNKNOWN" in rb._status(worker)
                          or "CRITICAL FAILURE" in str(worker.get("worker_health") or ""))
     return rows, real, signal_stale or _scanner_stale(rows) or whale_stale or market_stale or wallet_sync_stale
@@ -286,6 +295,8 @@ def _home_scanner_lines(dashboard):
             last_sync = worker.get("lastSuccessfulWalletSync")
             if last_sync:
                 lines.append(f"Last successful wallet sync: {last_sync}")
+        elif real is None:
+            lines.append("⚠ Blockchain reconciliation incomplete or unverified")
     else:
         ready, watch = _counts(rows)
         lines += [_line("🟢 BUY-ready", str(ready)), _line("🟡 WATCH", str(watch))]
@@ -340,6 +351,7 @@ def home_text(dashboard):
             _line("💵 Realized", real_bot_views._signed_sda(data.get("realized_pnl"))),
             _line("📦 Positions", f"{len(data.get('positions') or [])}/{int(data.get('max_positions') or 10)}"),
         ]
+        lines += [""] + real_bot_views.accounting_status_lines(data)
     try:
         lines += _home_scanner_lines(dashboard)
     except Exception as exc:

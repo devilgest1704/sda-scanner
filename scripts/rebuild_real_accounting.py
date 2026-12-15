@@ -2,7 +2,7 @@
 """Read-only Sidra blockchain accounting reconstruction. No signing or trading."""
 import os, sys, json, time, hashlib, requests
 from pathlib import Path
-from datetime import datetime, timezone
+from datetime import datetime, timezone, timedelta
 from decimal import Decimal
 from collections import defaultdict, deque
 from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -20,6 +20,217 @@ CHAIN=97453
 ZERO="0x"+"0"*40
 OUT=Path("accounting_evidence"); OUT.mkdir(exist_ok=True)
 THREAD_STATE=local(); REQ_LOCK=Lock(); REQ=0
+LOG_FETCH_ATTEMPTS=3
+TRANSFER_TOPIC="0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef"
+CACHE_DIR=OUT / "verified_cache"
+RESTORED_CACHE_DIR=OUT / "restored_cache"
+CACHE_MAX_AGE=timedelta(days=90)
+
+
+class LogEvidenceError(RuntimeError):
+    pass
+
+
+def fetch_router_logs(transaction_hash):
+    items = []
+    params = {}
+    seen = set()
+    while True:
+        for attempt in range(LOG_FETCH_ATTEMPTS):
+            try:
+                page = get(f"/transactions/{transaction_hash}/logs", params)
+            except requests.RequestException as exc:
+                raise LogEvidenceError(f"LOG_FETCH_FAILED: {transaction_hash}: {exc}") from exc
+            if (isinstance(page, dict) and isinstance(page.get("items"), list)
+                    and "next_page_params" in page
+                    and all(isinstance(item, dict) for item in page["items"])):
+                break
+            if attempt + 1 < LOG_FETCH_ATTEMPTS:
+                time.sleep(2**attempt)
+        else:
+            code = "LOG_FETCH_INCOMPLETE" if items or params or page is not None else "LOG_FETCH_NULL"
+            raise LogEvidenceError(f"{code}: invalid explorer log page for {transaction_hash}")
+        items.extend(page["items"])
+        next_page = page.get("next_page_params")
+        if next_page is None:
+            return {"items": items, "next_page_params": None}
+        if not isinstance(next_page, dict) or not next_page:
+            raise LogEvidenceError(f"LOG_FETCH_INCOMPLETE: invalid cursor for {transaction_hash}")
+        cursor = json.dumps(next_page, sort_keys=True)
+        if cursor in seen:
+            raise LogEvidenceError(f"LOG_FETCH_INCOMPLETE: repeated cursor for {transaction_hash}")
+        seen.add(cursor)
+        params = next_page
+
+
+def _log_fingerprint(log, explorer=False):
+    if not isinstance(log, dict):
+        raise LogEvidenceError("LOG_FETCH_INCOMPLETE: invalid log")
+    address = addr(log.get("address"))
+    data = log.get("data")
+    topics = log.get("topics")
+    if (not address.startswith("0x") or len(address) != 42
+            or not isinstance(data, str) or not data.startswith("0x")
+            or not isinstance(topics, list)):
+        raise LogEvidenceError("LOG_FETCH_INCOMPLETE: missing log fields")
+    if explorer:
+        topics = list(topics)
+        while topics and topics[-1] is None:
+            topics.pop()
+    if any(not isinstance(topic, str) or len(topic) != 66 or not topic.startswith("0x")
+           for topic in topics):
+        raise LogEvidenceError("LOG_FETCH_INCOMPLETE: invalid log topics")
+    try:
+        int(address[2:], 16)
+        if len(data) % 2:
+            raise ValueError("odd data length")
+        bytes.fromhex(data[2:])
+        for topic in topics:
+            bytes.fromhex(topic[2:])
+    except ValueError as exc:
+        raise LogEvidenceError("LOG_FETCH_INCOMPLETE: invalid hexadecimal log") from exc
+    return address.lower(), data.lower(), tuple(topic.lower() for topic in topics)
+
+
+def verify_transaction_evidence(transaction_hash, receipt, block, explorer_logs):
+    """Compare every explorer event against the canonical transaction receipt."""
+    if not isinstance(receipt, dict) or not isinstance(block, dict):
+        raise LogEvidenceError("LOG_FETCH_INCOMPLETE: receipt or canonical block unavailable")
+    block_hash = str(receipt.get("blockHash") or "").lower()
+    if (str(receipt.get("transactionHash") or "").lower() != transaction_hash.lower()
+            or not block_hash or str(block.get("hash") or "").lower() != block_hash
+            or str(block.get("number") or "").lower() != str(receipt.get("blockNumber") or "").lower()
+            or receipt.get("status") not in ("0x0", "0x1")
+            or not isinstance(receipt.get("logs"), list)
+            or not isinstance(explorer_logs, list)):
+        raise LogEvidenceError("LOG_FETCH_INCOMPLETE: invalid receipt or noncanonical block")
+    try:
+        block_number=int(receipt["blockNumber"],16)
+        gas_used=int(receipt["gasUsed"],16)
+        gas_price=int(receipt["effectiveGasPrice"],16)
+        if block_number < 0 or gas_used < 0 or gas_price < 0:
+            raise ValueError("negative receipt quantity")
+    except (KeyError,TypeError,ValueError) as exc:
+        raise LogEvidenceError("LOG_FETCH_INCOMPLETE: missing or invalid receipt gas or block") from exc
+    receipt_fingerprints = []
+    for log in receipt["logs"]:
+        if (not isinstance(log, dict) or log.get("removed") is not False
+                or str(log.get("blockHash") or "").lower() != block_hash
+                or str(log.get("transactionHash") or "").lower() != transaction_hash.lower()):
+            raise LogEvidenceError("LOG_FETCH_INCOMPLETE: invalid receipt log provenance")
+        receipt_fingerprints.append(_log_fingerprint(log))
+    explorer_fingerprints = []
+    verified_logs = []
+    for log in explorer_logs:
+        if (not isinstance(log, dict)
+                or str(log.get("block_hash") or "").lower() != block_hash
+                or str(log.get("transaction_hash") or "").lower() != transaction_hash.lower()
+                or log.get("block_number") != block_number):
+            raise LogEvidenceError("LOG_FETCH_INCOMPLETE: invalid explorer log provenance")
+        fingerprint = _log_fingerprint(log, explorer=True)
+        explorer_fingerprints.append(fingerprint)
+        # WSDA transfers used for accounting are decoded from verified raw data,
+        # not from the explorer's optional decoded representation.
+        address, data, topics = fingerprint
+        verified = dict(log)
+        if address == WSDA and topics and topics[0] == TRANSFER_TOPIC:
+            if len(topics) != 3 or len(data) != 66:
+                raise LogEvidenceError("LOG_FETCH_INCOMPLETE: invalid WSDA transfer")
+            verified["decoded"] = {"parameters": [
+                {"name": "from", "value": "0x" + topics[1][-40:]},
+                {"name": "to", "value": "0x" + topics[2][-40:]},
+                {"name": "value", "value": str(int(data, 16))},
+            ]}
+        verified_logs.append(verified)
+    if sorted(receipt_fingerprints) != sorted(explorer_fingerprints):
+        raise LogEvidenceError("LOG_FETCH_INCOMPLETE: explorer logs do not match receipt")
+    return verified_logs
+
+
+def wsda_transfer_flows(logs):
+    flows=[]
+    for log in logs:
+        address,data,topics=_log_fingerprint(log,explorer=True)
+        if address==WSDA and topics and topics[0]==TRANSFER_TOPIC:
+            if len(topics)!=3 or len(data)!=66:
+                raise LogEvidenceError("LOG_FETCH_INCOMPLETE: invalid WSDA transfer")
+            flows.append(("0x"+topics[1][-40:],"0x"+topics[2][-40:],
+                          Decimal(int(data,16))/Decimal(10**18)))
+    return flows
+
+
+def verified_router_logs(transaction_hash, expected_success=None, expected_fee_raw=None):
+    """Revalidate cached evidence against the current canonical chain before use."""
+    transaction_hash = transaction_hash.lower()
+    if len(transaction_hash) != 66 or not transaction_hash.startswith("0x"):
+        raise LogEvidenceError("LOG_FETCH_INCOMPLETE: invalid transaction hash")
+    try:
+        bytes.fromhex(transaction_hash[2:])
+    except ValueError as exc:
+        raise LogEvidenceError("LOG_FETCH_INCOMPLETE: invalid transaction hash") from exc
+    receipt = rpc("eth_getTransactionReceipt", [transaction_hash])
+    if not isinstance(receipt, dict) or not receipt.get("blockNumber"):
+        raise LogEvidenceError("LOG_FETCH_INCOMPLETE: transaction receipt unavailable")
+    if expected_success is not None and receipt.get("status") != ("0x1" if expected_success else "0x0"):
+        raise LogEvidenceError("LOG_FETCH_INCOMPLETE: receipt and explorer status disagree")
+    if expected_fee_raw is not None:
+        try:
+            receipt_fee=int(receipt["gasUsed"],16)*int(receipt["effectiveGasPrice"],16)
+            if int(expected_fee_raw) != receipt_fee:
+                raise ValueError("fee mismatch")
+        except (KeyError,TypeError,ValueError) as exc:
+            raise LogEvidenceError("LOG_FETCH_INCOMPLETE: receipt and explorer gas disagree") from exc
+    block = rpc("eth_getBlockByNumber", [receipt["blockNumber"], False])
+    block_hash = str(receipt.get("blockHash") or "").lower()
+    if len(block_hash) != 66 or not block_hash.startswith("0x"):
+        raise LogEvidenceError("LOG_FETCH_INCOMPLETE: invalid receipt block hash")
+    try:
+        bytes.fromhex(block_hash[2:])
+    except ValueError as exc:
+        raise LogEvidenceError("LOG_FETCH_INCOMPLETE: invalid receipt block hash") from exc
+    key = Path(str(CHAIN)) / transaction_hash / (block_hash + ".json")
+    restored_path = RESTORED_CACHE_DIR / key
+    path = CACHE_DIR / key
+    now = datetime.now(timezone.utc)
+    verified_at = now
+    logs = None
+    if restored_path.exists():
+        try:
+            cached = json.loads(restored_path.read_text(encoding="utf-8"))
+            verified_at = datetime.fromisoformat(cached["verified_at"])
+            if (cached.get("chain_id") != CHAIN or cached.get("transaction_hash") != transaction_hash
+                    or cached.get("block_hash") != block_hash
+                    or verified_at.tzinfo is None or not timedelta(0) <= now - verified_at <= CACHE_MAX_AGE):
+                raise ValueError("invalid or expired evidence metadata")
+            logs = verify_transaction_evidence(transaction_hash, receipt, block, cached["explorer_logs"])
+        except (OSError, ValueError, TypeError, KeyError, LogEvidenceError) as exc:
+            print(f"Discarding invalid cached evidence for {transaction_hash}: {exc}", flush=True)
+            verified_at = now
+    if logs is None:
+        page = fetch_router_logs(transaction_hash)
+        logs = verify_transaction_evidence(transaction_hash, receipt, block, page["items"])
+    transfers=[]
+    for log in logs:
+        address, data, topics = _log_fingerprint(log, explorer=True)
+        if len(topics)==3 and topics[0]==TRANSFER_TOPIC and len(data)==66:
+            transfers.append({"token":address, "from":"0x"+topics[1][-40:],
+                "to":"0x"+topics[2][-40:], "quantity_raw":str(int(data,16))})
+    wsda_flows=wsda_transfer_flows(logs)
+    cache = {"chain_id": CHAIN, "transaction_hash": transaction_hash, "block_hash": block_hash,
+             "block_number": receipt["blockNumber"], "receipt_status": receipt["status"],
+             "gas_used": receipt.get("gasUsed"), "effective_gas_price": receipt.get("effectiveGasPrice"),
+             "gas_sda":str(Decimal(int(receipt["gasUsed"],16)*int(receipt["effectiveGasPrice"],16))/Decimal(10**18)),
+             "token_transfers": transfers,
+             "wsda_proceeds_sda": str(wsda_sell_proceeds(wsda_flows,WALLET,ROUTER,ZERO)),
+             "evidence_status": "VALID_EMPTY_LOGS" if not logs else "VERIFIED",
+             "receipt": receipt, "explorer_logs": logs, "source": "canonical RPC receipt + explorer",
+             "verified_at": verified_at.isoformat()}
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = path.with_suffix(".tmp")
+    temporary.write_text(json.dumps(cache, sort_keys=True) + "\n", encoding="utf-8")
+    temporary.replace(path)
+    return {"items": logs, "next_page_params": None,
+            "evidence_status": cache["evidence_status"]}
 
 def get(path,params=None):
     global REQ
@@ -27,16 +238,20 @@ def get(path,params=None):
         session=requests.Session()
         session.headers.update({"User-Agent":"sda-real-accounting-readonly/2.0","Accept":"application/json"})
         THREAD_STATE.session=session
+    retryable_statuses = {429, 500, 502, 503, 520, 521, 522, 523, 524}
     for n in range(6):
         try:
             r=THREAD_STATE.session.get(BASE+path,params=params,timeout=(15,90))
             with REQ_LOCK: REQ+=1
-            if r.status_code==429:
-                time.sleep(2**n); continue
-            r.raise_for_status(); return r.json()
-        except Exception:
-            if n==5: raise
-            time.sleep(2**n)
+            if r.status_code not in retryable_statuses:
+                r.raise_for_status()
+                return r.json()
+            if n == 5:
+                r.raise_for_status()
+        except (requests.Timeout, requests.ConnectionError, requests.exceptions.JSONDecodeError):
+            if n == 5:
+                raise
+        time.sleep(2**n)
 
 def paged(path,params=None):
     p=dict(params or {}); rows=[]; pages=0; seen=set()
@@ -44,7 +259,11 @@ def paged(path,params=None):
         d=None; last_shape="unknown"
         for attempt in range(5):
             d=get(path,p)
-            if isinstance(d,dict) and isinstance(d.get("items"),list):
+            if (isinstance(d,dict) and isinstance(d.get("items"),list)
+                    and all(isinstance(item,dict) for item in d["items"])
+                    and "next_page_params" in d
+                    and (d["next_page_params"] is None
+                         or isinstance(d["next_page_params"],dict) and d["next_page_params"])):
                 break
             if isinstance(d,dict):
                 last_shape=f"object keys={sorted(str(k) for k in d.keys())}"
@@ -52,22 +271,59 @@ def paged(path,params=None):
                 last_shape=f"type={type(d).__name__}"
             print(f"Retrying malformed explorer page {path} ({attempt+1}/5): {last_shape}",flush=True)
             if attempt<4: time.sleep(min(2**attempt,16))
-        if not isinstance(d,dict) or not isinstance(d.get("items"),list):
+        if (not isinstance(d,dict) or not isinstance(d.get("items"),list)
+                or not all(isinstance(item,dict) for item in d["items"])
+                or "next_page_params" not in d
+                or (d["next_page_params"] is not None
+                    and (not isinstance(d["next_page_params"],dict) or not d["next_page_params"]))):
             raise RuntimeError(f"Unexpected paginated response: {path} ({last_shape})")
         rows.extend(d["items"]); pages+=1
         nxt=d.get("next_page_params")
-        if not nxt: return rows,pages
+        if nxt is None: return rows,pages
         k=json.dumps(nxt,sort_keys=True)
         if k in seen: raise RuntimeError("Pagination cursor loop: "+path)
         seen.add(k); p=dict(nxt)
         if pages>100000: raise RuntimeError("Pagination cap: "+path)
 
+
+def fetch_transaction_detail(transaction_hash):
+    try:
+        for attempt in range(LOG_FETCH_ATTEMPTS):
+            payload=get(f"/transactions/{transaction_hash}")
+            if (isinstance(payload,dict)
+                    and str(payload.get("hash") or "").lower()==transaction_hash.lower()):
+                return transaction_hash,payload,None
+            if attempt+1<LOG_FETCH_ATTEMPTS:
+                time.sleep(2**attempt)
+        return transaction_hash,{},"transaction detail response missing, invalid, or mismatched"
+    except Exception as exc:
+        return transaction_hash,{},str(exc)
+
+
 def rpc(method,params):
-    r=requests.post(RPC,json={"jsonrpc":"2.0","id":1,"method":method,"params":params},
-        timeout=(10,30),headers={"Content-Type":"application/json","User-Agent":"sda-accounting-readonly/2.0"})
-    r.raise_for_status(); d=r.json()
-    if d.get("error"): raise RuntimeError(str(d["error"]))
-    return d.get("result")
+    retryable_statuses = {429, 500, 502, 503, 520, 521, 522, 523, 524}
+    for attempt in range(6):
+        try:
+            r=requests.post(RPC,json={"jsonrpc":"2.0","id":1,"method":method,"params":params},
+                timeout=(10,30),headers={"Content-Type":"application/json","User-Agent":"sda-accounting-readonly/2.0"})
+            if r.status_code not in retryable_statuses:
+                r.raise_for_status()
+                d=r.json()
+                if d is not None:
+                    if not isinstance(d,dict):
+                        raise RuntimeError(f"RPC {method} returned an invalid response")
+                    if d.get("error"): raise RuntimeError(str(d["error"]))
+                    result=d.get("result")
+                    if result is not None or method not in {"eth_getTransactionReceipt", "eth_getBlockByNumber"}:
+                        return result
+            elif attempt == 5:
+                r.raise_for_status()
+        except (requests.Timeout, requests.ConnectionError, requests.exceptions.JSONDecodeError):
+            if attempt == 5:
+                raise
+        if attempt < 5:
+            time.sleep(2**attempt)
+    raise RuntimeError(f"RPC {method} returned null after bounded retries")
 
 def addr(x):
     if isinstance(x,dict): return str(x.get("hash") or x.get("address_hash") or "").lower()
@@ -267,12 +523,6 @@ def main():
     # Address-level token transfers and internal transactions are already fully
     # paginated. Fetch transaction details concurrently, then fetch event logs
     # only for router transactions, where WSDA mint/proceeds events are needed.
-    def fetch_transaction_detail(h):
-        try:
-            payload=get(f"/transactions/{h}")
-            return h,payload if isinstance(payload,dict) else {},None
-        except Exception as exc:
-            return h,{},str(exc)
     with ThreadPoolExecutor(max_workers=8) as pool:
         futures=[pool.submit(fetch_transaction_detail,h) for h in hashes]
         for i,future in enumerate(as_completed(futures),1):
@@ -281,12 +531,21 @@ def main():
             if detail_error: errors[h]=detail_error
             if i%50==0: print(f"Transaction details {i}/{len(hashes)}",flush=True)
     router_hashes=[h for h in hashes
-        if addr((details.get(h) or txmap.get(h,{ })).get("to"))==ROUTER]
-    def fetch_router_logs(h):
-        try: return h,get(f"/transactions/{h}/logs"),None
+        if addr((details.get(h) or {}).get("to") or txmap.get(h,{}).get("to"))==ROUTER]
+    def collect_router_logs(h):
+        try:
+            detail=details.get(h) or txmap.get(h,{})
+            status=str(detail.get("status") or txmap.get(h,{}).get("status") or "").lower()
+            result=str(detail.get("result") or txmap.get(h,{}).get("result") or "").lower()
+            if not status or not result:
+                raise LogEvidenceError("LOG_FETCH_INCOMPLETE: transaction status unavailable")
+            fee=detail.get("fee") or txmap.get(h,{}).get("fee")
+            if not isinstance(fee,dict) or fee.get("value") is None:
+                raise LogEvidenceError("LOG_FETCH_INCOMPLETE: transaction gas unavailable")
+            return h,verified_router_logs(h,status=="ok" and result=="success",fee["value"]),None
         except Exception as exc: return h,{"fetch_error":str(exc)},str(exc)
     with ThreadPoolExecutor(max_workers=6) as pool:
-        futures=[pool.submit(fetch_router_logs,h) for h in router_hashes]
+        futures=[pool.submit(collect_router_logs,h) for h in router_hashes]
         for i,future in enumerate(as_completed(futures),1):
             h,event_logs,log_error=future.result()
             logs[h]=event_logs
@@ -330,12 +589,7 @@ def main():
         wallet_flows=[(addr(tr.get("from")),addr(tr.get("to")),human(tr))
                       for tr in byhash.get(h,[]) if tokenof(tr)[0]==WSDA]
         if h in logs:
-            out=[]
-            for lg in logs_for(h):
-                if addr(lg.get("address"))!=WSDA: continue
-                ps={p.get("name"):p.get("value") for p in (lg.get("decoded") or {}).get("parameters",[])}
-                if ps.get("value") is None: continue
-                out.append((str(ps.get("from") or "").lower(),str(ps.get("to") or "").lower(),dec(ps["value"],18)))
+            out=wsda_transfer_flows(logs_for(h))
             # Keep complete router/pool hops from logs, but merge any wallet-
             # involving WSDA transfer omitted by the log endpoint without
             # double-counting a transfer already present in the event list.
@@ -363,6 +617,10 @@ def main():
                 wallet_deltas.append(item); outgoing.append(item)
         nonws_in=[x for x in incoming if x["contract"]!=WSDA]
         nonws_out=[x for x in outgoing if x["contract"]!=WSDA]
+        if h in log_errors:
+            classifications.append({"hash":h,"timestamp":d.get("timestamp") or tx.get("timestamp"),
+                "success":success,"classification":"UNRESOLVED","reason":log_errors[h]})
+            continue
         ws=wsda_flows(h)
         proceeds=wsda_sell_proceeds(ws,WALLET,ROUTER,ZERO)
         burn=sum((q for f,t,q in ws if f in {ROUTER,WALLET} and t==ZERO),Decimal(0))
@@ -629,6 +887,8 @@ def main():
     wsda_external_in=Decimal(0); wsda_external_out=Decimal(0); wsda_router_spend=Decimal(0)
     confirmed_sell_hashes={r["hash"] for r in records if r["action"]=="SELL"}
     for h in hashes:
+        if h in log_errors:
+            continue
         flows=wsda_flows(h)
         wsda_external_in+=wsda_external_in_for_transaction(
             flows,WALLET,ROUTER,h in confirmed_sell_hashes)
@@ -890,6 +1150,7 @@ def main():
         # derived values, not permissive defaults.
         "validation":{"all_pagination_exhausted":True,
             "detail_fetch_errors":errors,"log_fetch_errors":log_errors,
+            "router_evidence_verified":not log_errors and len(logs)==len(router_hashes),
             "cash_reconciliation_zero":abs(cash_delta)<=Decimal("0.00000001"),
             "ledger_loaded":ledger is not None,
             "open_positions_valued":bot_open_complete,
@@ -911,7 +1172,7 @@ def main():
     dump("real_accounting_report.json",report)
     dump("closed_trades.json",closed)
     dump("ledger_comparison.json",{"discrepancies":discrepancies,"ledger_updated_at":(ledger or {}).get("updated_at") if ledger else None})
-    Path("real_accounting_state.json").write_text(json.dumps(bot_state,indent=2,sort_keys=True,default=str)+"\n",encoding="utf-8")
+    dump("candidate_accounting_state.json",bot_state)
     print(json.dumps({"run_wallet":WALLET,"pages":evidence["meta"]["pagination"],"counts":report["counts"],
         "range":report["blockchain_range"],"realized_gross_sda":str(realized_gross),
         "realized_net_sda":str(realized_net),"open_cost_basis_sda":str(open_cost),

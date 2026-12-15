@@ -8,6 +8,7 @@ from unittest.mock import Mock
 
 import pytest
 
+import real_accounting_health
 import real_bot_menu as rb
 import real_trader
 import real_trading_config as cfg
@@ -56,8 +57,16 @@ def _set_state(env, state):
     env.files["real_accounting_state.json"] = {
         "schema_version": 1, "bot_reconciliation_status": "COMPLETE",
         "generated_at": datetime.now(timezone.utc).isoformat(),
+        "validation": {"router_evidence_verified": True},
         "native_balance_sda": "1000", "open_positions": rows,
     }
+    accounting = env.files["real_accounting_state.json"]
+    env.files["real_accounting_sync_health.json"] = {
+        "schema_version": 1, "status": "COMPLETE", "updated_at": accounting["generated_at"],
+        "snapshot_generated_at": accounting["generated_at"],
+        "snapshot_sha256": real_accounting_health.snapshot_digest(accounting),
+    }
+    env.worker["lastBlockchainSnapshotGeneratedAt"] = accounting["generated_at"]
 
 
 @pytest.fixture
@@ -86,6 +95,7 @@ def env(monkeypatch):
                              forbidden=forbidden)
     monkeypatch.setattr(rb, "_state", lambda _d: holder.state)
     monkeypatch.setattr(rb, "_load_worker_status", lambda _d: holder.worker)
+    monkeypatch.setattr(rb, "_remote_json", lambda _d, path: files.get(path, {}))
     holder.dashboard = SimpleNamespace(load=lambda path, default: files.get(path, default))
     _set_state(holder, holder.state)
     return holder
@@ -111,6 +121,14 @@ def _home(env, monkeypatch, rows):
     text = telegram_home.home_text(env.dashboard)
     env.forbidden.assert_not_called()
     return text
+
+
+def test_scanner_blocks_when_blockchain_sync_degrades(env, monkeypatch):
+    env.files["real_accounting_sync_health.json"]["status"] = "DEGRADED"
+    text = _home(env, monkeypatch, _rows(_row("XEN", "BUY")))
+    assert telegram_home.real_capacity(env.dashboard) is None
+    assert "Data stale" in text
+    assert "reconciliation incomplete or unverified" in text
 
 
 def test_capacity_counts_only_material_positions_and_actual_basis(env):

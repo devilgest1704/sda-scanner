@@ -1,0 +1,84 @@
+"""Shared validation for verified REAL accounting and its latest sync."""
+import base64
+import hashlib
+import json
+import os
+import time
+from datetime import UTC, datetime
+
+import requests
+
+HEALTH_URL = "https://api.github.com/repos/devilgest1704/sda-scanner/contents/real_accounting_sync_health.json"
+WORKER_URL = "https://api.github.com/repos/devilgest1704/sda-scanner/contents/real_worker_status.json"
+
+
+def snapshot_digest(snapshot):
+    encoded = json.dumps(snapshot, sort_keys=True, separators=(",", ":"), ensure_ascii=True).encode("utf-8")
+    return hashlib.sha256(encoded).hexdigest()
+
+
+def timestamp(value):
+    try:
+        result = datetime.fromisoformat(str(value))
+        return result.astimezone(UTC) if result.tzinfo is not None else None
+    except (TypeError, ValueError, OverflowError):
+        return None
+
+
+def worker_ready(status, now, max_age=180):
+    if not isinstance(status, dict):
+        return False
+    heartbeat = timestamp(status.get("lastWorkerHeartbeat"))
+    return bool(
+        status.get("accounting_sync_health_version") == 1
+        and status.get("enabled") is True and status.get("dry_run") is False
+        and status.get("worker_code_approval") == "APPROVED"
+        and status.get("code_integrity") == "OK"
+        and status.get("worker_code_sha")
+        and heartbeat is not None
+        and 0 <= (now - heartbeat).total_seconds() <= max_age
+    )
+
+
+def sync_status(snapshot_sha256, generated_at, health, now, max_age):
+    if not isinstance(health, dict) or health.get("schema_version") != 1:
+        return False, "blockchain sync health missing or invalid"
+    if health.get("status") != "COMPLETE":
+        return False, "blockchain reconciliation incomplete"
+    if not snapshot_sha256 or health.get("snapshot_sha256") != snapshot_sha256:
+        return False, "blockchain sync health does not match accounting snapshot"
+    if not generated_at or health.get("snapshot_generated_at") != generated_at:
+        return False, "blockchain sync timestamp does not match accounting snapshot"
+    generated = timestamp(generated_at)
+    if generated is None or not 0 <= (now - generated).total_seconds() <= max_age:
+        return False, "stale blockchain snapshot"
+    checked = timestamp(health.get("updated_at"))
+    if checked is None:
+        return False, "blockchain sync health timestamp missing or invalid"
+    age = (now - checked).total_seconds()
+    if checked < generated or age < 0 or age > max_age:
+        return False, "stale blockchain sync health"
+    return True, None
+
+
+def sync_health(snapshot, health, now, max_age):
+    if not isinstance(snapshot, dict):
+        return False, "accounting snapshot missing"
+    return sync_status(snapshot_digest(snapshot), snapshot.get("generated_at"), health, now, max_age)
+
+
+def remote_json(url):
+    headers = {
+        "Accept": "application/vnd.github.raw", "Cache-Control": "no-cache", "Pragma": "no-cache",
+        "X-GitHub-Api-Version": "2022-11-28", "User-Agent": "sda-real-wallet-reconciliation/1.0",
+    }
+    token = os.environ.get("GH_TOKEN") or os.environ.get("GITHUB_TOKEN")
+    if token:
+        headers["Authorization"] = f"Bearer {token}"
+    response = requests.get(url, params={"ref": "main", "_": str(int(time.time() * 1000))},
+                            headers=headers, timeout=15)
+    response.raise_for_status()
+    value = response.json()
+    if isinstance(value, dict) and value.get("encoding") == "base64":
+        value = json.loads(base64.b64decode(value.get("content") or "").decode("utf-8"))
+    return value

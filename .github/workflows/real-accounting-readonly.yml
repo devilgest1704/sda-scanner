@@ -5,6 +5,8 @@ on:
     branches: [main]
     paths:
       - "scripts/rebuild_real_accounting.py"
+      - "scripts/publish_real_accounting.py"
+      - "real_accounting_health.py"
       - ".github/workflows/real-accounting-readonly.yml"
   workflow_dispatch:
   schedule:
@@ -12,6 +14,7 @@ on:
 
 permissions:
   contents: write
+  actions: read
 
 concurrency:
   group: real-wallet-accounting-readonly
@@ -32,6 +35,81 @@ jobs:
           python-version: "3.11"
       - name: Install read-only collector dependency
         run: python -m pip install requests
+      - name: Wait for approved fail-closed worker
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python - <<'PY'
+          import time
+          from datetime import datetime, timezone
+          import real_accounting_health as health
+
+          deadline = time.monotonic() + 1500
+          while time.monotonic() < deadline:
+              try:
+                  status = health.remote_json(health.WORKER_URL)
+                  if health.worker_ready(status, datetime.now(timezone.utc)):
+                      print("Approved worker supports fail-closed accounting:", status["worker_code_sha"])
+                      break
+                  print("Waiting for approved fail-closed worker", flush=True)
+              except (OSError, ValueError, TypeError, health.requests.RequestException) as exc:
+                  print("Worker status unavailable:", type(exc).__name__, flush=True)
+              time.sleep(30)
+          else:
+              raise SystemExit("Approved fail-closed REAL worker was not verified")
+          PY
+      - name: Mark blockchain sync in progress
+        id: mark_start
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git fetch origin main
+          git merge --ff-only origin/main
+          python scripts/publish_real_accounting.py start
+          git add real_accounting_sync_health.json
+          git commit -m "Mark REAL blockchain accounting sync in progress"
+          for attempt in 1 2 3; do
+            git pull --rebase origin main
+            if git push origin HEAD:main; then exit 0; fi
+            sleep "$attempt"
+          done
+          exit 1
+      - name: Locate previous verified evidence artifact
+        id: evidence
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const {owner, repo} = context.repo;
+            const runs = await github.rest.actions.listWorkflowRuns({
+              owner, repo, workflow_id: "real-accounting-readonly.yml",
+              branch: "main", status: "completed", per_page: 20
+            });
+            for (const run of runs.data.workflow_runs) {
+              const artifacts = await github.rest.actions.listWorkflowRunArtifacts({
+                owner, repo, run_id: run.id, per_page: 100
+              });
+              const artifact = artifacts.data.artifacts.find(a =>
+                a.name.startsWith("real-verified-evidence-") && !a.expired);
+              if (artifact) {
+                core.setOutput("run_id", String(run.id));
+                core.setOutput("name", artifact.name);
+                break;
+              }
+            }
+      - name: Restore previous verified evidence artifact
+        id: restore_evidence
+        if: steps.evidence.outputs.run_id != ''
+        continue-on-error: true
+        uses: actions/download-artifact@v4
+        with:
+          name: ${{ steps.evidence.outputs.name }}
+          run-id: ${{ steps.evidence.outputs.run_id }}
+          github-token: ${{ github.token }}
+          path: accounting_evidence/restored_cache
+      - name: Report unavailable evidence artifact
+        if: steps.restore_evidence.outcome == 'failure'
+        run: echo "::warning::Evidence artifact unavailable or corrupt; transactions will be refetched and verified."
       - name: Verify chain identity (read only)
         run: |
           python - <<'PY'
@@ -45,28 +123,55 @@ jobs:
               raise SystemExit("Refusing accounting run on unexpected chain")
           PY
       - name: Collect complete wallet history and build conservative report
-        run: python scripts/rebuild_real_accounting.py
-      - name: Commit refreshed blockchain-derived REAL accounting state
+        id: collect
+        timeout-minutes: 50
         run: |
-          cp real_accounting_state.json /tmp/real_accounting_state.json
+          set -o pipefail
+          mkdir -p accounting_evidence
+          python scripts/rebuild_real_accounting.py 2>&1 | tee accounting_evidence/collector.log
+      - name: Publish accounting sync result
+        if: always() && steps.mark_start.outcome == 'success'
+        env:
+          COLLECT_OUTCOME: ${{ steps.collect.outcome }}
+        run: |
+          set -euo pipefail
           git fetch origin main
-          git reset --hard origin/main
-          cp /tmp/real_accounting_state.json real_accounting_state.json
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add real_accounting_state.json
-          if git diff --cached --quiet; then
-            echo "REAL accounting state unchanged"
-          else
-            git commit -m "Update blockchain-derived REAL accounting state"
-            git push origin HEAD:main
+          if [ -n "$(git diff --name-only HEAD origin/main -- '*.py' '*.sh' '*.yml' '*.yaml' requirements.txt)" ]; then
+            echo "::warning::Executable main changed during collection; preserving the previous snapshot."
+            COLLECT_OUTCOME=failure
           fi
+          if [ "$COLLECT_OUTCOME" = success ]; then
+            python scripts/publish_real_accounting.py success
+          else
+            python scripts/publish_real_accounting.py failure
+          fi
+          git add real_accounting_state.json real_accounting_sync_health.json
+          git commit -m "Update REAL blockchain accounting sync result"
+          for attempt in 1 2 3; do
+            git pull --rebase origin main
+            if git push origin HEAD:main; then exit 0; fi
+            sleep "$attempt"
+          done
+          exit 1
       - name: Upload immutable raw evidence and report
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: real-wallet-accounting-${{ github.run_id }}-${{ github.run_attempt }}
           path: |
             accounting_evidence/
             real_accounting_state.json
-          if-no-files-found: error
+          if-no-files-found: warn
           retention-days: 90
+      - name: Upload verified transaction evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: real-verified-evidence-${{ github.run_id }}-${{ github.run_attempt }}
+          path: accounting_evidence/verified_cache/
+          if-no-files-found: warn
+          retention-days: 90
+      - name: Require complete accounting
+        if: always() && steps.mark_start.outcome == 'success'
+        run: |
+          python -c "import json; d=json.load(open('real_accounting_sync_health.json')); assert d.get('status') == 'COMPLETE', 'REAL blockchain accounting is incomplete'"

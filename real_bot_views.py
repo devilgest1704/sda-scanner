@@ -7,6 +7,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from decimal import Decimal
 import real_bot_menu as rb
+import real_accounting_health
 import real_pnl_stats
 import real_trading_config as cfg
 
@@ -20,6 +21,33 @@ def clear_cache():
 
 def _log(message):
     print(f"[REAL_TELEGRAM] {message}")
+
+
+def _accounting_is_current(dashboard, accounting):
+    now=datetime.now(timezone.utc)
+    generated=real_accounting_health.timestamp(accounting.get("generated_at"))
+    if not generated or not 0 <= (now-generated).total_seconds() <= 20*60:
+        return False
+    try:
+        health=rb._remote_json(dashboard,"real_accounting_sync_health.json")
+        return real_accounting_health.sync_health(accounting,health,now,20*60)[0]
+    except Exception as exc:
+        _log(f"Blockchain sync health unavailable: {type(exc).__name__}: {exc}")
+        return False
+
+
+def _use_last_verified_values(data):
+    data=dict(data)
+    accounting=data["state"]
+    validation=accounting.get("validation") or {}
+    data["accounting_current"]=False
+    data["realized_pnl"]=rb._finite_number(accounting.get("realized_pnl_sda"))
+    data["open_pnl"]=rb._finite_number(accounting.get("open_pnl_sda"))
+    data["total_pnl"]=rb._finite_number(accounting.get("total_pnl_sda"))
+    data["open_complete"]=validation.get("open_positions_valued") is True
+    data["realized_partial"]=False
+    data["total_partial"]=not data["open_complete"]
+    return data
 
 def _runtime_dust(token,position,metadata):
     """Shared BOT dust policy: a residual the worker closes is never an open BOT position."""
@@ -225,6 +253,12 @@ def _build_dashboard_data(dashboard):
             "total_partial":True,"portfolio_value":None,"portfolio_complete":False,
             "portfolio_valued_count":0,"portfolio_total_count":0,"native_sda":None,"holdings":[],
             "bot_reconciliation_status":"INCOMPLETE","bot_unresolved_transactions":[]}
+    validation=accounting.get("validation")
+    if not isinstance(validation,dict):
+        validation={}
+    verified=(accounting.get("bot_reconciliation_status")=="COMPLETE"
+              and validation.get("router_evidence_verified") is True)
+    current=bool(verified and _accounting_is_current(dashboard,accounting))
     try:
         worker=rb._load_worker_status(dashboard)
     except Exception:
@@ -358,7 +392,7 @@ def _build_dashboard_data(dashboard):
     realized_pnl=float(pnl_model["realized"])
     best=stats.get("best_trade") if isinstance(stats.get("best_trade"),dict) else {}
     worst=stats.get("worst_trade") if isinstance(stats.get("worst_trade"),dict) else {}
-    return {"source":"blockchain_fifo","load_error":None,"worker":worker,
+    data={"source":"blockchain_fifo","load_error":None,"worker":worker,
         "worker_status":rb._status(worker),"state":accounting,"snapshot":snapshot,
         "positions":positions,"buy_records":buy_records,"sell_records":sell_records,
         "buy_count":len(buy_records),
@@ -390,13 +424,23 @@ def _build_dashboard_data(dashboard):
         "native_sda":native,"holdings":holdings,
         "bot_reconciliation_status":accounting.get("bot_reconciliation_status"),
         "bot_unresolved_transactions":unresolved,"pnl_model":pnl_model,
-        "max_positions":int((worker or {}).get("real_max_open_positions") or 10)}
+        "max_positions":int((worker or {}).get("real_max_open_positions") or 10),
+        "accounting_verified":verified,"accounting_current":current,
+        "accounting_generated_at":accounting.get("generated_at")}
+    return _use_last_verified_values(data) if verified and not current else data
 
 def _get_data(dashboard,refresh=False,cache_only=False):
     now=time.monotonic()
     if not refresh and _CACHE.get("data") is not None:
         if now-float(_CACHE.get("at") or 0)<=_CACHE_TTL:
-            return _CACHE["data"]
+            data=_CACHE["data"]
+            if data.get("accounting_verified"):
+                current=_accounting_is_current(dashboard,data["state"])
+                if data.get("accounting_current") and not current:
+                    return _use_last_verified_values(data)
+                if current and not data.get("accounting_current") and not cache_only:
+                    return _get_data(dashboard,refresh=True)
+            return data
     if cache_only:
         return None
     data=_build_dashboard_data(dashboard)
@@ -661,6 +705,18 @@ def _pnl_monthly_text(data):
     return "\n".join(lines)
 
 
+def accounting_status_lines(data):
+    if data.get("accounting_current"):
+        label="CURRENT VERIFIED"
+    elif data.get("accounting_verified"):
+        label="LAST VERIFIED / STALE"
+    else:
+        label="UNVERIFIED"
+    stamp=data.get("accounting_generated_at") or "unavailable"
+    sync="COMPLETE" if data.get("accounting_current") else "RECONCILIATION INCOMPLETE"
+    return [f"Accounting: {label}",f"Accounting timestamp: {stamp}",f"Blockchain sync: {sync}"]
+
+
 def render_view(dashboard,view="main",refresh=False,cache_only=False):
     if view=="sell_v2":
         return _sell_v2_text(dashboard),_submenu_keyboard(view)
@@ -670,4 +726,4 @@ def render_view(dashboard,view="main",refresh=False,cache_only=False):
         "sell":_sell_text,"stats":_stats_text,"pnl":_pnl_text,"pnl_daily":_pnl_daily_text,
         "pnl_weekly":_pnl_weekly_text,"pnl_monthly":_pnl_monthly_text}.get(view,_main_text)
     keyboard=_main_keyboard() if view=="main" else _submenu_keyboard(view)
-    return renderer(data),keyboard
+    return renderer(data)+"\n\n"+"\n".join(accounting_status_lines(data)),keyboard

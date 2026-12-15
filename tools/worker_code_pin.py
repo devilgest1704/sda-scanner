@@ -250,6 +250,7 @@ def write_status(cwd=None, output=STATUS_FILE):
     root = Path(cwd or ".").resolve()
     status = {"source": "github-actions-real-worker",
               "enabled": _flag("REAL_TRADING_ENABLED"), "dry_run": _flag("REAL_TRADING_DRY_RUN"),
+              "accounting_sync_health_version": 1,
               "updated_at": _now()}
     ledger = _read_json(root, "real_trade_state.json")
     accounting = _read_json(root, "real_accounting_state.json")

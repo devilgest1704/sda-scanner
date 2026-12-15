@@ -127,6 +127,7 @@ class WorkerCodePinTests(unittest.TestCase):
         saved = json.loads(Path(self.root, pin.STATUS_FILE).read_text(encoding="utf-8"))
         self.assertEqual(saved, status)
         self.assertEqual(status["worker_code_sha"], self.h.B)
+        self.assertEqual(status["accounting_sync_health_version"], 1)
         self.assertEqual(status["worker_run_id"], "555")
         self.assertTrue(status["worker_started_at"])
         self.assertEqual(status["health"], "OK")

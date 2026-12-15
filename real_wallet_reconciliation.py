@@ -6,16 +6,13 @@ receipt and current token balance before adding a missing position.
 """
 from __future__ import annotations
 
-import base64
 import fcntl
 import json
-import os
-import time
 from datetime import UTC, datetime
 from decimal import ROUND_DOWN, Decimal
 from pathlib import Path
 
-import requests
+import real_accounting_health
 
 ACCOUNTING_FILE = Path("real_accounting_state.json")
 ACCOUNTING_URL = "https://api.github.com/repos/devilgest1704/sda-scanner/contents/real_accounting_state.json"
@@ -63,6 +60,8 @@ def snapshot_health(snapshot, now=None, max_age=MAX_SNAPSHOT_AGE_SECONDS):
         return False, "blockchain history pagination incomplete"
     if validation.get("detail_fetch_errors"):
         return False, "blockchain transaction detail fetch errors"
+    if validation.get("log_fetch_errors") or validation.get("router_evidence_verified") is not True:
+        return False, "blockchain transaction evidence unverified"
     if validation.get("cash_reconciliation_zero") is not True:
         return False, "wallet cash reconciliation mismatch"
     if validation.get("ledger_loaded") is not True:
@@ -74,6 +73,12 @@ def snapshot_health(snapshot, now=None, max_age=MAX_SNAPSHOT_AGE_SECONDS):
     if not isinstance(snapshot.get("buy_transactions"), list):
         return False, "confirmed BUY transaction list missing"
     return True, None
+
+
+def _load_sync_health(snapshot_path):
+    if snapshot_path is not None:
+        return json.loads(Path(snapshot_path).with_name("real_accounting_sync_health.json").read_text(encoding="utf-8"))
+    return real_accounting_health.remote_json(real_accounting_health.HEALTH_URL)
 
 
 def _pool_fee_tier(transaction):
@@ -130,35 +135,23 @@ def reconcile_manual_buys(real_trader, *, snapshot_path=None,
                     snapshot = json.loads(Path(snapshot_path).read_text(encoding="utf-8"))
                     snapshot_source = str(snapshot_path)
                 else:
-                    headers = {
-                        "Accept": "application/vnd.github.raw",
-                        "Cache-Control": "no-cache",
-                        "Pragma": "no-cache",
-                        "X-GitHub-Api-Version": "2022-11-28",
-                        "User-Agent": "sda-real-wallet-reconciliation/1.0",
-                    }
-                    token = os.environ.get("GH_TOKEN") or os.environ.get("GITHUB_TOKEN")
-                    if token:
-                        headers["Authorization"] = f"Bearer {token}"
-                    response = requests.get(
-                        ACCOUNTING_URL,
-                        params={"ref": "main", "_": str(int(time.time() * 1000))},
-                        headers=headers,
-                        timeout=15,
-                    )
-                    response.raise_for_status()
-                    snapshot = response.json()
-                    # GitHub may return the contents envelope if the media type
-                    # is negotiated differently; decode that form defensively.
-                    if isinstance(snapshot, dict) and snapshot.get("encoding") == "base64":
-                        raw = base64.b64decode(snapshot.get("content") or "")
-                        snapshot = json.loads(raw.decode("utf-8"))
+                    snapshot = real_accounting_health.remote_json(ACCOUNTING_URL)
                     snapshot_source = ACCOUNTING_URL
             except Exception as exc:  # noqa: BLE001 - surface provider/network failures to the health state
                 return {"ok": False, "syncStatus": "FAILED",
                         "syncError": f"blockchain snapshot fetch failed: {type(exc).__name__}: {exc}",
                         "lastSyncAttemptAt": attempted, "imported": []}
             healthy, reason = snapshot_health(snapshot, now=now, max_age=max_age)
+            if not healthy:
+                return {"ok": False, "syncStatus": "STALE" if reason and "stale" in reason else "FAILED",
+                        "syncError": reason, "lastSyncAttemptAt": attempted, "imported": []}
+            try:
+                sync = _load_sync_health(snapshot_path)
+                healthy, reason = real_accounting_health.sync_health(snapshot, sync, now, max_age)
+            except Exception as exc:  # noqa: BLE001 - provider errors must fail closed
+                return {"ok": False, "syncStatus": "FAILED",
+                        "syncError": f"blockchain sync health fetch failed: {type(exc).__name__}: {exc}",
+                        "lastSyncAttemptAt": attempted, "imported": []}
             if not healthy:
                 return {"ok": False, "syncStatus": "STALE" if reason and "stale" in reason else "FAILED",
                         "syncError": reason, "lastSyncAttemptAt": attempted, "imported": []}
@@ -406,6 +399,7 @@ def reconcile_manual_buys(real_trader, *, snapshot_path=None,
             state["lastSyncAttemptAt"] = attempted
             state["lastSuccessfulWalletSync"] = attempted
             state["lastBlockchainSnapshotGeneratedAt"] = snapshot.get("generated_at")
+            state["lastBlockchainSnapshotSha256"] = real_accounting_health.snapshot_digest(snapshot)
             state["lastBlockchainDataAt"] = (snapshot.get("blockchain_range") or {}).get("latest_timestamp")
             state["ledgerUpdatedAt"] = attempted if imported else state.get("ledgerUpdatedAt")
             # The outer REAL bridge records reconciliation success only after

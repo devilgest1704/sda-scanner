@@ -203,6 +203,7 @@ def test_primary_outage_blocks_buy_then_recovers_without_restart(monkeypatch, tm
     get = Mock(side_effect=[_response(530)] * 3 + [_response(200, [_fresh_trade()])])
     monkeypatch.setattr("requests.get", get)
     monkeypatch.setattr(buy.real_trader, "load_state", lambda: {"positions": {}})
+    monkeypatch.setattr(buy, "_read_sync_health", lambda: None)
     with patch.object(buy.real_trader, "execute_buy", side_effect=AssertionError("no broadcast")) as execution:
         with patch("time.sleep"), pytest.raises(SystemExit):
             _run_scanner()
