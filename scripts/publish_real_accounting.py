@@ -89,6 +89,7 @@ def _existing_verified_state(now):
 
 
 def _write_failure_diagnostics(now, category, snapshot=None, report=None, reason=None):
+    EVIDENCE.mkdir(parents=True, exist_ok=True)
     snapshot = snapshot if isinstance(snapshot, dict) else {}
     report = report if isinstance(report, dict) else {}
     validation = snapshot.get("validation") if isinstance(snapshot.get("validation"), dict) else {}
