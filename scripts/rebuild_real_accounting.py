@@ -32,6 +32,7 @@ class LogEvidenceError(RuntimeError):
 
 
 def fetch_router_logs(transaction_hash):
+    global RETRIES
     items = []
     params = {}
     seen = set()
@@ -303,6 +304,7 @@ def get(path,params=None):
         time.sleep(delay)
 
 def paged(path,params=None):
+    global RETRIES
     p=dict(params or {}); rows=[]; pages=0; seen=set()
     while True:
         d=None; last_shape="unknown"
