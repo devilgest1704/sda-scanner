@@ -268,7 +268,7 @@ def _build_dashboard_data(dashboard):
         validation={}
     verified=(accounting.get("bot_reconciliation_status")=="COMPLETE"
               and validation.get("router_evidence_verified") is True)
-    current=bool(verified and _accounting_is_current(dashboard,accounting))
+    accounting_current=bool(verified and _accounting_is_current(dashboard,accounting))
     try:
         accounting_health=rb._remote_json(dashboard,"real_accounting_sync_health.json")
         accounting_health=accounting_health if isinstance(accounting_health,dict) else {}
@@ -443,7 +443,7 @@ def _build_dashboard_data(dashboard):
         "bot_reconciliation_status":accounting.get("bot_reconciliation_status"),
         "bot_unresolved_transactions":unresolved,"pnl_model":pnl_model,
         "max_positions":int((worker or {}).get("real_max_open_positions") or 10),
-        "accounting_verified":verified,"accounting_current":current,
+        "accounting_verified":verified,"accounting_current":accounting_current,
         "accounting_generated_at":accounting.get("generated_at"),
         "accounting_last_verified_generated_at":accounting_health.get("last_verified_generated_at"),
         "accounting_latest_rebuild_status":accounting_health.get("latest_rebuild_status"),
@@ -460,7 +460,7 @@ def _build_dashboard_data(dashboard):
             position["value_sda"]=None
             position["pnl_sda"]=None
             position["pnl_pct"]=None
-    return _use_last_verified_values(data) if verified and not current else data
+    return _use_last_verified_values(data) if verified and not accounting_current else data
 
 def _get_data(dashboard,refresh=False,cache_only=False):
     now=time.monotonic()
