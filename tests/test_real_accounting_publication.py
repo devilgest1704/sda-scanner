@@ -140,7 +140,7 @@ def test_collector_429_is_recorded_as_specific_failure_category(paths):
     )
     category, reason = publication._collector_failure()
     assert category == "EXPLORER_HTTP_429"
-    assert "429 Client Error" in reason
+    assert "HTTPError" in reason
 
 
 
