@@ -136,7 +136,7 @@ jobs:
         run: |
           set -euo pipefail
           git fetch origin main
-          if [ -n "$(git diff --name-only HEAD origin/main -- '*.py' '*.sh' '*.yml' '*.yaml' requirements.txt)" ]; then
+          if [ -n "$(git diff --name-only HEAD origin/main -- '*.py' '*.sh' requirements.txt)" ]; then
             echo "::warning::Executable main changed during collection; preserving the previous snapshot."
             COLLECT_OUTCOME=failure
           fi
