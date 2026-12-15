@@ -4,6 +4,25 @@ SDA Scanner
 
 <!-- V30 state bridge: 2026-09-23 -->
 
+## REAL blockchain accounting
+
+The read-only accounting workflow compares every router transaction's explorer
+logs with its canonical RPC receipt and block. Verified transaction evidence is
+cached in GitHub Actions artifacts for at most 90 days; missing, expired,
+corrupt, incomplete or reorganized evidence is refetched and reverified.
+Incomplete evidence never implies zero proceeds.
+
+The workflow publishes a new accounting snapshot only after both BOT and
+wallet reconciliation are complete. Failed rebuilds leave the previous
+snapshot intact, publish degraded sync health, and retain diagnostics as
+workflow artifacts. The worker and REAL BUY admission require fresh matching
+snapshot and sync health; Swing SELL V2 remains independent of that sync.
+Telegram labels current versus last-verified stale accounting. A worker
+heartbeat alone does not establish SELL protection.
+
+The workflow waits for an approved worker supporting the health gate before
+publishing, so the normal CI/watchdog rollout must complete first.
+
 ## REAL SELL V2: stagnant profit
 
 `MAX_HOLD_STAGNANT_PROFIT` is a shadow observation, never a REAL exit.

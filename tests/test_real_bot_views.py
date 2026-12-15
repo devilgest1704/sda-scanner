@@ -1,10 +1,12 @@
 from types import SimpleNamespace
 from decimal import Decimal
+from datetime import datetime, timezone
 
 import pytest
 import requests
 
 import real_bot_menu as rb
+import real_accounting_health
 import real_bot_views as views
 import real_wallet_market_fix
 import position_action_v20
@@ -148,6 +150,24 @@ def portfolio_dashboard(monkeypatch):
 @pytest.fixture
 def built_data(portfolio_dashboard):
     return views._build_dashboard_data(portfolio_dashboard)
+
+
+def test_cached_telegram_values_are_labeled_stale_when_sync_degrades(portfolio_dashboard, monkeypatch):
+    state = portfolio_dashboard.load("real_accounting_state.json", {})
+    state["generated_at"] = datetime.now(timezone.utc).isoformat()
+    state["validation"] = {"router_evidence_verified": True, "open_positions_valued": True}
+    health = {"schema_version": 1, "status": "COMPLETE", "updated_at": state["generated_at"],
+              "snapshot_generated_at": state["generated_at"],
+              "snapshot_sha256": real_accounting_health.snapshot_digest(state)}
+    monkeypatch.setattr(rb, "_remote_json", lambda _dashboard, _path: health)
+    text, _ = views.render_view(portfolio_dashboard, "main", refresh=True)
+    assert "Accounting: CURRENT VERIFIED" in text
+    health["status"] = "DEGRADED"
+    text, _ = views.render_view(portfolio_dashboard, "main", cache_only=True)
+    assert "Accounting: LAST VERIFIED / STALE" in text
+    assert "Blockchain sync: RECONCILIATION INCOMPLETE" in text
+    assert "Open PnL -4.21 SDA" in text
+    assert state["generated_at"] in text
 
 
 def test_main_menu_uses_bot_pnl_and_wallet_total_separately(built_data):

@@ -1,6 +1,11 @@
 from collections import deque
 from decimal import Decimal
+import json
 
+import pytest
+import requests
+
+from scripts import rebuild_real_accounting as accounting
 from scripts.rebuild_real_accounting import (
     allocate_open_lot_value,
     consume_fifo_lots,
@@ -9,6 +14,280 @@ from scripts.rebuild_real_accounting import (
     wsda_sell_proceeds,
     wsda_external_in_for_transaction,
 )
+
+
+def test_router_log_null_is_unresolved_after_bounded_retries(monkeypatch):
+    calls = []
+
+    def null_response(*args, **kwargs):
+        calls.append(args)
+        return None
+
+    monkeypatch.setattr(accounting, "get", null_response)
+    monkeypatch.setattr(accounting.time, "sleep", lambda _: None)
+    with pytest.raises(accounting.LogEvidenceError, match="LOG_FETCH_NULL"):
+        accounting.fetch_router_logs("0xtransaction")
+    assert len(calls) == accounting.LOG_FETCH_ATTEMPTS
+
+
+def test_router_log_pagination_does_not_accept_a_null_second_page(monkeypatch):
+    responses = iter([{"items": [{"index": 1}], "next_page_params": {"index": 2}}, None])
+    monkeypatch.setattr(accounting, "get", lambda *args, **kwargs: next(responses, None))
+    monkeypatch.setattr(accounting.time, "sleep", lambda _: None)
+    with pytest.raises(accounting.LogEvidenceError, match="LOG_FETCH_INCOMPLETE"):
+        accounting.fetch_router_logs("0xtransaction")
+
+
+def test_router_log_retry_preserves_verified_entries(monkeypatch):
+    responses = iter([None, {"items": [{"index": 1}], "next_page_params": None}])
+    monkeypatch.setattr(accounting, "get", lambda *args, **kwargs: next(responses))
+    monkeypatch.setattr(accounting.time, "sleep", lambda _: None)
+    result = accounting.fetch_router_logs("0xtransaction")
+    assert result == {"items": [{"index": 1}], "next_page_params": None}
+
+
+def test_router_log_missing_cursor_is_incomplete(monkeypatch):
+    monkeypatch.setattr(accounting, "get", lambda *args, **kwargs: {"items": []})
+    monkeypatch.setattr(accounting.time, "sleep", lambda _: None)
+    with pytest.raises(accounting.LogEvidenceError, match="LOG_FETCH_INCOMPLETE"):
+        accounting.fetch_router_logs("0xtransaction")
+
+
+def test_wallet_history_missing_pagination_marker_fails(monkeypatch):
+    monkeypatch.setattr(accounting, "get", lambda *args, **kwargs: {"items": []})
+    monkeypatch.setattr(accounting.time, "sleep", lambda _: None)
+    with pytest.raises(RuntimeError, match="Unexpected paginated response"):
+        accounting.paged("/addresses/example/transactions")
+
+
+@pytest.mark.parametrize("payload", [None, {"message": "temporary error"}, {"hash": "0xother"}])
+def test_invalid_transaction_detail_is_not_silently_accepted(monkeypatch, payload):
+    monkeypatch.setattr(accounting, "get", lambda *args, **kwargs: payload)
+    monkeypatch.setattr(accounting.time, "sleep", lambda _: None)
+    _, detail, error = accounting.fetch_transaction_detail("0xtransaction")
+    assert detail == {}
+    assert error
+
+
+def test_router_log_empty_page_is_accepted_by_shape(monkeypatch):
+    page = {"items": [], "next_page_params": None}
+    monkeypatch.setattr(accounting, "get", lambda *args, **kwargs: page)
+    assert accounting.fetch_router_logs("0xtransaction") == page
+
+
+def test_router_log_http_error_is_explicit(monkeypatch):
+    def fail(*args, **kwargs):
+        raise requests.HTTPError("bad request")
+
+    monkeypatch.setattr(accounting, "get", fail)
+    with pytest.raises(accounting.LogEvidenceError, match="LOG_FETCH_FAILED"):
+        accounting.fetch_router_logs("0xtransaction")
+
+
+@pytest.mark.parametrize("failure", [429, 521, requests.Timeout()])
+def test_explorer_transient_failures_retry_and_recover(monkeypatch, failure):
+    calls = []
+
+    def fake_get(*args, **kwargs):
+        calls.append(args)
+        if len(calls) == 1:
+            if isinstance(failure, Exception):
+                raise failure
+            response = requests.Response()
+            response.status_code = failure
+            return response
+        response = requests.Response()
+        response.status_code = 200
+        response._content = b'{"items": [], "next_page_params": null}'
+        return response
+
+    monkeypatch.setattr(accounting.THREAD_STATE, "session", type("Session", (), {"get": staticmethod(fake_get)})(), raising=False)
+    monkeypatch.setattr(accounting.time, "sleep", lambda _: None)
+    assert accounting.get("/test") == {"items": [], "next_page_params": None}
+    assert len(calls) == 2
+
+
+def test_explorer_deterministic_http_error_is_not_retried(monkeypatch):
+    calls = []
+
+    def fake_get(*args, **kwargs):
+        calls.append(args)
+        response = requests.Response()
+        response.status_code = 400
+        return response
+
+    monkeypatch.setattr(accounting.THREAD_STATE, "session", type("Session", (), {"get": staticmethod(fake_get)})(), raising=False)
+    monkeypatch.setattr(accounting.time, "sleep", lambda _: None)
+    with pytest.raises(requests.HTTPError):
+        accounting.get("/test")
+    assert len(calls) == 1
+
+
+def test_explorer_rate_limit_retry_is_bounded(monkeypatch):
+    calls = []
+
+    def fake_get(*args, **kwargs):
+        calls.append(args)
+        response = requests.Response()
+        response.status_code = 429
+        return response
+
+    monkeypatch.setattr(accounting.THREAD_STATE, "session", type("Session", (), {"get": staticmethod(fake_get)})(), raising=False)
+    monkeypatch.setattr(accounting.time, "sleep", lambda _: None)
+    with pytest.raises(requests.HTTPError):
+        accounting.get("/test")
+    assert len(calls) == 6
+
+
+def test_explorer_logs_must_match_canonical_receipt():
+    tx = "0x" + "ab" * 32
+    block_hash = "0x" + "cd" * 32
+    topics = [accounting.TRANSFER_TOPIC, "0x" + "00" * 12 + "11" * 20,
+              "0x" + "00" * 12 + "22" * 20]
+    data = "0x" + format(123, "064x")
+    receipt_log = {"address": accounting.WSDA, "topics": topics, "data": data,
+                   "blockHash": block_hash, "transactionHash": tx, "removed": False}
+    receipt = {"transactionHash": tx, "blockHash": block_hash, "blockNumber": "0x2",
+               "status": "0x1", "gasUsed": "0x5208", "effectiveGasPrice": "0x1", "logs": [receipt_log]}
+    block = {"hash": block_hash, "number": "0x2"}
+    explorer_log = {"address": {"hash": accounting.WSDA}, "topics": topics + [None],
+                    "data": data, "block_hash": block_hash, "block_number": 2,
+                    "transaction_hash": tx, "decoded": None}
+
+    verified = accounting.verify_transaction_evidence(tx, receipt, block, [explorer_log])
+    assert verified[0]["decoded"]["parameters"][2]["value"] == "123"
+    with pytest.raises(accounting.LogEvidenceError, match="do not match receipt"):
+        accounting.verify_transaction_evidence(tx, receipt, block, [])
+    with pytest.raises(accounting.LogEvidenceError, match="noncanonical block"):
+        accounting.verify_transaction_evidence(tx, receipt, {"hash": "0xother", "number": "0x2"}, [explorer_log])
+    with pytest.raises(accounting.LogEvidenceError, match="do not match receipt"):
+        accounting.verify_transaction_evidence(tx, receipt, block, [dict(explorer_log, data="0x" + format(124, "064x"))])
+
+
+def test_empty_logs_require_an_empty_canonical_receipt():
+    tx = "0x" + "ab" * 32
+    block_hash = "0x" + "cd" * 32
+    receipt = {"transactionHash": tx, "blockHash": block_hash, "blockNumber": "0x2",
+               "status": "0x1", "gasUsed": "0x5208", "effectiveGasPrice": "0x1", "logs": []}
+    assert accounting.verify_transaction_evidence(tx, receipt, {"hash": block_hash, "number": "0x2"}, []) == []
+
+
+@pytest.mark.parametrize("cache_state", ["missing", "expired", "corrupt", "incomplete", "reorg"])
+def test_unusable_cache_is_refetched_and_verified(monkeypatch, tmp_path, cache_state):
+    tx = "0x" + "ab" * 32
+    block_hash = "0x" + "cd" * 32
+    receipt = {"transactionHash": tx, "blockHash": block_hash, "blockNumber": "0x2",
+               "status": "0x1", "gasUsed": "0x5208", "effectiveGasPrice": "0x1", "logs": []}
+    block = {"hash": block_hash, "number": "0x2"}
+    calls = []
+
+    def fake_rpc(method, params):
+        return receipt if method == "eth_getTransactionReceipt" else block
+
+    def fake_fetch(transaction_hash):
+        calls.append(transaction_hash)
+        return {"items": [], "next_page_params": None}
+
+    monkeypatch.setattr(accounting, "CACHE_DIR", tmp_path)
+    monkeypatch.setattr(accounting, "RESTORED_CACHE_DIR", tmp_path)
+    monkeypatch.setattr(accounting, "rpc", fake_rpc)
+    monkeypatch.setattr(accounting, "fetch_router_logs", fake_fetch)
+    if cache_state != "missing":
+        accounting.verified_router_logs(tx)
+        path = tmp_path / str(accounting.CHAIN) / tx / (block_hash + ".json")
+        if cache_state == "expired":
+            cached = json.loads(path.read_text(encoding="utf-8"))
+            cached["verified_at"] = "2000-01-01T00:00:00+00:00"
+            path.write_text(json.dumps(cached), encoding="utf-8")
+        elif cache_state == "corrupt":
+            path.write_text("{", encoding="utf-8")
+        elif cache_state == "incomplete":
+            cached = json.loads(path.read_text(encoding="utf-8"))
+            cached["explorer_logs"] = [{"address": accounting.WSDA}]
+            path.write_text(json.dumps(cached), encoding="utf-8")
+        else:
+            block["hash"] = receipt["blockHash"] = "0x" + "ef" * 32
+        calls.clear()
+    assert accounting.verified_router_logs(tx)["evidence_status"] == "VALID_EMPTY_LOGS"
+    assert calls == [tx]
+    calls.clear()
+    assert accounting.verified_router_logs(tx)["items"] == []
+    assert calls == []
+
+
+def test_noncanonical_receipt_never_enters_cache(monkeypatch, tmp_path):
+    tx = "0x" + "ab" * 32
+    receipt = {"transactionHash": tx, "blockHash": "0x" + "cd" * 32,
+               "blockNumber": "0x2", "status": "0x1", "gasUsed": "0x5208",
+               "effectiveGasPrice": "0x1", "logs": []}
+    monkeypatch.setattr(accounting, "CACHE_DIR", tmp_path)
+    monkeypatch.setattr(accounting, "RESTORED_CACHE_DIR", tmp_path)
+    monkeypatch.setattr(accounting, "rpc", lambda method, params: receipt if method == "eth_getTransactionReceipt"
+                        else {"hash": "0x" + "ef" * 32, "number": "0x2"})
+    monkeypatch.setattr(accounting, "fetch_router_logs", lambda _: {"items": [], "next_page_params": None})
+    with pytest.raises(accounting.LogEvidenceError, match="noncanonical block"):
+        accounting.verified_router_logs(tx)
+    assert not list(tmp_path.rglob("*.json"))
+
+
+def test_router_fee_mismatch_is_unresolved(monkeypatch, tmp_path):
+    tx = "0x" + "ab" * 32
+    receipt = {"transactionHash": tx, "blockHash": "0x" + "cd" * 32, "blockNumber": "0x2",
+               "status": "0x1", "gasUsed": "0x5208", "effectiveGasPrice": "0x1", "logs": []}
+    monkeypatch.setattr(accounting, "CACHE_DIR", tmp_path)
+    monkeypatch.setattr(accounting, "rpc", lambda method, params: receipt)
+    with pytest.raises(accounting.LogEvidenceError, match="gas disagree"):
+        accounting.verified_router_logs(tx, True, "21001")
+    assert not list(tmp_path.rglob("*.json"))
+
+
+def test_historical_router_proceeds_require_complete_verified_logs(monkeypatch, tmp_path):
+    block_hash = "0x" + "cd" * 32
+    pool, router, wallet = "0x" + "11" * 20, accounting.ROUTER, accounting.WALLET
+    block = {"hash": block_hash, "number": "0x2"}
+    receipts, pages = {}, {}
+    for index, amount in enumerate((Decimal("30.1745609478"), Decimal("8.7052919473")), 1):
+        tx = "0x" + format(index, "064x")
+        raw = int(amount * Decimal(10**18))
+        logs, explorer = [], []
+        for source, target in ((pool, router), (router, wallet)):
+            topics = [accounting.TRANSFER_TOPIC, "0x" + "00"*12 + source[2:],
+                      "0x" + "00"*12 + target[2:]]
+            data = "0x" + format(raw, "064x")
+            logs.append({"address": accounting.WSDA, "topics": topics, "data": data,
+                         "blockHash": block_hash, "transactionHash": tx, "removed": False})
+            explorer.append({"address": {"hash": accounting.WSDA}, "topics": topics,
+                             "data": data, "block_hash": block_hash, "block_number": 2,
+                             "transaction_hash": tx})
+        receipts[tx] = {"transactionHash": tx, "blockHash": block_hash, "blockNumber": "0x2",
+                        "status": "0x1", "gasUsed": "0x5208", "effectiveGasPrice": "0x1", "logs": logs}
+        pages[tx] = {"items": explorer, "next_page_params": None}
+    monkeypatch.setattr(accounting, "CACHE_DIR", tmp_path)
+    monkeypatch.setattr(accounting, "RESTORED_CACHE_DIR", tmp_path)
+    monkeypatch.setattr(accounting, "rpc", lambda method, params: receipts[params[0]]
+                        if method == "eth_getTransactionReceipt" else block)
+    monkeypatch.setattr(accounting, "fetch_router_logs", lambda tx: pages[tx])
+    proceeds = Decimal(0)
+    for tx in receipts:
+        verified = accounting.verified_router_logs(tx, True, "21000")["items"]
+        flows = accounting.wsda_transfer_flows(verified)
+        proceeds += wsda_sell_proceeds(flows, wallet, router, accounting.ZERO)
+        with pytest.raises(accounting.LogEvidenceError, match="do not match receipt"):
+            accounting.verify_transaction_evidence(tx, receipts[tx], block, pages[tx]["items"][:1])
+    assert proceeds == Decimal("38.8798528951")
+    zero = Decimal(0)
+    expected_cash = native_cash_expected(zero, zero, zero, zero, zero, zero, zero,
+                                         zero, proceeds, zero, zero)
+    assert Decimal("38.8798528951") - expected_cash == zero
+
+
+def test_nontransfer_wsda_event_cannot_fabricate_proceeds():
+    event = {"address": {"hash": accounting.WSDA}, "data": "0x" + "00"*32,
+             "topics": ["0x" + "ef"*32],
+             "decoded": {"parameters": [{"name": "from", "value": "0xpool"},
+                                         {"name": "to", "value": accounting.ROUTER},
+                                         {"name": "value", "value": "1000000000000000000"}]}}
+    assert accounting.wsda_transfer_flows([event]) == []
 
 
 def _lot(buy_tx, quantity):

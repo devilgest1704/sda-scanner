@@ -2,7 +2,10 @@ import fcntl
 import json
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
+from pathlib import Path
 
+import pytest
+import real_accounting_health
 import real_wallet_reconciliation as reconciliation
 
 
@@ -61,6 +64,7 @@ def snapshot(at=None):
         "bot_reconciliation_status": "COMPLETE",
         "bot_unresolved_transactions": [],
         "validation": {"all_pagination_exhausted": True, "detail_fetch_errors": {},
+                       "router_evidence_verified": True,
                        "cash_reconciliation_zero": True, "ledger_loaded": True,
                        "open_positions_valued": True},
         "blockchain_range": {"latest_timestamp": at.isoformat()},
@@ -76,6 +80,25 @@ def snapshot(at=None):
             "value_sda": "19.0",
         }],
     }
+
+
+def matching_health(source):
+    return {"schema_version": 1, "status": "COMPLETE", "updated_at": source["generated_at"],
+            "snapshot_generated_at": source["generated_at"],
+            "snapshot_sha256": real_accounting_health.snapshot_digest(source)}
+
+
+@pytest.fixture(autouse=True)
+def local_sync_health(monkeypatch, tmp_path):
+    load = reconciliation._load_sync_health
+    monkeypatch.setattr(reconciliation, "LOCK_FILE", tmp_path / "reconciliation.lock")
+
+    def health_for_path(path):
+        if path is None:
+            return load(path)
+        return matching_health(json.loads(Path(path).read_text(encoding="utf-8")))
+
+    monkeypatch.setattr(reconciliation, "_load_sync_health", health_for_path)
 
 
 def test_manual_buy_discovery_and_cost_basis(tmp_path, monkeypatch):
@@ -201,7 +224,7 @@ def test_confirmed_pending_auto_buy_is_recovered_and_pending_intent_cleared(tmp_
 
 
 
-def test_default_snapshot_fetch_reads_latest_github_state(monkeypatch):
+def test_default_snapshot_fetch_reads_latest_github_state(monkeypatch, tmp_path):
     source = snapshot()
     seen = {}
     class Response:
@@ -210,17 +233,18 @@ def test_default_snapshot_fetch_reads_latest_github_state(monkeypatch):
         def json(self):
             return source
     def get(url, **kwargs):
-        seen["url"] = url
+        seen.setdefault("urls", []).append(url)
         seen["kwargs"] = kwargs
-        return Response()
+        response = Response()
+        response.json = lambda: matching_health(source) if url == real_accounting_health.HEALTH_URL else source
+        return response
     monkeypatch.setenv("GH_TOKEN", "test-github-token")
-    monkeypatch.setattr(reconciliation.requests, "get", get)
-    monkeypatch.setattr(reconciliation, "LOCK_FILE", __import__("pathlib").Path("/tmp/test-real-wallet-reconciliation-remote.lock"))
+    monkeypatch.setattr(real_accounting_health.requests, "get", get)
+    monkeypatch.setattr(reconciliation, "LOCK_FILE", tmp_path / "remote.lock")
     trader = FakeTrader()
     result = reconciliation.reconcile_manual_buys(trader)
     assert result["ok"] is True
-    assert seen["url"] == reconciliation.ACCOUNTING_URL
-    assert seen["url"].startswith("https://api.github.com/repos/")
+    assert seen["urls"] == [reconciliation.ACCOUNTING_URL, real_accounting_health.HEALTH_URL]
     assert seen["kwargs"]["params"]["ref"] == "main"
     assert seen["kwargs"]["headers"]["Accept"] == "application/vnd.github.raw"
     assert seen["kwargs"]["headers"]["Authorization"] == "Bearer test-github-token"
@@ -228,20 +252,60 @@ def test_default_snapshot_fetch_reads_latest_github_state(monkeypatch):
     assert len(trader.state["positions"]) == 1
 
 
-def test_github_contents_envelope_is_decoded(monkeypatch):
+def test_github_contents_envelope_is_decoded(monkeypatch, tmp_path):
     import base64
 
     source = snapshot()
-    payload = base64.b64encode(json.dumps(source).encode("utf-8")).decode("ascii")
     class Response:
+        def __init__(self, value):
+            self.value = value
         def raise_for_status(self):
             return None
         def json(self):
+            payload = base64.b64encode(json.dumps(self.value).encode("utf-8")).decode("ascii")
             return {"encoding": "base64", "content": payload}
-    monkeypatch.setattr(reconciliation.requests, "get", lambda *_args, **_kwargs: Response())
-    monkeypatch.setattr(reconciliation, "LOCK_FILE", __import__("pathlib").Path("/tmp/test-real-wallet-reconciliation-base64.lock"))
+    monkeypatch.setattr(real_accounting_health.requests, "get",
+                        lambda url, **_kwargs: Response(matching_health(source) if url == real_accounting_health.HEALTH_URL else source))
+    monkeypatch.setattr(reconciliation, "LOCK_FILE", tmp_path / "base64.lock")
     result = reconciliation.reconcile_manual_buys(FakeTrader())
     assert result["ok"] is True
+
+
+def test_degraded_sync_health_blocks_import_without_changing_positions(tmp_path, monkeypatch):
+    source = snapshot()
+    path = tmp_path / "real_accounting_state.json"
+    path.write_text(json.dumps(source), encoding="utf-8")
+    monkeypatch.setattr(reconciliation, "_load_sync_health", lambda _: {
+        **matching_health(source), "status": "DEGRADED",
+    })
+    trader = FakeTrader()
+    trader.state["positions"]["existing"] = {"symbol": "EXISTING"}
+    trader.state["lastSuccessfulWalletSync"] = "previous-success"
+    result = reconciliation.reconcile_manual_buys(trader, snapshot_path=path)
+    assert not result["ok"]
+    assert "reconciliation incomplete" in result["syncError"]
+    assert trader.state["positions"] == {"existing": {"symbol": "EXISTING"}}
+    assert trader.state["lastSuccessfulWalletSync"] == "previous-success"
+    assert trader.saved == 0
+
+
+@pytest.mark.parametrize("failure", ["missing", "mismatch", "stale"])
+def test_invalid_sync_health_fails_closed(tmp_path, monkeypatch, failure):
+    source = snapshot()
+    path = tmp_path / "real_accounting_state.json"
+    path.write_text(json.dumps(source), encoding="utf-8")
+    health = matching_health(source)
+    if failure == "mismatch":
+        health["snapshot_sha256"] = "incorrect"
+    elif failure == "stale":
+        health["updated_at"] = (datetime.now(timezone.utc) - timedelta(hours=1)).isoformat()
+    else:
+        health = None
+    monkeypatch.setattr(reconciliation, "_load_sync_health", lambda _: health)
+    trader = FakeTrader()
+    result = reconciliation.reconcile_manual_buys(trader, snapshot_path=path)
+    assert not result["ok"]
+    assert trader.saved == 0
 
 
 
