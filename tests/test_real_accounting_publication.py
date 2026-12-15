@@ -130,3 +130,14 @@ def test_start_preserves_verified_snapshot_identity_and_marks_attempt_in_progres
     assert health["latest_rebuild_status"] == "IN_PROGRESS"
     assert health["last_verified_generated_at"] == snapshot["generated_at"]
     assert health["snapshot_sha256"] == digest
+
+
+
+def test_collector_429_is_recorded_as_specific_failure_category(paths):
+    (paths / "collector.log").write_text(
+        "Traceback (most recent call last):\\nrequests.exceptions.HTTPError: 429 Client Error: Too Many Requests",
+        encoding="utf-8",
+    )
+    category, reason = publication._collector_failure()
+    assert category == "EXPLORER_HTTP_429"
+    assert "429 Client Error" in reason
