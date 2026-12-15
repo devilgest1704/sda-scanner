@@ -488,3 +488,29 @@ def test_router_buy_calldata_fallback_rejects_sell_wrong_recipient_and_wrong_val
     assert not router_buy_calldata_matches(sell, {}, token, Decimal("30"), wallet, wsda)
     assert not router_buy_calldata_matches(wrong_recipient, {}, token, Decimal("30"), wallet, wsda)
     assert not router_buy_calldata_matches(valid, {}, token, Decimal("29"), wallet, wsda)
+
+
+
+def test_explorer_honors_retry_after_with_a_hard_upper_bound(monkeypatch):
+    calls = []
+    delays = []
+
+    def fake_get(*args, **kwargs):
+        calls.append(args)
+        response = requests.Response()
+        if len(calls) == 1:
+            response.status_code = 429
+            response.headers["Retry-After"] = "120"
+            return response
+        response.status_code = 200
+        response._content = b"{}"
+        return response
+
+    monkeypatch.setattr(
+        accounting.THREAD_STATE, "session",
+        type("Session", (), {"get": staticmethod(fake_get)})(), raising=False,
+    )
+    monkeypatch.setattr(accounting.time, "sleep", delays.append)
+    assert accounting.get("/test") == {}
+    assert len(calls) == 2
+    assert delays == [60]
