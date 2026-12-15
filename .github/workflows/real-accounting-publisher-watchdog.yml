@@ -1,6 +1,14 @@
 name: REAL Accounting Publisher Watchdog
 
 on:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/real-accounting-publisher-watchdog.yml"
+  workflow_run:
+    workflows: ["Real bridge unit tests"]
+    types: [completed]
+    branches: [main]
   schedule:
     - cron: "*/5 * * * *"
 
@@ -14,6 +22,13 @@ concurrency:
 
 jobs:
   watchdog:
+    if: >-
+      github.event_name == 'schedule'
+      || (github.event_name == 'push' && github.ref == 'refs/heads/main')
+      || (github.event_name == 'workflow_run'
+          && github.event.workflow_run.conclusion == 'success'
+          && github.event.workflow_run.event == 'push'
+          && github.event.workflow_run.head_branch == 'main')
     runs-on: ubuntu-latest
     steps:
       - name: Cancel only stuck accounting publishers
@@ -47,7 +62,7 @@ jobs:
                 const ageMs = now - Date.parse(step.started_at);
                 if (ageMs <= 5 * 60 * 1000) continue;
                 core.warning(
-                  \`Canceling stuck accounting run \${run.id}: publisher step has run for \${Math.round(ageMs / 60000)} minutes.\`
+                  `Canceling stuck accounting run ${run.id}: publisher step has run for ${Math.round(ageMs / 60000)} minutes.`
                 );
                 await github.rest.actions.cancelWorkflowRun({
                   owner,
