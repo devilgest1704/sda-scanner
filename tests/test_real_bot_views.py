@@ -244,7 +244,9 @@ def test_unreconciled_bot_transaction_keeps_partial_and_reports_exact_hash(monke
     monkeypatch.setattr(rb, "_load_worker_status", lambda _d: None)
     monkeypatch.setattr(rb, "_status", lambda _w: "⚪ UNKNOWN")
     data = views._build_dashboard_data(portfolio_dashboard)
-    assert "(partial)" in views._main_text(data)
+    assert "Bot PnL N/A" in views._main_text(data)
+    assert "Open PnL N/A" in views._main_text(data)
+    assert "Realized N/A" in views._main_text(data)
     assert "0xbot-unmatched-sell" in views._stats_text(data)
 
 
