@@ -50,7 +50,8 @@ def real_data(monkeypatch):
         "updated_at": datetime.now(timezone.utc).isoformat(),
         "real_max_open_positions": 10})
     monkeypatch.setattr(rb, "_status", lambda _w: "🟢 LIVE")
-    monkeypatch.setattr(rb, "_remote_json", lambda _d, _path: {"status": "DEGRADED"})
+    monkeypatch.setattr(rb, "_remote_json", lambda _d, _path: {"status": "COMPLETE"})
+    monkeypatch.setattr(views, "_accounting_is_current", lambda _d, _a: True)
     snapshot = {"native_sda": 100.0, "wallet_address": rb.BOT_WALLET_ADDRESS, "token_balances_loaded": True,
                 "holdings": [{"address": BOT_TOKEN, "symbol": "BOT", "market_value_sda": "21.5"}],
                 "tracked_expected_count": 1, "tracked_missing_contracts": [], "market_complete": True}
