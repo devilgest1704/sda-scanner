@@ -318,8 +318,10 @@ def paged(path,params=None):
                 last_shape=f"object keys={sorted(str(k) for k in d.keys())}"
             else:
                 last_shape=f"type={type(d).__name__}"
-            print(f"Retrying malformed explorer page {path} ({attempt+1}/5): {last_shape}",flush=True)
-            if attempt<4: time.sleep(min(2**attempt,16))
+            if attempt<4:
+                with REQ_LOCK: RETRIES += 1
+                print(f"ACCOUNTING_RETRY malformed_page attempt={attempt + 1}",flush=True)
+                time.sleep(min(2**attempt,16))
         if (not isinstance(d,dict) or not isinstance(d.get("items"),list)
                 or not all(isinstance(item,dict) for item in d["items"])
                 or "next_page_params" not in d
