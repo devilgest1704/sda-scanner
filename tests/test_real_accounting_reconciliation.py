@@ -613,6 +613,6 @@ def test_accounting_publisher_watchdog_has_immediate_recovery_triggers():
     watchdog = Path(".github/workflows/real-accounting-publisher-watchdog.yml").read_text(encoding="utf-8")
     assert 'workflow_run:' in watchdog
     assert 'workflows: ["Real bridge unit tests"]' in watchdog
-    assert 'github.event.workflow_run.event == \\'push\\'' in watchdog
+    assert "github.event.workflow_run.event == 'push'" in watchdog
     assert 'paths:' in watchdog
     assert '".github/workflows/real-accounting-publisher-watchdog.yml"' in watchdog
