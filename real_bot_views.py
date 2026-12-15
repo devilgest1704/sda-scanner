@@ -260,6 +260,12 @@ def _build_dashboard_data(dashboard):
               and validation.get("router_evidence_verified") is True)
     current=bool(verified and _accounting_is_current(dashboard,accounting))
     try:
+        accounting_health=rb._remote_json(dashboard,"real_accounting_sync_health.json")
+        accounting_health=accounting_health if isinstance(accounting_health,dict) else {}
+    except Exception as exc:
+        _log(f"Accounting rebuild health unavailable: {type(exc).__name__}: {exc}")
+        accounting_health={}
+    try:
         worker=rb._load_worker_status(dashboard)
     except Exception:
         worker=None
@@ -426,7 +432,22 @@ def _build_dashboard_data(dashboard):
         "bot_unresolved_transactions":unresolved,"pnl_model":pnl_model,
         "max_positions":int((worker or {}).get("real_max_open_positions") or 10),
         "accounting_verified":verified,"accounting_current":current,
-        "accounting_generated_at":accounting.get("generated_at")}
+        "accounting_generated_at":accounting.get("generated_at"),
+        "accounting_last_verified_generated_at":accounting_health.get("last_verified_generated_at"),
+        "accounting_latest_rebuild_status":accounting_health.get("latest_rebuild_status"),
+        "accounting_latest_rebuild_attempt_at":accounting_health.get("latest_rebuild_attempt_at"),
+        "accounting_health_status":accounting_health.get("status"),
+        "accounting_latest_rebuild_failure_reason":accounting_health.get("latest_rebuild_failure_reason")}
+    if not verified:
+        # Never render an unverified snapshot's financial values as current PnL.
+        data.update(realized_pnl=None, open_pnl=None, total_pnl=None, pnl_model=None,
+            open_value=None, open_cost=None, open_complete=False, realized_partial=True,
+            total_partial=True, portfolio_value=None, portfolio_complete=False, native_sda=None)
+        data["sell_records"]=[]
+        for position in data.get("positions") or []:
+            position["value_sda"]=None
+            position["pnl_sda"]=None
+            position["pnl_pct"]=None
     return _use_last_verified_values(data) if verified and not current else data
 
 def _get_data(dashboard,refresh=False,cache_only=False):
@@ -712,9 +733,20 @@ def accounting_status_lines(data):
         label="LAST VERIFIED / STALE"
     else:
         label="UNVERIFIED"
-    stamp=data.get("accounting_generated_at") or "unavailable"
+    stamp=(data.get("accounting_last_verified_generated_at")
+           or (data.get("accounting_generated_at") if data.get("accounting_verified") else None)
+           or "unavailable")
+    rebuild=data.get("accounting_latest_rebuild_status") or ("COMPLETE" if data.get("accounting_current") else "UNKNOWN")
+    attempt_at=data.get("accounting_latest_rebuild_attempt_at")
+    health=data.get("accounting_health_status") or ("COMPLETE" if data.get("accounting_current") else "DEGRADED")
     sync="COMPLETE" if data.get("accounting_current") else "RECONCILIATION INCOMPLETE"
-    return [f"Accounting: {label}",f"Accounting timestamp: {stamp}",f"Blockchain sync: {sync}"]
+    lines=[f"Accounting: {label}",f"Last verified: {stamp}",
+           f"Latest rebuild: {rebuild}" + (f" ({attempt_at})" if attempt_at else ""),
+           f"Accounting health: {health}",f"Blockchain sync: {sync}"]
+    failure=data.get("accounting_latest_rebuild_failure_reason")
+    if failure and rebuild not in {"COMPLETE","IN_PROGRESS"}:
+        lines.append(f"Rebuild issue: {failure}")
+    return lines
 
 
 def render_view(dashboard,view="main",refresh=False,cache_only=False):
