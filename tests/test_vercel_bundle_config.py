@@ -29,3 +29,7 @@ def test_vercel_deploy_concurrency_is_scoped_to_eligible_main_jobs():
         "      group: vercel-code-deploy\n"
         "      cancel-in-progress: false\n"
     ) in workflow
+
+
+def test_vercel_python_version_matches_project_runtime():
+    assert Path(".python-version").read_text(encoding="utf-8").strip() == "3.12"
