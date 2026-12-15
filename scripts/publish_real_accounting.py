@@ -156,6 +156,14 @@ def _safe_error_map(values):
     return safe
 
 
+def _collector_retry_count():
+    try:
+        lines = (EVIDENCE / "collector.log").read_text(encoding="utf-8", errors="replace").splitlines()
+    except OSError:
+        return None
+    return sum(1 for line in lines if "ACCOUNTING_RETRY" in line)
+
+
 def _write_failure_diagnostics(now, category, snapshot=None, report=None, reason=None):
     EVIDENCE.mkdir(parents=True, exist_ok=True)
     snapshot = snapshot if isinstance(snapshot, dict) else {}
@@ -208,7 +216,11 @@ def _write_failure_diagnostics(now, category, snapshot=None, report=None, reason
             "unpriced_assets": report.get("unpriced_assets") or [],
             "wallet_value_complete": report.get("current_wallet_value_complete"),
         },
-        "retry_attempts": report.get("retry_attempts", validation.get("retry_attempts")),
+        "retry_attempts": (
+            report.get("retry_attempts", validation.get("retry_attempts"))
+            if report.get("retry_attempts", validation.get("retry_attempts")) is not None
+            else _collector_retry_count()
+        ),
         "cash_reconciliation_delta": external_flows.get(
             "cash_reconciliation_delta_sda",
             report.get(
