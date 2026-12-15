@@ -62,7 +62,7 @@ jobs:
                 const ageMs = now - Date.parse(step.started_at);
                 if (ageMs <= 5 * 60 * 1000) continue;
                 core.warning(
-                  \`Canceling stuck accounting run \${run.id}: publisher step has run for \${Math.round(ageMs / 60000)} minutes.\`
+                  `Canceling stuck accounting run ${run.id}: publisher step has run for ${Math.round(ageMs / 60000)} minutes.`
                 );
                 await github.rest.actions.cancelWorkflowRun({
                   owner,
