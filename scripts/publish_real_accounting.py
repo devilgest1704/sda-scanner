@@ -174,7 +174,10 @@ def _write_failure_diagnostics(now, category, snapshot=None, report=None, reason
         "retry_attempts": report.get("retry_attempts", validation.get("retry_attempts")),
         "cash_reconciliation_delta": external_flows.get(
             "cash_reconciliation_delta_sda",
-            report.get("cash_reconciliation_delta_sda", snapshot.get("cash_reconciliation_delta_sda")),
+            report.get(
+                "cash_reconciliation_delta_sda",
+                report.get("cash_reconciliation_delta", snapshot.get("cash_reconciliation_delta_sda")),
+            ),
         ),
         "bot_reconciliation_status": report.get(
             "bot_reconciliation_status", snapshot.get("bot_reconciliation_status")
