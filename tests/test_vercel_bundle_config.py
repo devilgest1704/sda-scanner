@@ -23,9 +23,9 @@ def test_vercel_deploy_concurrency_is_scoped_to_eligible_main_jobs():
     workflow = Path(".github/workflows/vercel_code_deploy.yml").read_text(encoding="utf-8")
     # Workflow-level concurrency lets even a skipped PR workflow_run cancel
     # an active production deployment. Scope serialization to the deploy job.
-    assert "\\nconcurrency:\\n" not in workflow
+    assert "\nconcurrency:\n" not in workflow
     assert (
-        "\\n    concurrency:\\n"
-        "      group: vercel-code-deploy\\n"
-        "      cancel-in-progress: false\\n"
+        "\n    concurrency:\n"
+        "      group: vercel-code-deploy\n"
+        "      cancel-in-progress: false\n"
     ) in workflow
