@@ -309,10 +309,13 @@ def rpc(method,params):
             if r.status_code not in retryable_statuses:
                 r.raise_for_status()
                 d=r.json()
-                if d.get("error"): raise RuntimeError(str(d["error"]))
-                result=d.get("result")
-                if result is not None or method not in {"eth_getTransactionReceipt", "eth_getBlockByNumber"}:
-                    return result
+                if d is not None:
+                    if not isinstance(d,dict):
+                        raise RuntimeError(f"RPC {method} returned an invalid response")
+                    if d.get("error"): raise RuntimeError(str(d["error"]))
+                    result=d.get("result")
+                    if result is not None or method not in {"eth_getTransactionReceipt", "eth_getBlockByNumber"}:
+                        return result
             elif attempt == 5:
                 r.raise_for_status()
         except (requests.Timeout, requests.ConnectionError, requests.exceptions.JSONDecodeError):

@@ -139,6 +139,28 @@ def test_explorer_rate_limit_retry_is_bounded(monkeypatch):
     assert len(calls) == 6
 
 
+@pytest.mark.parametrize("eventually_succeeds", [True, False])
+def test_rpc_null_response_is_retried_and_never_accepted(monkeypatch, eventually_succeeds):
+    calls = []
+
+    def fake_post(*args, **kwargs):
+        calls.append(args)
+        response = requests.Response()
+        response.status_code = 200
+        response._content = b'{"result": {"status": "0x1"}}' if eventually_succeeds and len(calls) == 2 else b"null"
+        return response
+
+    monkeypatch.setattr(accounting.requests, "post", fake_post)
+    monkeypatch.setattr(accounting.time, "sleep", lambda _: None)
+    if eventually_succeeds:
+        assert accounting.rpc("eth_getTransactionReceipt", ["0xtransaction"]) == {"status": "0x1"}
+        assert len(calls) == 2
+    else:
+        with pytest.raises(RuntimeError, match="returned null after bounded retries"):
+            accounting.rpc("eth_getTransactionReceipt", ["0xtransaction"])
+        assert len(calls) == 6
+
+
 def test_explorer_logs_must_match_canonical_receipt():
     tx = "0x" + "ab" * 32
     block_hash = "0x" + "cd" * 32
