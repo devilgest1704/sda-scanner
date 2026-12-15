@@ -235,8 +235,17 @@ jobs:
           pine_buy_records=[x for x in data["buy_records"] if str(x.get("symbol") or "").upper()=="PINE"]
           assert all(str(x.get("tx") or "").lower() in runtime_buy_txs for x in pine_buy_records)
           assert data["buy_count"] == len(data["buy_records"])
-          assert len(data["sell_records"]) == accounting["statistics"]["matched_sells_count"]
-          assert abs(sum(float(x["pnl_sda"]) for x in data["sell_records"])-float(accounting["realized_pnl_sda"])) < 1e-8
+          if data["accounting_verified"]:
+              assert len(data["sell_records"]) == accounting["statistics"]["matched_sells_count"]
+              assert abs(sum(float(x["pnl_sda"]) for x in data["sell_records"])-float(accounting["realized_pnl_sda"])) < 1e-8
+          else:
+              # A legacy/incomplete snapshot may retain rows in the source JSON,
+              # but Telegram must not present them as verified financial history.
+              assert data["buy_records"] == [] and data["sell_records"] == []
+              assert data["realized_pnl"] is None
+              assert data["open_pnl"] is None
+              assert data["total_pnl"] is None
+              assert data["pnl_model"] is None
           if data["open_complete"]:
               assert abs(sum(float(x["pnl_sda"]) for x in data["positions"])-float(data["open_pnl"])) < 1e-8
           # These symbols have previously appeared as phantom positions; a
