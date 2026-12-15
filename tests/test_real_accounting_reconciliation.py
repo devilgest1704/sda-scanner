@@ -158,7 +158,7 @@ def test_rpc_null_response_is_retried_and_never_accepted(monkeypatch, eventually
     else:
         with pytest.raises(RuntimeError, match="returned null after bounded retries"):
             accounting.rpc("eth_getTransactionReceipt", ["0xtransaction"])
-        assert len(calls) == 6
+        assert len(calls) == accounting.EXPLORER_HTTP_MAX_ATTEMPTS
 
 
 def test_explorer_logs_must_match_canonical_receipt():
