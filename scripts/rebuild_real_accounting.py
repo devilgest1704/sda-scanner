@@ -93,17 +93,21 @@ def _log_fingerprint(log, explorer=False):
 
 
 def verify_transaction_evidence(transaction_hash, receipt, block, explorer_logs):
-    """Compare every explorer event against the canonical transaction receipt."""
+    """Compare explorer events with a receipt and its current canonical block."""
     if not isinstance(receipt, dict) or not isinstance(block, dict):
         raise LogEvidenceError("LOG_FETCH_INCOMPLETE: receipt or canonical block unavailable")
+    if str(receipt.get("transactionHash") or "").lower() != transaction_hash.lower():
+        raise LogEvidenceError("RECEIPT_MISMATCH: transaction hash differs from requested transaction")
     block_hash = str(receipt.get("blockHash") or "").lower()
-    if (str(receipt.get("transactionHash") or "").lower() != transaction_hash.lower()
-            or not block_hash or str(block.get("hash") or "").lower() != block_hash
-            or str(block.get("number") or "").lower() != str(receipt.get("blockNumber") or "").lower()
-            or receipt.get("status") not in ("0x0", "0x1")
+    if not block_hash or not isinstance(receipt.get("blockNumber"), str):
+        raise LogEvidenceError("LOG_FETCH_INCOMPLETE: receipt block identity unavailable")
+    if (str(block.get("hash") or "").lower() != block_hash
+            or str(block.get("number") or "").lower() != str(receipt.get("blockNumber") or "").lower()):
+        raise LogEvidenceError("REORG_DETECTED: noncanonical block does not match receipt block hash or number")
+    if (receipt.get("status") not in ("0x0", "0x1")
             or not isinstance(receipt.get("logs"), list)
             or not isinstance(explorer_logs, list)):
-        raise LogEvidenceError("LOG_FETCH_INCOMPLETE: invalid receipt or noncanonical block")
+        raise LogEvidenceError("LOG_FETCH_INCOMPLETE: invalid receipt status or log collection")
     try:
         block_number=int(receipt["blockNumber"],16)
         gas_used=int(receipt["gasUsed"],16)
@@ -114,19 +118,26 @@ def verify_transaction_evidence(transaction_hash, receipt, block, explorer_logs)
         raise LogEvidenceError("LOG_FETCH_INCOMPLETE: missing or invalid receipt gas or block") from exc
     receipt_fingerprints = []
     for log in receipt["logs"]:
-        if (not isinstance(log, dict) or log.get("removed") is not False
-                or str(log.get("blockHash") or "").lower() != block_hash
-                or str(log.get("transactionHash") or "").lower() != transaction_hash.lower()):
-            raise LogEvidenceError("LOG_FETCH_INCOMPLETE: invalid receipt log provenance")
+        if not isinstance(log, dict):
+            raise LogEvidenceError("LOG_FETCH_INCOMPLETE: invalid receipt log")
+        if str(log.get("blockHash") or "").lower() != block_hash:
+            raise LogEvidenceError("BLOCK_HASH_MISMATCH: receipt log block hash differs from receipt")
+        if str(log.get("transactionHash") or "").lower() != transaction_hash.lower():
+            raise LogEvidenceError("RECEIPT_MISMATCH: receipt log transaction hash differs")
+        if log.get("removed") is not False:
+            raise LogEvidenceError("REORG_DETECTED: receipt contains a removed log")
         receipt_fingerprints.append(_log_fingerprint(log))
     explorer_fingerprints = []
     verified_logs = []
     for log in explorer_logs:
-        if (not isinstance(log, dict)
-                or str(log.get("block_hash") or "").lower() != block_hash
-                or str(log.get("transaction_hash") or "").lower() != transaction_hash.lower()
-                or log.get("block_number") != block_number):
-            raise LogEvidenceError("LOG_FETCH_INCOMPLETE: invalid explorer log provenance")
+        if not isinstance(log, dict):
+            raise LogEvidenceError("LOG_FETCH_INCOMPLETE: invalid explorer log")
+        if str(log.get("block_hash") or "").lower() != block_hash:
+            raise LogEvidenceError("BLOCK_HASH_MISMATCH: explorer log block hash differs from canonical receipt")
+        if str(log.get("transaction_hash") or "").lower() != transaction_hash.lower():
+            raise LogEvidenceError("RECEIPT_MISMATCH: explorer log transaction hash differs from receipt")
+        if log.get("block_number") != block_number:
+            raise LogEvidenceError("BLOCK_HASH_MISMATCH: explorer log block number differs from receipt")
         fingerprint = _log_fingerprint(log, explorer=True)
         explorer_fingerprints.append(fingerprint)
         # WSDA transfers used for accounting are decoded from verified raw data,
@@ -143,9 +154,8 @@ def verify_transaction_evidence(transaction_hash, receipt, block, explorer_logs)
             ]}
         verified_logs.append(verified)
     if sorted(receipt_fingerprints) != sorted(explorer_fingerprints):
-        raise LogEvidenceError("LOG_FETCH_INCOMPLETE: explorer logs do not match receipt")
+        raise LogEvidenceError("RECEIPT_MISMATCH: explorer logs do not match canonical receipt")
     return verified_logs
-
 
 def wsda_transfer_flows(logs):
     flows=[]
