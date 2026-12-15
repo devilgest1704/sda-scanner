@@ -616,3 +616,11 @@ def test_accounting_publisher_watchdog_has_immediate_recovery_triggers():
     assert "github.event.workflow_run.event == 'push'" in watchdog
     assert 'paths:' in watchdog
     assert '".github/workflows/real-accounting-publisher-watchdog.yml"' in watchdog
+
+
+def test_accounting_publisher_watchdog_escalates_unresponsive_cancellation():
+    watchdog = Path(".github/workflows/real-accounting-publisher-watchdog.yml").read_text(encoding="utf-8")
+    assert "actions.cancelWorkflowRun" in watchdog
+    assert "actions.getWorkflowRun" in watchdog
+    assert 'force-cancel' in watchdog
+    assert "15000" in watchdog
