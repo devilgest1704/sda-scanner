@@ -451,10 +451,16 @@ def _build_dashboard_data(dashboard):
         "accounting_health_status":accounting_health.get("status"),
         "accounting_latest_rebuild_failure_reason":accounting_health.get("latest_rebuild_failure_reason")}
     if not verified:
-        # Never render an unverified snapshot's financial values as current PnL.
+        # Never render an unverified snapshot's financial values or trade totals as authoritative.
         data.update(realized_pnl=None, open_pnl=None, total_pnl=None, pnl_model=None,
             open_value=None, open_cost=None, open_complete=False, realized_partial=True,
-            total_partial=True, portfolio_value=None, portfolio_complete=False, native_sda=None)
+            total_partial=True, portfolio_value=None, portfolio_complete=False, native_sda=None,
+            total_invested=None, buy_count=0, sell_count=0, closed_count=0, wins=0, losses=0,
+            win_rate=None, average_win=None, average_loss=None, average_trade=None,
+            best_trade=None, worst_trade=None, best_trade_label=None, worst_trade_label=None,
+            unverified_buy_count=len(accounting.get("buy_transactions") or []),
+            unverified_sell_count=len(accounting.get("sell_transactions") or []))
+        data["buy_records"]=[]
         data["sell_records"]=[]
         for position in data.get("positions") or []:
             position["value_sda"]=None
