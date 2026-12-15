@@ -3,6 +3,7 @@
 import os, sys, json, time, hashlib, requests
 from pathlib import Path
 from datetime import datetime, timezone, timedelta
+from email.utils import parsedate_to_datetime
 from decimal import Decimal
 from collections import defaultdict, deque
 from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -20,6 +21,8 @@ CHAIN=97453
 ZERO="0x"+"0"*40
 OUT=Path("accounting_evidence"); OUT.mkdir(exist_ok=True)
 THREAD_STATE=local(); REQ_LOCK=Lock(); REQ=0; RETRIES=0
+EXPLORER_HTTP_MAX_ATTEMPTS=8
+EXPLORER_MAX_RETRY_DELAY_SECONDS=180
 LOG_FETCH_ATTEMPTS=3
 TRANSFER_TOPIC="0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef"
 CACHE_DIR=OUT / "verified_cache"
@@ -266,13 +269,22 @@ def verified_router_logs(transaction_hash, expected_success=None, expected_fee_r
             "evidence_status": cache["evidence_status"]}
 
 def _retry_delay(response, attempt):
-    """Bound transient HTTP backoff and honor Retry-After without unbounded waits."""
-    fallback = min(60, 5 * (2 ** attempt))
-    try:
-        requested = float(response.headers.get("Retry-After", "0")) if response is not None else 0
-    except (TypeError, ValueError):
-        requested = 0
-    return min(60, max(fallback, requested))
+    """Bound transient HTTP backoff and honor either form of Retry-After."""
+    fallback = min(EXPLORER_MAX_RETRY_DELAY_SECONDS, 5 * (2 ** attempt))
+    requested = 0.0
+    raw = response.headers.get("Retry-After") if response is not None else None
+    if raw:
+        try:
+            requested = max(0.0, float(raw))
+        except (TypeError, ValueError):
+            try:
+                retry_at = parsedate_to_datetime(raw)
+                if retry_at.tzinfo is None:
+                    retry_at = retry_at.replace(tzinfo=timezone.utc)
+                requested = max(0.0, (retry_at - datetime.now(timezone.utc)).total_seconds())
+            except (TypeError, ValueError, OverflowError):
+                requested = 0.0
+    return min(EXPLORER_MAX_RETRY_DELAY_SECONDS, max(fallback, requested))
 
 
 def get(path,params=None):
@@ -282,22 +294,22 @@ def get(path,params=None):
         session.headers.update({"User-Agent":"sda-real-accounting-readonly/2.0","Accept":"application/json"})
         THREAD_STATE.session=session
     retryable_statuses = {429, 500, 502, 503, 520, 521, 522, 523, 524}
-    for n in range(6):
+    for n in range(EXPLORER_HTTP_MAX_ATTEMPTS):
         response = None
-        delay = min(60, 2 ** n)
+        delay = min(EXPLORER_MAX_RETRY_DELAY_SECONDS, 2 ** n)
         try:
             response=THREAD_STATE.session.get(BASE+path,params=params,timeout=(15,90))
             with REQ_LOCK: REQ+=1
             if response.status_code not in retryable_statuses:
                 response.raise_for_status()
                 return response.json()
-            if n == 5:
+            if n == EXPLORER_HTTP_MAX_ATTEMPTS - 1:
                 response.raise_for_status()
             with REQ_LOCK: RETRIES += 1
-            print(f"ACCOUNTING_RETRY explorer_http status={response.status_code} attempt={n + 1}", flush=True)
+            print(f"ACCOUNTING_RETRY explorer_http status={response.status_code} attempt={n + 1} retry_after={response.headers.get('Retry-After') or 'none'}", flush=True)
             delay = _retry_delay(response, n)
         except (requests.Timeout, requests.ConnectionError, requests.exceptions.JSONDecodeError) as exc:
-            if n == 5:
+            if n == EXPLORER_HTTP_MAX_ATTEMPTS - 1:
                 raise
             with REQ_LOCK: RETRIES += 1
             print(f"ACCOUNTING_RETRY explorer_exception type={type(exc).__name__} attempt={n + 1}", flush=True)
@@ -356,9 +368,9 @@ def fetch_transaction_detail(transaction_hash):
 def rpc(method,params):
     global RETRIES
     retryable_statuses = {429, 500, 502, 503, 520, 521, 522, 523, 524}
-    for attempt in range(6):
+    for attempt in range(EXPLORER_HTTP_MAX_ATTEMPTS):
         response = None
-        delay = min(60, 2 ** attempt)
+        delay = min(EXPLORER_MAX_RETRY_DELAY_SECONDS, 2 ** attempt)
         try:
             response=requests.post(RPC,json={"jsonrpc":"2.0","id":1,"method":method,"params":params},
                 timeout=(10,30),headers={"Content-Type":"application/json","User-Agent":"sda-accounting-readonly/2.0"})
@@ -372,18 +384,18 @@ def rpc(method,params):
                     result=d.get("result")
                     if result is not None or method not in {"eth_getTransactionReceipt", "eth_getBlockByNumber"}:
                         return result
-            elif attempt == 5:
+            elif attempt == EXPLORER_HTTP_MAX_ATTEMPTS - 1:
                 response.raise_for_status()
             else:
                 with REQ_LOCK: RETRIES += 1
                 print(f"ACCOUNTING_RETRY rpc_http method={method} status={response.status_code} attempt={attempt + 1}", flush=True)
                 delay = _retry_delay(response, attempt)
         except (requests.Timeout, requests.ConnectionError, requests.exceptions.JSONDecodeError) as exc:
-            if attempt == 5:
+            if attempt == EXPLORER_HTTP_MAX_ATTEMPTS - 1:
                 raise
             with REQ_LOCK: RETRIES += 1
             print(f"ACCOUNTING_RETRY rpc_exception method={method} type={type(exc).__name__} attempt={attempt + 1}", flush=True)
-        if attempt < 5:
+        if attempt < EXPLORER_HTTP_MAX_ATTEMPTS - 1:
             time.sleep(delay)
     raise RuntimeError(f"RPC {method} returned null after bounded retries")
 
@@ -585,7 +597,7 @@ def main():
     # Address-level token transfers and internal transactions are already fully
     # paginated. Fetch transaction details concurrently, then fetch event logs
     # only for router transactions, where WSDA mint/proceeds events are needed.
-    with ThreadPoolExecutor(max_workers=8) as pool:
+    with ThreadPoolExecutor(max_workers=4) as pool:
         futures=[pool.submit(fetch_transaction_detail,h) for h in hashes]
         for i,future in enumerate(as_completed(futures),1):
             h,detail,detail_error=future.result()
@@ -606,7 +618,7 @@ def main():
                 raise LogEvidenceError("LOG_FETCH_INCOMPLETE: transaction gas unavailable")
             return h,verified_router_logs(h,status=="ok" and result=="success",fee["value"]),None
         except Exception as exc: return h,{"fetch_error":str(exc)},str(exc)
-    with ThreadPoolExecutor(max_workers=6) as pool:
+    with ThreadPoolExecutor(max_workers=3) as pool:
         futures=[pool.submit(collect_router_logs,h) for h in router_hashes]
         for i,future in enumerate(as_completed(futures),1):
             h,event_logs,log_error=future.result()
