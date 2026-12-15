@@ -88,6 +88,37 @@ def _existing_verified_state(now):
     }
 
 
+def _collector_failure():
+    """Extract a bounded, credential-safe failure summary from the collector log."""
+    try:
+        lines = (EVIDENCE / "collector.log").read_text(encoding="utf-8", errors="replace").splitlines()
+    except OSError:
+        return "REBUILD_INCOMPLETE", "collector log unavailable"
+    joined = "\\n".join(lines[-80:])
+    categories = (
+        "LOG_FETCH_NULL", "LOG_FETCH_FAILED", "LOG_FETCH_INCOMPLETE",
+        "RECEIPT_MISMATCH", "BLOCK_HASH_MISMATCH", "REORG_DETECTED",
+    )
+    for category in categories:
+        if category in joined:
+            break
+    else:
+        if "429 Client Error" in joined or "HTTP 429" in joined:
+            category = "EXPLORER_HTTP_429"
+        elif "521 Server Error" in joined or "HTTP 521" in joined:
+            category = "EXPLORER_HTTP_521"
+        elif "ReadTimeout" in joined or "Timeout" in joined:
+            category = "UPSTREAM_TIMEOUT"
+        else:
+            category = "REBUILD_INCOMPLETE"
+    error_line = next(
+        (line.strip() for line in reversed(lines[-80:])
+         if "Error:" in line or "Exception:" in line),
+        category,
+    )
+    return category, error_line[:1000]
+
+
 def _write_failure_diagnostics(now, category, snapshot=None, report=None, reason=None):
     EVIDENCE.mkdir(parents=True, exist_ok=True)
     snapshot = snapshot if isinstance(snapshot, dict) else {}
@@ -106,6 +137,7 @@ def _write_failure_diagnostics(now, category, snapshot=None, report=None, reason
         "code_sha": os.environ.get("GITHUB_SHA"),
         "failure_category": category,
         "failure_reason": str(reason or category)[:2000],
+        "collector_error": str(reason or category)[:1000],
         "affected_transaction_hashes": unresolved,
         "missing_evidence": {
             "detail_fetch_errors": validation.get("detail_fetch_errors") or {},
@@ -150,6 +182,10 @@ def publish(outcome, now=None):
     complete = False
     candidate = {}
     report = {}
+    if outcome == "failure":
+        category, collector_error = _collector_failure()
+        health["latest_rebuild_failure_reason"] = category
+        health["reason"] = collector_error
     if outcome == "success":
         try:
             candidate = _read(EVIDENCE / "candidate_accounting_state.json")
