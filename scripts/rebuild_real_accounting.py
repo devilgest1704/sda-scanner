@@ -210,6 +210,7 @@ def verified_router_logs(transaction_hash, expected_success=None, expected_fee_r
             verified_at = datetime.fromisoformat(cached["verified_at"])
             if (cached.get("chain_id") != CHAIN or cached.get("transaction_hash") != transaction_hash
                     or cached.get("block_hash") != block_hash
+                    or cached.get("evidence_status") not in {"VERIFIED", "VALID_EMPTY_LOGS"}
                     or verified_at.tzinfo is None or not timedelta(0) <= now - verified_at <= CACHE_MAX_AGE):
                 raise ValueError("invalid or expired evidence metadata")
             logs = verify_transaction_evidence(transaction_hash, receipt, block, cached["explorer_logs"])
