@@ -1,0 +1,21 @@
+# The Vercel API sets SDA_REMOTE_STATE=1 and fetches mutable snapshots from GitHub main.
+# Keep the 64 MB market snapshot out of every serverless function bundle; if remote state is
+# unavailable the dashboard fails closed to its existing empty/default view rather than stale data.
+market_data.json
+
+# Repository-only files are not imported by the Vercel API.
+.github/
+docs/
+scripts/
+tests/
+
+# Other large mutable state/research files are also fetched remotely by the API.
+positions.json
+real_trade_state.json
+real_buy_signal_state.json
+v30_execution_state.json
+v25_learner_state.json
+v30_optimizer_trades.json
+v25_shadow_learning_v2.json
+strategy_lab/*.json
+strategy_lab/paper_paths/
