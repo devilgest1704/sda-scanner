@@ -595,3 +595,15 @@ def test_accounting_code_guard_ignores_unrelated_deployment_workflow_changes():
     assert "requirements.txt" in guard
     assert "'*.yml'" not in guard
     assert "'*.yaml'" not in guard
+
+
+def test_accounting_publisher_has_bounded_timeout_and_watchdog():
+    workflow = Path(".github/workflows/real-accounting-readonly.yml").read_text(encoding="utf-8")
+    publish_index = workflow.index("- name: Publish accounting sync result")
+    next_step = workflow.find("\n      - name:", publish_index + 1)
+    publish_block = workflow[publish_index:next_step]
+    assert "timeout-minutes: 5" in publish_block
+    watchdog = Path(".github/workflows/real-accounting-publisher-watchdog.yml").read_text(encoding="utf-8")
+    assert 'workflow_id: "real-accounting-readonly.yml"' in watchdog
+    assert 'item.name === "Publish accounting sync result"' in watchdog
+    assert "5 * 60 * 1000" in watchdog

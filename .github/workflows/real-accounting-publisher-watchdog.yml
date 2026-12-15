@@ -1,0 +1,59 @@
+name: REAL Accounting Publisher Watchdog
+
+on:
+  schedule:
+    - cron: "*/5 * * * *"
+
+permissions:
+  actions: write
+  contents: read
+
+concurrency:
+  group: real-accounting-publisher-watchdog
+  cancel-in-progress: false
+
+jobs:
+  watchdog:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Cancel only stuck accounting publishers
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const owner = context.repo.owner;
+            const repo = context.repo.repo;
+            const { data } = await github.rest.actions.listWorkflowRuns({
+              owner,
+              repo,
+              workflow_id: "real-accounting-readonly.yml",
+              status: "in_progress",
+              per_page: 30,
+            });
+            const now = Date.now();
+            for (const run of data.workflow_runs || []) {
+              const { data: jobsData } = await github.rest.actions.listJobsForWorkflowRun({
+                owner,
+                repo,
+                run_id: run.id,
+                per_page: 100,
+              });
+              for (const job of jobsData.jobs || []) {
+                const step = (job.steps || []).find((item) =>
+                  item.name === "Publish accounting sync result" &&
+                  item.status === "in_progress" &&
+                  item.started_at
+                );
+                if (!step) continue;
+                const ageMs = now - Date.parse(step.started_at);
+                if (ageMs <= 5 * 60 * 1000) continue;
+                core.warning(
+                  \`Canceling stuck accounting run \${run.id}: publisher step has run for \${Math.round(ageMs / 60000)} minutes.\`
+                );
+                await github.rest.actions.cancelWorkflowRun({
+                  owner,
+                  repo,
+                  run_id: run.id,
+                });
+                break;
+              }
+            }
