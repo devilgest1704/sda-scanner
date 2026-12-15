@@ -136,7 +136,7 @@ def test_explorer_rate_limit_retry_is_bounded(monkeypatch):
     monkeypatch.setattr(accounting.time, "sleep", lambda _: None)
     with pytest.raises(requests.HTTPError):
         accounting.get("/test")
-    assert len(calls) == 6
+    assert len(calls) == accounting.EXPLORER_HTTP_MAX_ATTEMPTS
 
 
 @pytest.mark.parametrize("eventually_succeeds", [True, False])
@@ -549,3 +549,38 @@ def test_receipt_block_hash_and_reorg_failures_have_distinct_categories():
             [dict(explorer, block_hash="0x" + "ef" * 32)])
     with pytest.raises(accounting.LogEvidenceError, match="log indices"):
         accounting.verify_transaction_evidence(tx, receipt, block, [dict(explorer, index=1)])
+
+
+def test_explorer_rate_limit_retries_long_enough_to_recover(monkeypatch):
+    calls = []
+    sleeps = []
+
+    def fake_get(*args, **kwargs):
+        calls.append(args)
+        response = requests.Response()
+        if len(calls) < accounting.EXPLORER_HTTP_MAX_ATTEMPTS:
+            response.status_code = 429
+        else:
+            response.status_code = 200
+            response._content = b'{"ok": true}'
+        return response
+
+    monkeypatch.setattr(accounting.THREAD_STATE, "session", type("Session", (), {"get": staticmethod(fake_get)})(), raising=False)
+    monkeypatch.setattr(accounting.time, "sleep", sleeps.append)
+    assert accounting.get("/test") == {"ok": True}
+    assert len(calls) == accounting.EXPLORER_HTTP_MAX_ATTEMPTS
+    assert sleeps == [5, 10, 20, 40, 80, 160, 180]
+
+
+def test_explorer_retry_after_is_honored_and_capped():
+    response = requests.Response()
+    response.headers["Retry-After"] = "90"
+    assert accounting._retry_delay(response, 0) == 90
+    response.headers["Retry-After"] = "999"
+    assert accounting._retry_delay(response, 0) == accounting.EXPLORER_MAX_RETRY_DELAY_SECONDS
+
+
+def test_explorer_retry_after_http_date_is_supported():
+    response = requests.Response()
+    response.headers["Retry-After"] = "Wed, 21 Oct 2037 07:28:00 GMT"
+    assert accounting._retry_delay(response, 0) == accounting.EXPLORER_MAX_RETRY_DELAY_SECONDS
