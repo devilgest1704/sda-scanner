@@ -530,7 +530,7 @@ def test_receipt_block_hash_and_reorg_failures_have_distinct_categories():
               "0x" + "00" * 12 + "22" * 20]
     data = "0x" + format(123, "064x")
     receipt_log = {"address": accounting.WSDA, "topics": topics, "data": data,
-                   "blockHash": block_hash, "transactionHash": tx, "removed": False}
+                   "blockHash": block_hash, "transactionHash": tx, "logIndex": "0x0", "removed": False}
     receipt = {"transactionHash": tx, "blockHash": block_hash, "blockNumber": "0x2",
                "status": "0x1", "gasUsed": "0x5208", "effectiveGasPrice": "0x1",
                "logs": [receipt_log]}
