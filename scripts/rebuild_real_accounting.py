@@ -19,7 +19,7 @@ ROUTER=os.getenv("SIDRA_ROUTER_ADDRESS","0x35cAC72Db00e8dAC0e4f7F8A0F53D339E0cC2
 CHAIN=97453
 ZERO="0x"+"0"*40
 OUT=Path("accounting_evidence"); OUT.mkdir(exist_ok=True)
-THREAD_STATE=local(); REQ_LOCK=Lock(); REQ=0
+THREAD_STATE=local(); REQ_LOCK=Lock(); REQ=0; RETRIES=0
 LOG_FETCH_ATTEMPTS=3
 TRANSFER_TOPIC="0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef"
 CACHE_DIR=OUT / "verified_cache"
@@ -32,6 +32,7 @@ class LogEvidenceError(RuntimeError):
 
 
 def fetch_router_logs(transaction_hash):
+    global RETRIES
     items = []
     params = {}
     seen = set()
@@ -46,6 +47,8 @@ def fetch_router_logs(transaction_hash):
                     and all(isinstance(item, dict) for item in page["items"])):
                 break
             if attempt + 1 < LOG_FETCH_ATTEMPTS:
+                with REQ_LOCK: RETRIES += 1
+                print(f"ACCOUNTING_RETRY log_page attempt={attempt + 1}", flush=True)
                 time.sleep(2**attempt)
         else:
             code = "LOG_FETCH_INCOMPLETE" if items or params or page is not None else "LOG_FETCH_NULL"
@@ -92,18 +95,35 @@ def _log_fingerprint(log, explorer=False):
     return address.lower(), data.lower(), tuple(topic.lower() for topic in topics)
 
 
+def _log_index(log, explorer=False):
+    key = "index" if explorer else "logIndex"
+    value = log.get(key)
+    if value is None:
+        raise LogEvidenceError("LOG_FETCH_INCOMPLETE: canonical log index missing")
+    try:
+        if isinstance(value, str):
+            return int(value, 16) if value.lower().startswith("0x") else int(value)
+        return int(value)
+    except (TypeError, ValueError) as exc:
+        raise LogEvidenceError("LOG_FETCH_INCOMPLETE: invalid canonical log index") from exc
+
+
 def verify_transaction_evidence(transaction_hash, receipt, block, explorer_logs):
-    """Compare every explorer event against the canonical transaction receipt."""
+    """Compare explorer events with a receipt and its current canonical block."""
     if not isinstance(receipt, dict) or not isinstance(block, dict):
         raise LogEvidenceError("LOG_FETCH_INCOMPLETE: receipt or canonical block unavailable")
+    if str(receipt.get("transactionHash") or "").lower() != transaction_hash.lower():
+        raise LogEvidenceError("RECEIPT_MISMATCH: transaction hash differs from requested transaction")
     block_hash = str(receipt.get("blockHash") or "").lower()
-    if (str(receipt.get("transactionHash") or "").lower() != transaction_hash.lower()
-            or not block_hash or str(block.get("hash") or "").lower() != block_hash
-            or str(block.get("number") or "").lower() != str(receipt.get("blockNumber") or "").lower()
-            or receipt.get("status") not in ("0x0", "0x1")
+    if not block_hash or not isinstance(receipt.get("blockNumber"), str):
+        raise LogEvidenceError("LOG_FETCH_INCOMPLETE: receipt block identity unavailable")
+    if (str(block.get("hash") or "").lower() != block_hash
+            or str(block.get("number") or "").lower() != str(receipt.get("blockNumber") or "").lower()):
+        raise LogEvidenceError("REORG_DETECTED: noncanonical block does not match receipt block hash or number")
+    if (receipt.get("status") not in ("0x0", "0x1")
             or not isinstance(receipt.get("logs"), list)
             or not isinstance(explorer_logs, list)):
-        raise LogEvidenceError("LOG_FETCH_INCOMPLETE: invalid receipt or noncanonical block")
+        raise LogEvidenceError("LOG_FETCH_INCOMPLETE: invalid receipt status or log collection")
     try:
         block_number=int(receipt["blockNumber"],16)
         gas_used=int(receipt["gasUsed"],16)
@@ -113,22 +133,33 @@ def verify_transaction_evidence(transaction_hash, receipt, block, explorer_logs)
     except (KeyError,TypeError,ValueError) as exc:
         raise LogEvidenceError("LOG_FETCH_INCOMPLETE: missing or invalid receipt gas or block") from exc
     receipt_fingerprints = []
+    receipt_indices = []
     for log in receipt["logs"]:
-        if (not isinstance(log, dict) or log.get("removed") is not False
-                or str(log.get("blockHash") or "").lower() != block_hash
-                or str(log.get("transactionHash") or "").lower() != transaction_hash.lower()):
-            raise LogEvidenceError("LOG_FETCH_INCOMPLETE: invalid receipt log provenance")
+        if not isinstance(log, dict):
+            raise LogEvidenceError("LOG_FETCH_INCOMPLETE: invalid receipt log")
+        if str(log.get("blockHash") or "").lower() != block_hash:
+            raise LogEvidenceError("BLOCK_HASH_MISMATCH: receipt log block hash differs from receipt")
+        if str(log.get("transactionHash") or "").lower() != transaction_hash.lower():
+            raise LogEvidenceError("RECEIPT_MISMATCH: receipt log transaction hash differs")
+        if log.get("removed") is not False:
+            raise LogEvidenceError("REORG_DETECTED: receipt contains a removed log")
         receipt_fingerprints.append(_log_fingerprint(log))
+        receipt_indices.append(_log_index(log))
     explorer_fingerprints = []
+    explorer_indices = []
     verified_logs = []
     for log in explorer_logs:
-        if (not isinstance(log, dict)
-                or str(log.get("block_hash") or "").lower() != block_hash
-                or str(log.get("transaction_hash") or "").lower() != transaction_hash.lower()
-                or log.get("block_number") != block_number):
-            raise LogEvidenceError("LOG_FETCH_INCOMPLETE: invalid explorer log provenance")
+        if not isinstance(log, dict):
+            raise LogEvidenceError("LOG_FETCH_INCOMPLETE: invalid explorer log")
+        if str(log.get("block_hash") or "").lower() != block_hash:
+            raise LogEvidenceError("BLOCK_HASH_MISMATCH: explorer log block hash differs from canonical receipt")
+        if str(log.get("transaction_hash") or "").lower() != transaction_hash.lower():
+            raise LogEvidenceError("RECEIPT_MISMATCH: explorer log transaction hash differs from receipt")
+        if log.get("block_number") != block_number:
+            raise LogEvidenceError("BLOCK_HASH_MISMATCH: explorer log block number differs from receipt")
         fingerprint = _log_fingerprint(log, explorer=True)
         explorer_fingerprints.append(fingerprint)
+        explorer_indices.append(_log_index(log, explorer=True))
         # WSDA transfers used for accounting are decoded from verified raw data,
         # not from the explorer's optional decoded representation.
         address, data, topics = fingerprint
@@ -142,10 +173,11 @@ def verify_transaction_evidence(transaction_hash, receipt, block, explorer_logs)
                 {"name": "value", "value": str(int(data, 16))},
             ]}
         verified_logs.append(verified)
+    if sorted(receipt_indices) != sorted(explorer_indices):
+        raise LogEvidenceError("RECEIPT_MISMATCH: explorer log indices do not match receipt")
     if sorted(receipt_fingerprints) != sorted(explorer_fingerprints):
-        raise LogEvidenceError("LOG_FETCH_INCOMPLETE: explorer logs do not match receipt")
+        raise LogEvidenceError("RECEIPT_MISMATCH: explorer logs do not match receipt (canonical receipt differs)")
     return verified_logs
-
 
 def wsda_transfer_flows(logs):
     flows=[]
@@ -200,6 +232,7 @@ def verified_router_logs(transaction_hash, expected_success=None, expected_fee_r
             verified_at = datetime.fromisoformat(cached["verified_at"])
             if (cached.get("chain_id") != CHAIN or cached.get("transaction_hash") != transaction_hash
                     or cached.get("block_hash") != block_hash
+                    or cached.get("evidence_status") not in {"VERIFIED", "VALID_EMPTY_LOGS"}
                     or verified_at.tzinfo is None or not timedelta(0) <= now - verified_at <= CACHE_MAX_AGE):
                 raise ValueError("invalid or expired evidence metadata")
             logs = verify_transaction_evidence(transaction_hash, receipt, block, cached["explorer_logs"])
@@ -232,28 +265,46 @@ def verified_router_logs(transaction_hash, expected_success=None, expected_fee_r
     return {"items": logs, "next_page_params": None,
             "evidence_status": cache["evidence_status"]}
 
+def _retry_delay(response, attempt):
+    """Bound transient HTTP backoff and honor Retry-After without unbounded waits."""
+    fallback = min(60, 5 * (2 ** attempt))
+    try:
+        requested = float(response.headers.get("Retry-After", "0")) if response is not None else 0
+    except (TypeError, ValueError):
+        requested = 0
+    return min(60, max(fallback, requested))
+
+
 def get(path,params=None):
-    global REQ
+    global REQ, RETRIES
     if not hasattr(THREAD_STATE,"session"):
         session=requests.Session()
         session.headers.update({"User-Agent":"sda-real-accounting-readonly/2.0","Accept":"application/json"})
         THREAD_STATE.session=session
     retryable_statuses = {429, 500, 502, 503, 520, 521, 522, 523, 524}
     for n in range(6):
+        response = None
+        delay = min(60, 2 ** n)
         try:
-            r=THREAD_STATE.session.get(BASE+path,params=params,timeout=(15,90))
+            response=THREAD_STATE.session.get(BASE+path,params=params,timeout=(15,90))
             with REQ_LOCK: REQ+=1
-            if r.status_code not in retryable_statuses:
-                r.raise_for_status()
-                return r.json()
+            if response.status_code not in retryable_statuses:
+                response.raise_for_status()
+                return response.json()
             if n == 5:
-                r.raise_for_status()
-        except (requests.Timeout, requests.ConnectionError, requests.exceptions.JSONDecodeError):
+                response.raise_for_status()
+            with REQ_LOCK: RETRIES += 1
+            print(f"ACCOUNTING_RETRY explorer_http status={response.status_code} attempt={n + 1}", flush=True)
+            delay = _retry_delay(response, n)
+        except (requests.Timeout, requests.ConnectionError, requests.exceptions.JSONDecodeError) as exc:
             if n == 5:
                 raise
-        time.sleep(2**n)
+            with REQ_LOCK: RETRIES += 1
+            print(f"ACCOUNTING_RETRY explorer_exception type={type(exc).__name__} attempt={n + 1}", flush=True)
+        time.sleep(delay)
 
 def paged(path,params=None):
+    global RETRIES
     p=dict(params or {}); rows=[]; pages=0; seen=set()
     while True:
         d=None; last_shape="unknown"
@@ -269,8 +320,10 @@ def paged(path,params=None):
                 last_shape=f"object keys={sorted(str(k) for k in d.keys())}"
             else:
                 last_shape=f"type={type(d).__name__}"
-            print(f"Retrying malformed explorer page {path} ({attempt+1}/5): {last_shape}",flush=True)
-            if attempt<4: time.sleep(min(2**attempt,16))
+            if attempt<4:
+                with REQ_LOCK: RETRIES += 1
+                print(f"ACCOUNTING_RETRY malformed_page attempt={attempt + 1}",flush=True)
+                time.sleep(min(2**attempt,16))
         if (not isinstance(d,dict) or not isinstance(d.get("items"),list)
                 or not all(isinstance(item,dict) for item in d["items"])
                 or "next_page_params" not in d
@@ -301,14 +354,17 @@ def fetch_transaction_detail(transaction_hash):
 
 
 def rpc(method,params):
+    global RETRIES
     retryable_statuses = {429, 500, 502, 503, 520, 521, 522, 523, 524}
     for attempt in range(6):
+        response = None
+        delay = min(60, 2 ** attempt)
         try:
-            r=requests.post(RPC,json={"jsonrpc":"2.0","id":1,"method":method,"params":params},
+            response=requests.post(RPC,json={"jsonrpc":"2.0","id":1,"method":method,"params":params},
                 timeout=(10,30),headers={"Content-Type":"application/json","User-Agent":"sda-accounting-readonly/2.0"})
-            if r.status_code not in retryable_statuses:
-                r.raise_for_status()
-                d=r.json()
+            if response.status_code not in retryable_statuses:
+                response.raise_for_status()
+                d=response.json()
                 if d is not None:
                     if not isinstance(d,dict):
                         raise RuntimeError(f"RPC {method} returned an invalid response")
@@ -317,12 +373,18 @@ def rpc(method,params):
                     if result is not None or method not in {"eth_getTransactionReceipt", "eth_getBlockByNumber"}:
                         return result
             elif attempt == 5:
-                r.raise_for_status()
-        except (requests.Timeout, requests.ConnectionError, requests.exceptions.JSONDecodeError):
+                response.raise_for_status()
+            else:
+                with REQ_LOCK: RETRIES += 1
+                print(f"ACCOUNTING_RETRY rpc_http method={method} status={response.status_code} attempt={attempt + 1}", flush=True)
+                delay = _retry_delay(response, attempt)
+        except (requests.Timeout, requests.ConnectionError, requests.exceptions.JSONDecodeError) as exc:
             if attempt == 5:
                 raise
+            with REQ_LOCK: RETRIES += 1
+            print(f"ACCOUNTING_RETRY rpc_exception method={method} type={type(exc).__name__} attempt={attempt + 1}", flush=True)
         if attempt < 5:
-            time.sleep(2**attempt)
+            time.sleep(delay)
     raise RuntimeError(f"RPC {method} returned null after bounded retries")
 
 def addr(x):
@@ -1024,7 +1086,8 @@ def main():
         "best_trade":max(closed,key=lambda x:Decimal(x["net_pnl_sda"])) if closed else None,
         "worst_trade":min(closed,key=lambda x:Decimal(x["net_pnl_sda"])) if closed else None}
     report={"schema_version":2,"wallet":WALLET,"chain_id":CHAIN,"source":"Sidra Blockscout REST API v2 + read-only JSON-RPC eth_call",
-        "raw_evidence_sha256":raw_sha,"retrieval":evidence["meta"],
+        "raw_evidence_sha256":raw_sha,"retrieval":{**evidence["meta"],"retry_attempts":RETRIES,"request_count":REQ},
+        "retry_attempts":RETRIES,
         "blockchain_range":{"first_timestamp":min(dates) if dates else None,"latest_timestamp":max(dates) if dates else None,
             "first_block":min(blocks) if blocks else None,"latest_block":max(blocks) if blocks else None},
         "counts":{"normal_transactions":len(txs),"token_transfers":len(transfers),"internal_transactions":len(internal),

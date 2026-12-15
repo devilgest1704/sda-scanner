@@ -168,13 +168,13 @@ def test_explorer_logs_must_match_canonical_receipt():
               "0x" + "00" * 12 + "22" * 20]
     data = "0x" + format(123, "064x")
     receipt_log = {"address": accounting.WSDA, "topics": topics, "data": data,
-                   "blockHash": block_hash, "transactionHash": tx, "removed": False}
+                   "blockHash": block_hash, "transactionHash": tx, "logIndex": "0x0", "removed": False}
     receipt = {"transactionHash": tx, "blockHash": block_hash, "blockNumber": "0x2",
                "status": "0x1", "gasUsed": "0x5208", "effectiveGasPrice": "0x1", "logs": [receipt_log]}
     block = {"hash": block_hash, "number": "0x2"}
     explorer_log = {"address": {"hash": accounting.WSDA}, "topics": topics + [None],
                     "data": data, "block_hash": block_hash, "block_number": 2,
-                    "transaction_hash": tx, "decoded": None}
+                    "transaction_hash": tx, "index": 0, "decoded": None}
 
     verified = accounting.verify_transaction_evidence(tx, receipt, block, [explorer_log])
     assert verified[0]["decoded"]["parameters"][2]["value"] == "123"
@@ -194,7 +194,7 @@ def test_empty_logs_require_an_empty_canonical_receipt():
     assert accounting.verify_transaction_evidence(tx, receipt, {"hash": block_hash, "number": "0x2"}, []) == []
 
 
-@pytest.mark.parametrize("cache_state", ["missing", "expired", "corrupt", "incomplete", "reorg"])
+@pytest.mark.parametrize("cache_state", ["missing", "expired", "corrupt", "incomplete", "unverified", "reorg"])
 def test_unusable_cache_is_refetched_and_verified(monkeypatch, tmp_path, cache_state):
     tx = "0x" + "ab" * 32
     block_hash = "0x" + "cd" * 32
@@ -226,6 +226,10 @@ def test_unusable_cache_is_refetched_and_verified(monkeypatch, tmp_path, cache_s
         elif cache_state == "incomplete":
             cached = json.loads(path.read_text(encoding="utf-8"))
             cached["explorer_logs"] = [{"address": accounting.WSDA}]
+            path.write_text(json.dumps(cached), encoding="utf-8")
+        elif cache_state == "unverified":
+            cached = json.loads(path.read_text(encoding="utf-8"))
+            cached["evidence_status"] = "INCOMPLETE"
             path.write_text(json.dumps(cached), encoding="utf-8")
         else:
             block["hash"] = receipt["blockHash"] = "0x" + "ef" * 32
@@ -276,11 +280,13 @@ def test_historical_router_proceeds_require_complete_verified_logs(monkeypatch, 
             topics = [accounting.TRANSFER_TOPIC, "0x" + "00"*12 + source[2:],
                       "0x" + "00"*12 + target[2:]]
             data = "0x" + format(raw, "064x")
+            log_index = len(logs)
             logs.append({"address": accounting.WSDA, "topics": topics, "data": data,
-                         "blockHash": block_hash, "transactionHash": tx, "removed": False})
+                         "blockHash": block_hash, "transactionHash": tx,
+                         "logIndex": hex(log_index), "removed": False})
             explorer.append({"address": {"hash": accounting.WSDA}, "topics": topics,
                              "data": data, "block_hash": block_hash, "block_number": 2,
-                             "transaction_hash": tx})
+                             "transaction_hash": tx, "index": log_index})
         receipts[tx] = {"transactionHash": tx, "blockHash": block_hash, "blockNumber": "0x2",
                         "status": "0x1", "gasUsed": "0x5208", "effectiveGasPrice": "0x1", "logs": logs}
         pages[tx] = {"items": explorer, "next_page_params": None}
@@ -488,3 +494,58 @@ def test_router_buy_calldata_fallback_rejects_sell_wrong_recipient_and_wrong_val
     assert not router_buy_calldata_matches(sell, {}, token, Decimal("30"), wallet, wsda)
     assert not router_buy_calldata_matches(wrong_recipient, {}, token, Decimal("30"), wallet, wsda)
     assert not router_buy_calldata_matches(valid, {}, token, Decimal("29"), wallet, wsda)
+
+
+
+def test_explorer_honors_retry_after_with_a_hard_upper_bound(monkeypatch):
+    calls = []
+    delays = []
+
+    def fake_get(*args, **kwargs):
+        calls.append(args)
+        response = requests.Response()
+        if len(calls) == 1:
+            response.status_code = 429
+            response.headers["Retry-After"] = "120"
+            return response
+        response.status_code = 200
+        response._content = b"{}"
+        return response
+
+    monkeypatch.setattr(
+        accounting.THREAD_STATE, "session",
+        type("Session", (), {"get": staticmethod(fake_get)})(), raising=False,
+    )
+    monkeypatch.setattr(accounting.time, "sleep", delays.append)
+    assert accounting.get("/test") == {}
+    assert len(calls) == 2
+    assert delays == [60]
+
+
+
+def test_receipt_block_hash_and_reorg_failures_have_distinct_categories():
+    tx = "0x" + "ab" * 32
+    block_hash = "0x" + "cd" * 32
+    topics = [accounting.TRANSFER_TOPIC, "0x" + "00" * 12 + "11" * 20,
+              "0x" + "00" * 12 + "22" * 20]
+    data = "0x" + format(123, "064x")
+    receipt_log = {"address": accounting.WSDA, "topics": topics, "data": data,
+                   "blockHash": block_hash, "transactionHash": tx, "logIndex": "0x0", "removed": False}
+    receipt = {"transactionHash": tx, "blockHash": block_hash, "blockNumber": "0x2",
+               "status": "0x1", "gasUsed": "0x5208", "effectiveGasPrice": "0x1",
+               "logs": [receipt_log]}
+    block = {"hash": block_hash, "number": "0x2"}
+    explorer = {"address": {"hash": accounting.WSDA}, "topics": topics,
+                "data": data, "block_hash": block_hash, "block_number": 2,
+                "transaction_hash": tx, "index": 0}
+
+    with pytest.raises(accounting.LogEvidenceError, match="RECEIPT_MISMATCH"):
+        accounting.verify_transaction_evidence("0x" + "ef" * 32, receipt, block, [explorer])
+    with pytest.raises(accounting.LogEvidenceError, match="REORG_DETECTED"):
+        accounting.verify_transaction_evidence(tx, receipt, {"hash": "0x" + "ef" * 32,
+                                                              "number": "0x2"}, [explorer])
+    with pytest.raises(accounting.LogEvidenceError, match="BLOCK_HASH_MISMATCH"):
+        accounting.verify_transaction_evidence(tx, receipt, block,
+            [dict(explorer, block_hash="0x" + "ef" * 32)])
+    with pytest.raises(accounting.LogEvidenceError, match="log indices"):
+        accounting.verify_transaction_evidence(tx, receipt, block, [dict(explorer, index=1)])

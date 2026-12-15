@@ -75,6 +75,7 @@ def _accounting_state():
     } for i, (symbol, pnl) in enumerate(SELL_ROWS)]
     return {
         "schema_version": 1,
+        "validation": {"router_evidence_verified": True, "open_positions_valued": True},
         "bot_reconciliation_status": "COMPLETE",
         "bot_unresolved_transactions": [],
         "wallet_value_sda": "351.3082603369996777960878570",
@@ -113,6 +114,7 @@ def isolated_views(monkeypatch):
         pytest.fail(f"unexpected HTTP {method} in REAL view unit test")
 
     monkeypatch.setattr(requests.Session, "request", unexpected_http)
+    monkeypatch.setattr(rb, "_remote_json", lambda _dashboard, _path: {})
     views.clear_cache()
     yield
     views.clear_cache()
@@ -243,7 +245,9 @@ def test_unreconciled_bot_transaction_keeps_partial_and_reports_exact_hash(monke
     monkeypatch.setattr(rb, "_load_worker_status", lambda _d: None)
     monkeypatch.setattr(rb, "_status", lambda _w: "⚪ UNKNOWN")
     data = views._build_dashboard_data(portfolio_dashboard)
-    assert "(partial)" in views._main_text(data)
+    assert "Bot PnL N/A" in views._main_text(data)
+    assert "Open PnL N/A" in views._main_text(data)
+    assert "Realized N/A" in views._main_text(data)
     assert "0xbot-unmatched-sell" in views._stats_text(data)
 
 
@@ -328,9 +332,12 @@ def test_jsft_is_current_bot_position_when_runtime_ledger_and_wallet_balance_mat
     wallet_quantity = 60289292740346120000
     accounting = {
         "schema_version": 1,
+        "validation": {"router_evidence_verified": True, "open_positions_valued": True},
         "bot_reconciliation_status": "COMPLETE",
         "bot_unresolved_transactions": [],
         "realized_pnl_sda": "22.817132860146615733",
+        "open_pnl_sda": "3.71490450371827644328",
+        "total_pnl_sda": "26.53203736386489217628",
         "open_positions": [{"token": token, "symbol": "JSFT",
                     "quantity": str(Decimal(raw_quantity) / Decimal(10**18)),
                     "cost_basis_sda": "20"}],
@@ -485,3 +492,30 @@ def test_pine_buy_history_requires_matching_runtime_ledger_transaction(monkeypat
     assert len(pine_records) == 1
     assert pine_records[0]["tx"] == pine_tx
     assert verified["buy_count"] == len(verified["buy_records"])
+
+
+
+def test_unverified_accounting_shows_na_and_latest_rebuild_health(portfolio_dashboard, monkeypatch):
+    state = portfolio_dashboard.load("real_accounting_state.json", {})
+    state["validation"] = {"router_evidence_verified": False}
+    health = {
+        "schema_version": 1,
+        "status": "DEGRADED",
+        "last_verified_generated_at": "2026-12-15T18:05:50+00:00",
+        "latest_rebuild_attempt_at": "2026-12-15T19:44:21+00:00",
+        "latest_rebuild_status": "INCOMPLETE",
+        "latest_rebuild_failure_reason": "FULL_WALLET_RECONCILIATION_INCOMPLETE",
+    }
+    monkeypatch.setattr(rb, "_remote_json", lambda _dashboard, _path: health)
+    data = views._build_dashboard_data(portfolio_dashboard)
+    main = views._main_text(data)
+    assert "Bot PnL N/A" in main
+    assert "Open PnL N/A" in main
+    assert "Realized N/A" in main
+    assert "Portfolio unavailable" in main
+    status = "\\n".join(views.accounting_status_lines(data))
+    assert "Accounting: UNVERIFIED" in status
+    assert "Last verified: 2026-12-15T18:05:50+00:00" in status
+    assert "Latest rebuild: INCOMPLETE (2026-12-15T19:44:21+00:00)" in status
+    assert "Accounting health: DEGRADED" in status
+    assert "Rebuild issue: FULL_WALLET_RECONCILIATION_INCOMPLETE" in status

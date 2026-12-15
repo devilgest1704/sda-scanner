@@ -25,7 +25,9 @@ def sell(tx, at, net, symbol="JSFT", contract="0x" + "1" * 40, buy_tx=("0xbuy1",
 
 def accounting(sells, **extra):
     total = sum((Decimal(str(s["net_pnl_sda"])) for s in sells), Decimal(0))
-    state = {"schema_version": 1, "bot_reconciliation_status": "COMPLETE",
+    state = {"schema_version": 1,
+             "validation": {"router_evidence_verified": True, "open_positions_valued": True},
+             "bot_reconciliation_status": "COMPLETE",
              "bot_unresolved_transactions": [], "realized_pnl_sda": str(total),
              "buy_transactions": BOT_BUYS, "sell_transactions": sells,
              "excluded_external_activity": {"unmatched_sells": [], "unknown_basis_assets": []},
@@ -196,6 +198,8 @@ def _built(monkeypatch, sells, open_rows=((10.0, 1.5),)):
     dashboard = SimpleNamespace(load=lambda path, default: state if path == "real_accounting_state.json" else default)
     monkeypatch.setattr(rb, "_load_worker_status", lambda _d: {"enabled": True, "dry_run": False})
     monkeypatch.setattr(rb, "_status", lambda _w: "🟢 LIVE")
+    monkeypatch.setattr(rb, "_remote_json", lambda _d, _path: {})
+    monkeypatch.setattr(views, "_accounting_is_current", lambda _d, _a: True)
     snapshot = {"native_sda": 100.0, "wallet_address": rb.BOT_WALLET_ADDRESS, "token_balances_loaded": True,
                 "holdings": [{"address": p["token"], "symbol": p["symbol"], "market_value_sda": p["value_sda"]}
                              for p in positions],

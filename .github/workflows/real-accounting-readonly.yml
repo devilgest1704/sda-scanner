@@ -153,6 +153,14 @@ jobs:
             sleep "$attempt"
           done
           exit 1
+      - name: Upload failed rebuild diagnostics
+        if: always() && hashFiles('accounting_evidence/failed_rebuild_diagnostics.json') != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: real-accounting-failure-${{ github.run_id }}-${{ github.run_attempt }}
+          path: accounting_evidence/failed_rebuild_diagnostics.json
+          if-no-files-found: error
+          retention-days: 90
       - name: Upload immutable raw evidence and report
         if: always()
         uses: actions/upload-artifact@v4

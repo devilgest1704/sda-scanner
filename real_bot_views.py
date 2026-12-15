@@ -12,12 +12,14 @@ import real_pnl_stats
 import real_trading_config as cfg
 
 _CACHE={"at":0.0,"data":None}
+_ACCOUNTING_HEALTH={}
 _CACHE_TTL=60.0
 _ORIGINAL_FETCH_WALLET_SNAPSHOT=rb._fetch_wallet_snapshot
 _WSDA=str(cfg.WSDA_ADDRESS).lower()
 
 def clear_cache():
     _CACHE.update({"at":0.0,"data":None})
+    _ACCOUNTING_HEALTH.clear()
 
 def _log(message):
     print(f"[REAL_TELEGRAM] {message}")
@@ -30,6 +32,9 @@ def _accounting_is_current(dashboard, accounting):
         return False
     try:
         health=rb._remote_json(dashboard,"real_accounting_sync_health.json")
+        if isinstance(health,dict):
+            _ACCOUNTING_HEALTH.clear()
+            _ACCOUNTING_HEALTH.update(health)
         return real_accounting_health.sync_health(accounting,health,now,20*60)[0]
     except Exception as exc:
         _log(f"Blockchain sync health unavailable: {type(exc).__name__}: {exc}")
@@ -41,6 +46,11 @@ def _use_last_verified_values(data):
     accounting=data["state"]
     validation=accounting.get("validation") or {}
     data["accounting_current"]=False
+    data["accounting_health_status"]=_ACCOUNTING_HEALTH.get("status","DEGRADED")
+    data["accounting_latest_rebuild_status"]=_ACCOUNTING_HEALTH.get("latest_rebuild_status","UNKNOWN")
+    data["accounting_latest_rebuild_attempt_at"]=_ACCOUNTING_HEALTH.get("latest_rebuild_attempt_at")
+    data["accounting_latest_rebuild_failure_reason"]=_ACCOUNTING_HEALTH.get("latest_rebuild_failure_reason")
+    data["accounting_last_verified_generated_at"]=_ACCOUNTING_HEALTH.get("last_verified_generated_at")
     data["realized_pnl"]=rb._finite_number(accounting.get("realized_pnl_sda"))
     data["open_pnl"]=rb._finite_number(accounting.get("open_pnl_sda"))
     data["total_pnl"]=rb._finite_number(accounting.get("total_pnl_sda"))
@@ -258,7 +268,15 @@ def _build_dashboard_data(dashboard):
         validation={}
     verified=(accounting.get("bot_reconciliation_status")=="COMPLETE"
               and validation.get("router_evidence_verified") is True)
-    current=bool(verified and _accounting_is_current(dashboard,accounting))
+    accounting_current=bool(verified and _accounting_is_current(dashboard,accounting))
+    try:
+        accounting_health=rb._remote_json(dashboard,"real_accounting_sync_health.json")
+        accounting_health=accounting_health if isinstance(accounting_health,dict) else {}
+        _ACCOUNTING_HEALTH.clear()
+        _ACCOUNTING_HEALTH.update(accounting_health)
+    except Exception as exc:
+        _log(f"Accounting rebuild health unavailable: {type(exc).__name__}: {exc}")
+        accounting_health={}
     try:
         worker=rb._load_worker_status(dashboard)
     except Exception:
@@ -425,9 +443,30 @@ def _build_dashboard_data(dashboard):
         "bot_reconciliation_status":accounting.get("bot_reconciliation_status"),
         "bot_unresolved_transactions":unresolved,"pnl_model":pnl_model,
         "max_positions":int((worker or {}).get("real_max_open_positions") or 10),
-        "accounting_verified":verified,"accounting_current":current,
-        "accounting_generated_at":accounting.get("generated_at")}
-    return _use_last_verified_values(data) if verified and not current else data
+        "accounting_verified":verified,"accounting_current":accounting_current,
+        "accounting_generated_at":accounting.get("generated_at"),
+        "accounting_last_verified_generated_at":accounting_health.get("last_verified_generated_at"),
+        "accounting_latest_rebuild_status":accounting_health.get("latest_rebuild_status"),
+        "accounting_latest_rebuild_attempt_at":accounting_health.get("latest_rebuild_attempt_at"),
+        "accounting_health_status":accounting_health.get("status"),
+        "accounting_latest_rebuild_failure_reason":accounting_health.get("latest_rebuild_failure_reason")}
+    if not verified:
+        # Never render an unverified snapshot's financial values or trade totals as authoritative.
+        data.update(realized_pnl=None, open_pnl=None, total_pnl=None, pnl_model=None,
+            open_value=None, open_cost=None, open_complete=False, realized_partial=True,
+            total_partial=True, portfolio_value=None, portfolio_complete=False, native_sda=None,
+            total_invested=None, buy_count=0, sell_count=0, closed_count=0, wins=0, losses=0,
+            win_rate=None, average_win=None, average_loss=None, average_trade=None,
+            best_trade=None, worst_trade=None, best_trade_label=None, worst_trade_label=None,
+            unverified_buy_count=len(accounting.get("buy_transactions") or []),
+            unverified_sell_count=len(accounting.get("sell_transactions") or []))
+        data["buy_records"]=[]
+        data["sell_records"]=[]
+        for position in data.get("positions") or []:
+            position["value_sda"]=None
+            position["pnl_sda"]=None
+            position["pnl_pct"]=None
+    return _use_last_verified_values(data) if verified and not accounting_current else data
 
 def _get_data(dashboard,refresh=False,cache_only=False):
     now=time.monotonic()
@@ -497,7 +536,9 @@ def _main_text(data):
     if data.get("realized_partial") and data.get("realized_pnl") is not None:realized+=" (partial)"
     open_pnl=f"{_fmt(data.get('open_pnl'),signed=True)} SDA"
     if data.get("open_pnl") is not None and not data.get("open_complete"):open_pnl+=" (partial)"
-    return "\n".join([f"🤖 REAL TRADING {status_icon}","",f"💰 Portfolio {portfolio}",
+    accounting_label=("CURRENT VERIFIED" if data.get("accounting_current") else
+                      "LAST VERIFIED / STALE" if data.get("accounting_verified") else "UNVERIFIED")
+    return "\n".join([f"🤖 REAL TRADING {status_icon}","",f"🧾 Accounting: {accounting_label}",f"💰 Portfolio {portfolio}",
         f"📈 Bot PnL {total}" if data.get("total_pnl") is not None else "📈 Bot PnL N/A",
         f"📊 Open PnL {open_pnl}",
         f"💵 Realized {realized}" if data.get("realized_pnl") is not None else "💵 Realized N/A",
@@ -712,9 +753,20 @@ def accounting_status_lines(data):
         label="LAST VERIFIED / STALE"
     else:
         label="UNVERIFIED"
-    stamp=data.get("accounting_generated_at") or "unavailable"
+    stamp=(data.get("accounting_last_verified_generated_at")
+           or (data.get("accounting_generated_at") if data.get("accounting_verified") else None)
+           or "unavailable")
+    rebuild=data.get("accounting_latest_rebuild_status") or ("COMPLETE" if data.get("accounting_current") else "UNKNOWN")
+    attempt_at=data.get("accounting_latest_rebuild_attempt_at")
+    health=data.get("accounting_health_status") or ("COMPLETE" if data.get("accounting_current") else "DEGRADED")
     sync="COMPLETE" if data.get("accounting_current") else "RECONCILIATION INCOMPLETE"
-    return [f"Accounting: {label}",f"Accounting timestamp: {stamp}",f"Blockchain sync: {sync}"]
+    lines=[f"Accounting: {label}",f"Last verified: {stamp}",
+           f"Latest rebuild: {rebuild}" + (f" ({attempt_at})" if attempt_at else ""),
+           f"Accounting health: {health}",f"Blockchain sync: {sync}"]
+    failure=data.get("accounting_latest_rebuild_failure_reason")
+    if failure and rebuild not in {"COMPLETE","IN_PROGRESS"}:
+        lines.append(f"Rebuild issue: {failure}")
+    return lines
 
 
 def render_view(dashboard,view="main",refresh=False,cache_only=False):

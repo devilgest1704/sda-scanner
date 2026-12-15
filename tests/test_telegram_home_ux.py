@@ -23,7 +23,9 @@ PINE = "0x" + "8" * 40
 
 def _accounting():
     return {
-        "schema_version": 1, "bot_reconciliation_status": "COMPLETE", "bot_unresolved_transactions": [],
+        "schema_version": 1,
+        "validation": {"router_evidence_verified": True, "open_positions_valued": True},
+        "bot_reconciliation_status": "COMPLETE", "bot_unresolved_transactions": [],
         "realized_pnl_sda": "4.25",
         "buy_transactions": [{"tx": "0xbuy", "at": "2026-11-09T08:00:00Z", "symbol": "BOT", "contract": BOT_TOKEN,
                               "invested_sda": "20", "quantity": "100"}],
@@ -48,6 +50,8 @@ def real_data(monkeypatch):
         "updated_at": datetime.now(timezone.utc).isoformat(),
         "real_max_open_positions": 10})
     monkeypatch.setattr(rb, "_status", lambda _w: "🟢 LIVE")
+    monkeypatch.setattr(rb, "_remote_json", lambda _d, _path: {"status": "COMPLETE"})
+    monkeypatch.setattr(views, "_accounting_is_current", lambda _d, _a: True)
     snapshot = {"native_sda": 100.0, "wallet_address": rb.BOT_WALLET_ADDRESS, "token_balances_loaded": True,
                 "holdings": [{"address": BOT_TOKEN, "symbol": "BOT", "market_value_sda": "21.5"}],
                 "tracked_expected_count": 1, "tracked_missing_contracts": [], "market_complete": True}
