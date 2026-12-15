@@ -168,13 +168,13 @@ def test_explorer_logs_must_match_canonical_receipt():
               "0x" + "00" * 12 + "22" * 20]
     data = "0x" + format(123, "064x")
     receipt_log = {"address": accounting.WSDA, "topics": topics, "data": data,
-                   "blockHash": block_hash, "transactionHash": tx, "removed": False}
+                   "blockHash": block_hash, "transactionHash": tx, "logIndex": "0x0", "removed": False}
     receipt = {"transactionHash": tx, "blockHash": block_hash, "blockNumber": "0x2",
                "status": "0x1", "gasUsed": "0x5208", "effectiveGasPrice": "0x1", "logs": [receipt_log]}
     block = {"hash": block_hash, "number": "0x2"}
     explorer_log = {"address": {"hash": accounting.WSDA}, "topics": topics + [None],
                     "data": data, "block_hash": block_hash, "block_number": 2,
-                    "transaction_hash": tx, "decoded": None}
+                    "transaction_hash": tx, "index": 0, "decoded": None}
 
     verified = accounting.verify_transaction_evidence(tx, receipt, block, [explorer_log])
     assert verified[0]["decoded"]["parameters"][2]["value"] == "123"
@@ -280,11 +280,13 @@ def test_historical_router_proceeds_require_complete_verified_logs(monkeypatch, 
             topics = [accounting.TRANSFER_TOPIC, "0x" + "00"*12 + source[2:],
                       "0x" + "00"*12 + target[2:]]
             data = "0x" + format(raw, "064x")
+            log_index = len(logs)
             logs.append({"address": accounting.WSDA, "topics": topics, "data": data,
-                         "blockHash": block_hash, "transactionHash": tx, "removed": False})
+                         "blockHash": block_hash, "transactionHash": tx,
+                         "logIndex": hex(log_index), "removed": False})
             explorer.append({"address": {"hash": accounting.WSDA}, "topics": topics,
                              "data": data, "block_hash": block_hash, "block_number": 2,
-                             "transaction_hash": tx})
+                             "transaction_hash": tx, "index": log_index})
         receipts[tx] = {"transactionHash": tx, "blockHash": block_hash, "blockNumber": "0x2",
                         "status": "0x1", "gasUsed": "0x5208", "effectiveGasPrice": "0x1", "logs": logs}
         pages[tx] = {"items": explorer, "next_page_params": None}
@@ -535,7 +537,7 @@ def test_receipt_block_hash_and_reorg_failures_have_distinct_categories():
     block = {"hash": block_hash, "number": "0x2"}
     explorer = {"address": {"hash": accounting.WSDA}, "topics": topics,
                 "data": data, "block_hash": block_hash, "block_number": 2,
-                "transaction_hash": tx}
+                "transaction_hash": tx, "index": 0}
 
     with pytest.raises(accounting.LogEvidenceError, match="RECEIPT_MISMATCH"):
         accounting.verify_transaction_evidence("0x" + "ef" * 32, receipt, block, [explorer])
@@ -545,3 +547,5 @@ def test_receipt_block_hash_and_reorg_failures_have_distinct_categories():
     with pytest.raises(accounting.LogEvidenceError, match="BLOCK_HASH_MISMATCH"):
         accounting.verify_transaction_evidence(tx, receipt, block,
             [dict(explorer, block_hash="0x" + "ef" * 32)])
+    with pytest.raises(accounting.LogEvidenceError, match="log indices"):
+        accounting.verify_transaction_evidence(tx, receipt, block, [dict(explorer, index=1)])
