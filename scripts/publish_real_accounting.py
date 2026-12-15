@@ -38,7 +38,8 @@ def eligible(snapshot, report, now):
         and snapshot.get("pagination_exhausted") is True
         and snapshot.get("bot_reconciliation_status") == "COMPLETE"
         and not snapshot.get("bot_unresolved_transactions")
-        and report.get("reconciliation_status") == "COMPLETE"
+        and report.get("bot_reconciliation_status", snapshot.get("bot_reconciliation_status")) == "COMPLETE"
+        and report.get("reconciliation_status") in {"COMPLETE", "INCOMPLETE"}
         and isinstance(validation, dict)
         and validation.get("all_pagination_exhausted") is True
         and validation.get("router_evidence_verified") is True
@@ -273,6 +274,11 @@ def publish(outcome, now=None):
             health["reason"] = f"rebuild diagnostics unavailable: {type(exc).__name__}: {exc}"
             health["latest_rebuild_failure_reason"] = "REBUILD_DIAGNOSTICS_UNAVAILABLE"
         else:
+            health["bot_reconciliation_status"] = candidate.get("bot_reconciliation_status")
+            health["full_wallet_reconciliation_status"] = report.get("reconciliation_status")
+            health["wallet_value_complete"] = report.get(
+                "current_wallet_value_complete", candidate.get("wallet_value_complete")
+            )
             if eligible(candidate, report, now):
                 _write(SNAPSHOT, candidate)
                 digest = snapshot_digest(candidate)
@@ -292,8 +298,8 @@ def publish(outcome, now=None):
                 health["reason"] = "candidate accounting snapshot failed completeness validation"
                 if candidate.get("bot_reconciliation_status") != "COMPLETE":
                     health["latest_rebuild_failure_reason"] = "BOT_RECONCILIATION_INCOMPLETE"
-                elif report.get("reconciliation_status") != "COMPLETE":
-                    health["latest_rebuild_failure_reason"] = "FULL_WALLET_RECONCILIATION_INCOMPLETE"
+                elif report.get("reconciliation_status") not in {"COMPLETE", "INCOMPLETE"}:
+                    health["latest_rebuild_failure_reason"] = "FULL_WALLET_STATUS_MISSING"
                 else:
                     health["latest_rebuild_failure_reason"] = "CANDIDATE_VALIDATION_FAILED"
 

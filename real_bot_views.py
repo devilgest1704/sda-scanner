@@ -51,6 +51,11 @@ def _use_last_verified_values(data):
     data["accounting_latest_rebuild_attempt_at"]=_ACCOUNTING_HEALTH.get("latest_rebuild_attempt_at")
     data["accounting_latest_rebuild_failure_reason"]=_ACCOUNTING_HEALTH.get("latest_rebuild_failure_reason")
     data["accounting_last_verified_generated_at"]=_ACCOUNTING_HEALTH.get("last_verified_generated_at")
+    data["accounting_bot_reconciliation_status"]=_ACCOUNTING_HEALTH.get(
+        "bot_reconciliation_status", accounting.get("bot_reconciliation_status", "UNKNOWN"))
+    data["accounting_full_wallet_reconciliation_status"]=_ACCOUNTING_HEALTH.get(
+        "full_wallet_reconciliation_status", "UNKNOWN")
+    data["accounting_wallet_value_complete"]=_ACCOUNTING_HEALTH.get("wallet_value_complete")
     data["realized_pnl"]=rb._finite_number(accounting.get("realized_pnl_sda"))
     data["open_pnl"]=rb._finite_number(accounting.get("open_pnl_sda"))
     data["total_pnl"]=rb._finite_number(accounting.get("total_pnl_sda"))
@@ -449,6 +454,11 @@ def _build_dashboard_data(dashboard):
         "accounting_latest_rebuild_status":accounting_health.get("latest_rebuild_status"),
         "accounting_latest_rebuild_attempt_at":accounting_health.get("latest_rebuild_attempt_at"),
         "accounting_health_status":accounting_health.get("status"),
+        "accounting_bot_reconciliation_status":accounting_health.get(
+            "bot_reconciliation_status", accounting.get("bot_reconciliation_status", "UNKNOWN")),
+        "accounting_full_wallet_reconciliation_status":accounting_health.get(
+            "full_wallet_reconciliation_status", "UNKNOWN"),
+        "accounting_wallet_value_complete":accounting_health.get("wallet_value_complete"),
         "accounting_latest_rebuild_failure_reason":accounting_health.get("latest_rebuild_failure_reason")}
     if not verified:
         # Never render an unverified snapshot's financial values or trade totals as authoritative.
@@ -760,9 +770,12 @@ def accounting_status_lines(data):
     attempt_at=data.get("accounting_latest_rebuild_attempt_at")
     health=data.get("accounting_health_status") or ("COMPLETE" if data.get("accounting_current") else "DEGRADED")
     sync="COMPLETE" if data.get("accounting_current") else "RECONCILIATION INCOMPLETE"
+    bot_status=data.get("accounting_bot_reconciliation_status") or data.get("bot_reconciliation_status") or "UNKNOWN"
+    wallet_status=data.get("accounting_full_wallet_reconciliation_status") or "UNKNOWN"
     lines=[f"Accounting: {label}",f"Last verified: {stamp}",
            f"Latest rebuild: {rebuild}" + (f" ({attempt_at})" if attempt_at else ""),
-           f"Accounting health: {health}",f"Blockchain sync: {sync}"]
+           f"Accounting health: {health}",f"Blockchain sync: {sync}",
+           f"BOT reconciliation: {bot_status}",f"FULL WALLET reconciliation: {wallet_status}"]
     failure=data.get("accounting_latest_rebuild_failure_reason")
     if failure and rebuild not in {"COMPLETE","IN_PROGRESS"}:
         lines.append(f"Rebuild issue: {failure}")

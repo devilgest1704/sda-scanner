@@ -519,3 +519,20 @@ def test_unverified_accounting_shows_na_and_latest_rebuild_health(portfolio_dash
     assert "Latest rebuild: INCOMPLETE (2026-12-15T19:44:21+00:00)" in status
     assert "Accounting health: DEGRADED" in status
     assert "Rebuild issue: FULL_WALLET_RECONCILIATION_INCOMPLETE" in status
+
+
+def test_accounting_status_reports_bot_and_full_wallet_separately():
+    lines = views.accounting_status_lines({
+        "accounting_current": True,
+        "accounting_verified": True,
+        "accounting_generated_at": "2026-12-15T20:30:00+00:00",
+        "accounting_last_verified_generated_at": "2026-12-15T20:30:00+00:00",
+        "accounting_latest_rebuild_status": "COMPLETE",
+        "accounting_health_status": "COMPLETE",
+        "accounting_bot_reconciliation_status": "COMPLETE",
+        "accounting_full_wallet_reconciliation_status": "INCOMPLETE",
+    })
+    assert "Accounting: CURRENT VERIFIED" in lines
+    assert "Blockchain sync: COMPLETE" in lines
+    assert "BOT reconciliation: COMPLETE" in lines
+    assert "FULL WALLET reconciliation: INCOMPLETE" in lines
