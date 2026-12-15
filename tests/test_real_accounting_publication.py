@@ -168,3 +168,14 @@ def test_full_wallet_incomplete_diagnostics_preserve_bot_status_and_cash_delta(p
     assert diagnostic["cash_reconciliation_delta"] == "0E-18"
     assert tx_ledger in diagnostic["affected_transaction_hashes"]
     assert tx_unmatched in diagnostic["affected_transaction_hashes"]
+
+
+
+def test_collector_retry_attempts_are_persisted_without_raw_request_details(paths):
+    (paths / "collector.log").write_text(
+        "ACCOUNTING_RETRY explorer_http status=429 attempt=1\\n"
+        "ACCOUNTING_RETRY rpc_exception method=eth_getBlockByNumber type=Timeout attempt=1\\n"
+        "collector completed",
+        encoding="utf-8",
+    )
+    assert publication._collector_retry_count() == 2
