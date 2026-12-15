@@ -536,7 +536,9 @@ def _main_text(data):
     if data.get("realized_partial") and data.get("realized_pnl") is not None:realized+=" (partial)"
     open_pnl=f"{_fmt(data.get('open_pnl'),signed=True)} SDA"
     if data.get("open_pnl") is not None and not data.get("open_complete"):open_pnl+=" (partial)"
-    return "\n".join([f"🤖 REAL TRADING {status_icon}","",f"💰 Portfolio {portfolio}",
+    accounting_label=("CURRENT VERIFIED" if data.get("accounting_current") else
+                      "LAST VERIFIED / STALE" if data.get("accounting_verified") else "UNVERIFIED")
+    return "\n".join([f"🤖 REAL TRADING {status_icon}","",f"🧾 Accounting: {accounting_label}",f"💰 Portfolio {portfolio}",
         f"📈 Bot PnL {total}" if data.get("total_pnl") is not None else "📈 Bot PnL N/A",
         f"📊 Open PnL {open_pnl}",
         f"💵 Realized {realized}" if data.get("realized_pnl") is not None else "💵 Realized N/A",
