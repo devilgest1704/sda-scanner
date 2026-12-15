@@ -125,11 +125,32 @@ def _write_failure_diagnostics(now, category, snapshot=None, report=None, reason
     report = report if isinstance(report, dict) else {}
     validation = snapshot.get("validation") if isinstance(snapshot.get("validation"), dict) else {}
     unresolved = list(snapshot.get("bot_unresolved_transactions") or [])
+    unresolved.extend(report.get("unresolved_hashes_or_items") or [])
+    discrepancies = report.get("ledger_discrepancies") or {}
+    for key, values in discrepancies.items():
+        if isinstance(values, list):
+            for value in values:
+                if isinstance(value, str) and value.startswith("0x"):
+                    unresolved.append(value)
+                elif isinstance(value, dict):
+                    for field in ("tx", "hash", "sell_tx", "buy_tx", "matched_sell_tx"):
+                        candidate = value.get(field)
+                        if isinstance(candidate, str) and candidate.startswith("0x"):
+                            unresolved.append(candidate)
+                        elif isinstance(candidate, list):
+                            unresolved.extend(x for x in candidate if isinstance(x, str) and x.startswith("0x"))
     for key in ("detail_fetch_errors", "log_fetch_errors"):
-        errors = validation.get(key)
+        errors = validation.get(key) or report.get(key)
         if isinstance(errors, dict):
             unresolved.extend(str(tx) for tx in errors)
+    for row in report.get("unmatched_sells") or []:
+        if isinstance(row, dict) and row.get("sell_tx"):
+            unresolved.append(str(row["sell_tx"]))
+    for row in report.get("unmatched_transfer_outs") or []:
+        if isinstance(row, dict) and row.get("tx"):
+            unresolved.append(str(row["tx"]))
     unresolved = sorted(set(str(tx) for tx in unresolved))
+    external_flows = report.get("external_flows") if isinstance(report.get("external_flows"), dict) else {}
     diagnostic = {
         "schema_version": 1,
         "attempt_at": now.isoformat(),
@@ -140,19 +161,25 @@ def _write_failure_diagnostics(now, category, snapshot=None, report=None, reason
         "collector_error": str(reason or category)[:1000],
         "affected_transaction_hashes": unresolved,
         "missing_evidence": {
-            "detail_fetch_errors": validation.get("detail_fetch_errors") or {},
-            "log_fetch_errors": validation.get("log_fetch_errors") or {},
+            "detail_fetch_errors": validation.get("detail_fetch_errors") or report.get("detail_fetch_errors") or {},
+            "log_fetch_errors": validation.get("log_fetch_errors") or report.get("log_fetch_errors") or {},
             "router_evidence_verified": validation.get("router_evidence_verified"),
             "all_pagination_exhausted": validation.get("all_pagination_exhausted"),
+            "ledger_discrepancies": discrepancies,
+            "unmatched_sells": report.get("unmatched_sells") or [],
+            "unmatched_transfer_outs": report.get("unmatched_transfer_outs") or [],
+            "unpriced_assets": report.get("unpriced_assets") or [],
+            "wallet_value_complete": report.get("current_wallet_value_complete"),
         },
         "retry_attempts": report.get("retry_attempts", validation.get("retry_attempts")),
-        "cash_reconciliation_delta": report.get(
-            "cash_reconciliation_delta", snapshot.get("cash_reconciliation_delta")
+        "cash_reconciliation_delta": external_flows.get(
+            "cash_reconciliation_delta_sda",
+            report.get("cash_reconciliation_delta_sda", snapshot.get("cash_reconciliation_delta_sda")),
         ),
-        "bot_reconciliation_status": snapshot.get("bot_reconciliation_status"),
-        "full_wallet_reconciliation_status": report.get(
-            "full_wallet_reconciliation_status", report.get("reconciliation_status")
+        "bot_reconciliation_status": report.get(
+            "bot_reconciliation_status", snapshot.get("bot_reconciliation_status")
         ),
+        "full_wallet_reconciliation_status": report.get("reconciliation_status"),
         "unresolved_transactions": unresolved,
     }
     _write(EVIDENCE / "failed_rebuild_diagnostics.json", diagnostic)
@@ -211,7 +238,12 @@ def publish(outcome, now=None):
                 complete = True
             else:
                 health["reason"] = "candidate accounting snapshot failed completeness validation"
-                health["latest_rebuild_failure_reason"] = "CANDIDATE_VALIDATION_FAILED"
+                if candidate.get("bot_reconciliation_status") != "COMPLETE":
+                    health["latest_rebuild_failure_reason"] = "BOT_RECONCILIATION_INCOMPLETE"
+                elif report.get("reconciliation_status") != "COMPLETE":
+                    health["latest_rebuild_failure_reason"] = "FULL_WALLET_RECONCILIATION_INCOMPLETE"
+                else:
+                    health["latest_rebuild_failure_reason"] = "CANDIDATE_VALIDATION_FAILED"
 
     if complete:
         _write(HEALTH, health)
