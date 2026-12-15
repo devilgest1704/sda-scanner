@@ -350,7 +350,9 @@ def test_telegram_portfolio_excludes_dust_only_bot_position(monkeypatch):
     xen = "0x53167ff5810ff1886fc554e672994c232126383e"
     jsft = "0xb4ac5dd62f700e271bffb52aeae1dba40135427f"
     dbn = DBN_TOKEN
-    accounting = {"schema_version": 1, "bot_reconciliation_status": "COMPLETE",
+    accounting = {"schema_version": 1,
+                  "validation": {"router_evidence_verified": True, "open_positions_valued": True},
+                  "bot_reconciliation_status": "COMPLETE",
                   "bot_unresolved_transactions": [], "realized_pnl_sda": "2.0678",
                   "open_positions": [{"token": jsft, "symbol": "JSFT", "quantity": "60",
                                       "cost_basis_sda": "20"}],
@@ -383,6 +385,7 @@ def test_telegram_portfolio_excludes_dust_only_bot_position(monkeypatch):
     snapshot = views._tracked_wallet_snapshot(accounting, dashboard)
     assert {item["address"] for item in snapshot["holdings"]} == {jsft}
     monkeypatch.setattr(views, "_tracked_wallet_snapshot", lambda _a, _d=None: snapshot)
+    monkeypatch.setattr(views, "_accounting_is_current", lambda _d, _a: True)
     data = views._build_dashboard_data(dashboard)
     assert [p["token"] for p in data["positions"]] == [jsft]
     text = views._portfolio_text(data)
