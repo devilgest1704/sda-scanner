@@ -514,3 +514,30 @@ def test_explorer_honors_retry_after_with_a_hard_upper_bound(monkeypatch):
     assert accounting.get("/test") == {}
     assert len(calls) == 2
     assert delays == [60]
+
+
+
+def test_receipt_block_hash_and_reorg_failures_have_distinct_categories():
+    tx = "0x" + "ab" * 32
+    block_hash = "0x" + "cd" * 32
+    topics = [accounting.TRANSFER_TOPIC, "0x" + "00" * 12 + "11" * 20,
+              "0x" + "00" * 12 + "22" * 20]
+    data = "0x" + format(123, "064x")
+    receipt_log = {"address": accounting.WSDA, "topics": topics, "data": data,
+                   "blockHash": block_hash, "transactionHash": tx, "removed": False}
+    receipt = {"transactionHash": tx, "blockHash": block_hash, "blockNumber": "0x2",
+               "status": "0x1", "gasUsed": "0x5208", "effectiveGasPrice": "0x1",
+               "logs": [receipt_log]}
+    block = {"hash": block_hash, "number": "0x2"}
+    explorer = {"address": {"hash": accounting.WSDA}, "topics": topics,
+                "data": data, "block_hash": block_hash, "block_number": 2,
+                "transaction_hash": tx}
+
+    with pytest.raises(accounting.LogEvidenceError, match="RECEIPT_MISMATCH"):
+        accounting.verify_transaction_evidence("0x" + "ef" * 32, receipt, block, [explorer])
+    with pytest.raises(accounting.LogEvidenceError, match="REORG_DETECTED"):
+        accounting.verify_transaction_evidence(tx, receipt, {"hash": "0x" + "ef" * 32,
+                                                              "number": "0x2"}, [explorer])
+    with pytest.raises(accounting.LogEvidenceError, match="BLOCK_HASH_MISMATCH"):
+        accounting.verify_transaction_evidence(tx, receipt, block,
+            [dict(explorer, block_hash="0x" + "ef" * 32)])
