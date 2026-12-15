@@ -141,3 +141,30 @@ def test_collector_429_is_recorded_as_specific_failure_category(paths):
     category, reason = publication._collector_failure()
     assert category == "EXPLORER_HTTP_429"
     assert "429 Client Error" in reason
+
+
+
+def test_full_wallet_incomplete_diagnostics_preserve_bot_status_and_cash_delta(paths):
+    candidate = _candidate()
+    tx_ledger = "0x" + "11" * 32
+    tx_unmatched = "0x" + "22" * 32
+    (paths / "candidate_accounting_state.json").write_text(json.dumps(candidate), encoding="utf-8")
+    report = {
+        "bot_reconciliation_status": "COMPLETE",
+        "reconciliation_status": "INCOMPLETE",
+        "current_wallet_value_complete": False,
+        "external_flows": {"cash_reconciliation_delta_sda": "0E-18"},
+        "ledger_discrepancies": {"ledger_missing_sell_tx": [tx_ledger]},
+        "unmatched_sells": [{"sell_tx": tx_unmatched, "proceeds_sda": "1"}],
+    }
+    (paths / "real_accounting_report.json").write_text(json.dumps(report), encoding="utf-8")
+
+    assert not publication.publish("success")
+    health = json.loads(publication.HEALTH.read_text(encoding="utf-8"))
+    diagnostic = json.loads((paths / "failed_rebuild_diagnostics.json").read_text(encoding="utf-8"))
+    assert health["latest_rebuild_failure_reason"] == "FULL_WALLET_RECONCILIATION_INCOMPLETE"
+    assert diagnostic["bot_reconciliation_status"] == "COMPLETE"
+    assert diagnostic["full_wallet_reconciliation_status"] == "INCOMPLETE"
+    assert diagnostic["cash_reconciliation_delta"] == "0E-18"
+    assert tx_ledger in diagnostic["affected_transaction_hashes"]
+    assert tx_unmatched in diagnostic["affected_transaction_hashes"]
