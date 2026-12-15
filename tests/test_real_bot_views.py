@@ -517,7 +517,7 @@ def test_unverified_accounting_shows_na_and_latest_rebuild_health(portfolio_dash
     assert "Accounting: UNVERIFIED" in status
     assert "Last verified: 2026-12-15T18:05:50+00:00" in status
     assert "Latest rebuild: INCOMPLETE (2026-12-15T19:44:21+00:00)" in status
-    assert "Accounting health: DEGRADED" in status
+    assert "Rebuild health: DEGRADED" in status
     assert "Rebuild issue: FULL_WALLET_RECONCILIATION_INCOMPLETE" in status
 
 
@@ -536,3 +536,67 @@ def test_accounting_status_reports_bot_and_full_wallet_separately():
     assert "Blockchain sync: COMPLETE" in lines
     assert "BOT reconciliation: COMPLETE" in lines
     assert "FULL WALLET reconciliation: INCOMPLETE" in lines
+
+
+def test_current_verified_snapshot_is_not_labeled_stale_during_rebuild():
+    lines = views.accounting_status_lines({
+        "accounting_current": True,
+        "accounting_verified": True,
+        "accounting_generated_at": "2026-12-15T20:55:56+00:00",
+        "accounting_last_verified_generated_at": "2026-12-15T20:55:56+00:00",
+        "accounting_latest_rebuild_status": "IN_PROGRESS",
+        "accounting_health_status": "DEGRADED",
+        "accounting_bot_reconciliation_status": "COMPLETE",
+        "accounting_full_wallet_reconciliation_status": "INCOMPLETE",
+    })
+    assert "Accounting: CURRENT VERIFIED" in lines
+    assert "Rebuild health: DEGRADED" in lines
+    assert "Latest rebuild: IN_PROGRESS" in lines
+    assert "BOT reconciliation: COMPLETE" in lines
+    assert "FULL WALLET reconciliation: INCOMPLETE" in lines
+
+
+def test_last_verified_open_pnl_is_partial_when_a_live_position_mark_is_missing():
+    data = {
+        "state": {
+            "validation": {"open_positions_valued": True},
+            "realized_pnl_sda": "157.0",
+            "open_pnl_sda": "-14.0",
+            "total_pnl_sda": "143.0",
+        },
+        "positions": [
+            {"token": "0xabc", "value_sda": None, "pnl_sda": None},
+            {"token": "0xdef", "value_sda": 10.0, "pnl_sda": 1.0},
+        ],
+        "accounting_current": False,
+        "accounting_health_status": "DEGRADED",
+    }
+    result = views._use_last_verified_values(data)
+    assert result["open_complete"] is False
+    assert result["total_partial"] is True
+    # Retain the last verified snapshot PnL, but never claim live marks are complete.
+    assert result["open_pnl"] ==  -14.0
+    assert result["total_pnl"] == 143.0
+
+
+
+def test_last_verified_open_pnl_uses_live_marks_when_all_positions_are_valued():
+    data = {
+        "state": {
+            "validation": {"open_positions_valued": True},
+            "realized_pnl_sda": "157.0",
+            "open_pnl_sda": "-14.0",
+            "total_pnl_sda": "143.0",
+        },
+        "positions": [
+            {"token": "0xabc", "value_sda": 40.0, "pnl_sda": 10.0},
+            {"token": "0xdef", "value_sda": 22.0, "pnl_sda": 2.0},
+        ],
+        "accounting_current": False,
+        "accounting_health_status": "DEGRADED",
+    }
+    result = views._use_last_verified_values(data)
+    assert result["open_complete"] is True
+    assert result["open_pnl"] == 12.0
+    assert result["total_pnl"] == 169.0
+    assert sum(position["pnl_sda"] for position in result["positions"]) == result["open_pnl"]

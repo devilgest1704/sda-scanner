@@ -1,5 +1,5 @@
 import json
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 import pytest
 
@@ -68,6 +68,13 @@ def test_rollout_waits_for_a_fresh_approved_fail_closed_worker():
               "worker_code_approval": "APPROVED", "code_integrity": "OK",
               "worker_code_sha": "a" * 40, "lastWorkerHeartbeat": now.isoformat()}
     assert real_accounting_health.worker_ready(worker, now)
+    # The scanner watchdog considers a heartbeat fresh for 15 minutes. The
+    # accounting collector must use the same boundary rather than blocking on
+    # ordinary 3-5 minute scanner cycles.
+    recent = {**worker, "lastWorkerHeartbeat": (now - timedelta(minutes=5)).isoformat()}
+    assert real_accounting_health.worker_ready(recent, now)
+    expired = {**worker, "lastWorkerHeartbeat": (now - timedelta(seconds=901)).isoformat()}
+    assert not real_accounting_health.worker_ready(expired, now)
     for changed in ({"accounting_sync_health_version": None}, {"worker_code_approval": "PENDING"},
                     {"code_integrity": "CODE_SHA_DRIFT"}, {"lastWorkerHeartbeat": "2020-01-01T00:00:00Z"}):
         assert not real_accounting_health.worker_ready({**worker, **changed}, now)
@@ -177,3 +184,29 @@ def test_collector_retry_attempts_are_persisted_without_raw_request_details(path
         "collector completed",
     ]), encoding="utf-8")
     assert publication._collector_retry_count() == 2
+
+
+def test_last_verified_snapshot_remains_valid_during_new_rebuild(paths):
+    snapshot = _candidate()
+    digest = real_accounting_health.snapshot_digest(snapshot)
+    now = datetime.now(timezone.utc)
+    health = {
+        "schema_version": 1,
+        "status": "DEGRADED",
+        "latest_rebuild_status": "IN_PROGRESS",
+        "reason": "rebuild in progress",
+        "snapshot_sha256": digest,
+        "snapshot_generated_at": snapshot["generated_at"],
+        "last_verified_generated_at": snapshot["generated_at"],
+        "updated_at": now.isoformat(),
+    }
+    assert real_accounting_health.sync_health(snapshot, health, now, 1200) == (True, None)
+
+    mismatched = {**health, "snapshot_sha256": "f" * 64}
+    assert not real_accounting_health.sync_health(snapshot, mismatched, now, 1200)[0]
+
+    wrong_verified_time = {**health, "last_verified_generated_at": "2020-01-01T00:00:00+00:00"}
+    assert not real_accounting_health.sync_health(snapshot, wrong_verified_time, now, 1200)[0]
+
+    failed_rebuild = {**health, "latest_rebuild_status": "FAILED"}
+    assert not real_accounting_health.sync_health(snapshot, failed_rebuild, now, 1200)[0]

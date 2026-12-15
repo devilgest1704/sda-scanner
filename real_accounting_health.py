@@ -25,7 +25,7 @@ def timestamp(value):
         return None
 
 
-def worker_ready(status, now, max_age=180):
+def worker_ready(status, now, max_age=900):
     if not isinstance(status, dict):
         return False
     heartbeat = timestamp(status.get("lastWorkerHeartbeat"))
@@ -43,12 +43,23 @@ def worker_ready(status, now, max_age=180):
 def sync_status(snapshot_sha256, generated_at, health, now, max_age):
     if not isinstance(health, dict) or health.get("schema_version") != 1:
         return False, "blockchain sync health missing or invalid"
-    if health.get("status") != "COMPLETE":
+    # A rebuild may be IN_PROGRESS or may have failed while the previous
+    # verified snapshot remains authoritative. Accept that snapshot only when
+    # its immutable digest and generated_at still match the health record.
+    status = health.get("status")
+    if status not in {"COMPLETE", "DEGRADED"}:
+        return False, "blockchain sync health status invalid"
+    # DEGRADED is acceptable only while a new rebuild is actively collecting.
+    # A failed/incomplete rebuild must remain fail-closed for current use.
+    if status == "DEGRADED" and health.get("latest_rebuild_status") != "IN_PROGRESS":
         return False, "blockchain reconciliation incomplete"
     if not snapshot_sha256 or health.get("snapshot_sha256") != snapshot_sha256:
         return False, "blockchain sync health does not match accounting snapshot"
     if not generated_at or health.get("snapshot_generated_at") != generated_at:
         return False, "blockchain sync timestamp does not match accounting snapshot"
+    last_verified = health.get("last_verified_generated_at")
+    if last_verified is not None and last_verified != generated_at:
+        return False, "last verified timestamp does not match accounting snapshot"
     generated = timestamp(generated_at)
     if generated is None or not 0 <= (now - generated).total_seconds() <= max_age:
         return False, "stale blockchain snapshot"
