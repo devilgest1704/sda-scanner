@@ -57,9 +57,23 @@ def _use_last_verified_values(data):
         "full_wallet_reconciliation_status", "UNKNOWN")
     data["accounting_wallet_value_complete"]=_ACCOUNTING_HEALTH.get("wallet_value_complete")
     data["realized_pnl"]=rb._finite_number(accounting.get("realized_pnl_sda"))
-    data["open_pnl"]=rb._finite_number(accounting.get("open_pnl_sda"))
-    data["total_pnl"]=rb._finite_number(accounting.get("total_pnl_sda"))
-    data["open_complete"]=validation.get("open_positions_valued") is True
+    # A verified historical accounting snapshot does not make today's displayed
+    # open-position marks complete. Keep Open/Total PnL available only when every
+    # currently displayed BOT position has a finite value and PnL. This keeps the
+    # headline totals mathematically consistent with the position rows and avoids
+    # claiming a complete open PnL while one or more live marks are unavailable.
+    positions=data.get("positions") or []
+    marks_complete=bool(positions) and all(
+        isinstance(position,dict)
+        and rb._finite_number(position.get("value_sda")) is not None
+        and rb._finite_number(position.get("pnl_sda")) is not None
+        for position in positions
+    )
+    data["open_complete"]=(validation.get("open_positions_valued") is True and marks_complete)
+    data["open_pnl"]=(sum(float(position["pnl_sda"]) for position in positions)
+                      if data["open_complete"] else None)
+    data["total_pnl"]=(data["realized_pnl"]+data["open_pnl"]
+                       if data["realized_pnl"] is not None and data["open_pnl"] is not None else None)
     data["realized_partial"]=False
     data["total_partial"]=not data["open_complete"]
     return data
