@@ -57,9 +57,25 @@ def _use_last_verified_values(data):
         "full_wallet_reconciliation_status", "UNKNOWN")
     data["accounting_wallet_value_complete"]=_ACCOUNTING_HEALTH.get("wallet_value_complete")
     data["realized_pnl"]=rb._finite_number(accounting.get("realized_pnl_sda"))
+    # Preserve the last verified open/total PnL as explicitly partial while any
+    # current mark is missing. When every live mark is available, derive Open
+    # PnL from the same rows displayed in Telegram so the headline always
+    # reconciles exactly to the visible position breakdown.
     data["open_pnl"]=rb._finite_number(accounting.get("open_pnl_sda"))
     data["total_pnl"]=rb._finite_number(accounting.get("total_pnl_sda"))
-    data["open_complete"]=validation.get("open_positions_valued") is True
+    live_positions=data.get("positions") or []
+    live_positions_valued=bool(live_positions) and all(
+        isinstance(position,dict)
+        and rb._finite_number(position.get("value_sda")) is not None
+        and rb._finite_number(position.get("pnl_sda")) is not None
+        for position in live_positions)
+    data["open_complete"]=(validation.get("open_positions_valued") is True
+                           and live_positions_valued)
+    if data["open_complete"]:
+        data["open_pnl"]=sum(float(rb._finite_number(position["pnl_sda"]))
+                             for position in live_positions)
+        data["total_pnl"]=(data["realized_pnl"]+data["open_pnl"]
+                           if data["realized_pnl"] is not None else None)
     data["realized_partial"]=False
     data["total_partial"]=not data["open_complete"]
     return data
@@ -774,7 +790,7 @@ def accounting_status_lines(data):
     wallet_status=data.get("accounting_full_wallet_reconciliation_status") or "UNKNOWN"
     lines=[f"Accounting: {label}",f"Last verified: {stamp}",
            f"Latest rebuild: {rebuild}" + (f" ({attempt_at})" if attempt_at else ""),
-           f"Accounting health: {health}",f"Blockchain sync: {sync}",
+           f"Rebuild health: {health}",f"Blockchain sync: {sync}",
            f"BOT reconciliation: {bot_status}",f"FULL WALLET reconciliation: {wallet_status}"]
     failure=data.get("accounting_latest_rebuild_failure_reason")
     if failure and rebuild not in {"COMPLETE","IN_PROGRESS"}:

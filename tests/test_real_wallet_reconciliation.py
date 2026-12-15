@@ -488,3 +488,26 @@ def test_additional_open_lot_cannot_overstate_wallet_balance(tmp_path, monkeypat
     assert position["remaining_quantity"] == 1_000 * 10**18
     assert Decimal(position["remaining_cost_basis"]) == Decimal("20.00087134388836")
     assert len(trader.state["trades"]) == 1
+
+
+def test_worker_accepts_last_verified_snapshot_while_rebuild_is_in_progress(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    source = snapshot()
+    path = tmp_path / "real_accounting_state.json"
+    path.write_text(json.dumps(source), encoding="utf-8")
+    health = matching_health(source)
+    health.update({
+        "status": "DEGRADED",
+        "latest_rebuild_status": "IN_PROGRESS",
+        "last_verified_generated_at": source["generated_at"],
+        "updated_at": datetime.now(timezone.utc).isoformat(),
+    })
+    monkeypatch.setattr(reconciliation, "_load_sync_health", lambda _path: health)
+
+    trader = FakeTrader()
+    result = reconciliation.reconcile_manual_buys(trader, snapshot_path=path)
+
+    assert result["ok"] is True
+    assert result["syncStatus"] == "FRESH"
+    assert len(result["imported"]) == 1
+    assert trader.state["positions"][TOKEN]["sellManagementEnabled"] is True
