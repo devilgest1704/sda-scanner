@@ -130,6 +130,7 @@ jobs:
           mkdir -p accounting_evidence
           python scripts/rebuild_real_accounting.py 2>&1 | tee accounting_evidence/collector.log
       - name: Publish accounting sync result
+        timeout-minutes: 5
         if: always() && steps.mark_start.outcome == 'success'
         env:
           COLLECT_OUTCOME: ${{ steps.collect.outcome }}
