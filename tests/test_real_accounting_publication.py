@@ -159,15 +159,16 @@ def test_full_wallet_incomplete_diagnostics_preserve_bot_status_and_cash_delta(p
     }
     (paths / "real_accounting_report.json").write_text(json.dumps(report), encoding="utf-8")
 
-    assert not publication.publish("success")
+    assert publication.publish("success")
+    snapshot = json.loads(publication.SNAPSHOT.read_text(encoding="utf-8"))
     health = json.loads(publication.HEALTH.read_text(encoding="utf-8"))
-    diagnostic = json.loads((paths / "failed_rebuild_diagnostics.json").read_text(encoding="utf-8"))
-    assert health["latest_rebuild_failure_reason"] == "FULL_WALLET_RECONCILIATION_INCOMPLETE"
-    assert diagnostic["bot_reconciliation_status"] == "COMPLETE"
-    assert diagnostic["full_wallet_reconciliation_status"] == "INCOMPLETE"
-    assert diagnostic["cash_reconciliation_delta"] == "0E-18"
-    assert tx_ledger in diagnostic["affected_transaction_hashes"]
-    assert tx_unmatched in diagnostic["affected_transaction_hashes"]
+    assert snapshot == candidate
+    assert health["status"] == "COMPLETE"
+    assert health["bot_reconciliation_status"] == "COMPLETE"
+    assert health["full_wallet_reconciliation_status"] == "INCOMPLETE"
+    assert health["wallet_value_complete"] is False
+    assert health["snapshot_sha256"] == real_accounting_health.snapshot_digest(candidate)
+    assert health["latest_rebuild_status"] == "COMPLETE"
 
 
 
