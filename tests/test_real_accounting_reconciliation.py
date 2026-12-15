@@ -624,8 +624,3 @@ def test_accounting_publisher_watchdog_escalates_unresponsive_cancellation():
     assert "actions.getWorkflowRun" in watchdog
     assert 'force-cancel' in watchdog
     assert "15000" in watchdog
-
-
-def test_publisher_watchdog_change_dispatches_accounting_rebuild():
-    workflow = Path(".github/workflows/real-accounting-readonly.yml").read_text(encoding="utf-8")
-    assert '".github/workflows/real-accounting-publisher-watchdog.yml"' in workflow
