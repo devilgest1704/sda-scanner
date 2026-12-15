@@ -194,7 +194,7 @@ def test_empty_logs_require_an_empty_canonical_receipt():
     assert accounting.verify_transaction_evidence(tx, receipt, {"hash": block_hash, "number": "0x2"}, []) == []
 
 
-@pytest.mark.parametrize("cache_state", ["missing", "expired", "corrupt", "incomplete", "reorg"])
+@pytest.mark.parametrize("cache_state", ["missing", "expired", "corrupt", "incomplete", "unverified", "reorg"])
 def test_unusable_cache_is_refetched_and_verified(monkeypatch, tmp_path, cache_state):
     tx = "0x" + "ab" * 32
     block_hash = "0x" + "cd" * 32
@@ -226,6 +226,10 @@ def test_unusable_cache_is_refetched_and_verified(monkeypatch, tmp_path, cache_s
         elif cache_state == "incomplete":
             cached = json.loads(path.read_text(encoding="utf-8"))
             cached["explorer_logs"] = [{"address": accounting.WSDA}]
+            path.write_text(json.dumps(cached), encoding="utf-8")
+        elif cache_state == "unverified":
+            cached = json.loads(path.read_text(encoding="utf-8"))
+            cached["evidence_status"] = "INCOMPLETE"
             path.write_text(json.dumps(cached), encoding="utf-8")
         else:
             block["hash"] = receipt["blockHash"] = "0x" + "ef" * 32
