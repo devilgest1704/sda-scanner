@@ -92,6 +92,19 @@ def _log_fingerprint(log, explorer=False):
     return address.lower(), data.lower(), tuple(topic.lower() for topic in topics)
 
 
+def _log_index(log, explorer=False):
+    key = "index" if explorer else "logIndex"
+    value = log.get(key)
+    if value is None:
+        raise LogEvidenceError("LOG_FETCH_INCOMPLETE: canonical log index missing")
+    try:
+        if isinstance(value, str):
+            return int(value, 16) if value.lower().startswith("0x") else int(value)
+        return int(value)
+    except (TypeError, ValueError) as exc:
+        raise LogEvidenceError("LOG_FETCH_INCOMPLETE: invalid canonical log index") from exc
+
+
 def verify_transaction_evidence(transaction_hash, receipt, block, explorer_logs):
     """Compare explorer events with a receipt and its current canonical block."""
     if not isinstance(receipt, dict) or not isinstance(block, dict):
@@ -117,6 +130,7 @@ def verify_transaction_evidence(transaction_hash, receipt, block, explorer_logs)
     except (KeyError,TypeError,ValueError) as exc:
         raise LogEvidenceError("LOG_FETCH_INCOMPLETE: missing or invalid receipt gas or block") from exc
     receipt_fingerprints = []
+    receipt_indices = []
     for log in receipt["logs"]:
         if not isinstance(log, dict):
             raise LogEvidenceError("LOG_FETCH_INCOMPLETE: invalid receipt log")
@@ -127,7 +141,9 @@ def verify_transaction_evidence(transaction_hash, receipt, block, explorer_logs)
         if log.get("removed") is not False:
             raise LogEvidenceError("REORG_DETECTED: receipt contains a removed log")
         receipt_fingerprints.append(_log_fingerprint(log))
+        receipt_indices.append(_log_index(log))
     explorer_fingerprints = []
+    explorer_indices = []
     verified_logs = []
     for log in explorer_logs:
         if not isinstance(log, dict):
@@ -140,6 +156,7 @@ def verify_transaction_evidence(transaction_hash, receipt, block, explorer_logs)
             raise LogEvidenceError("BLOCK_HASH_MISMATCH: explorer log block number differs from receipt")
         fingerprint = _log_fingerprint(log, explorer=True)
         explorer_fingerprints.append(fingerprint)
+        explorer_indices.append(_log_index(log, explorer=True))
         # WSDA transfers used for accounting are decoded from verified raw data,
         # not from the explorer's optional decoded representation.
         address, data, topics = fingerprint
@@ -153,6 +170,8 @@ def verify_transaction_evidence(transaction_hash, receipt, block, explorer_logs)
                 {"name": "value", "value": str(int(data, 16))},
             ]}
         verified_logs.append(verified)
+    if sorted(receipt_indices) != sorted(explorer_indices):
+        raise LogEvidenceError("RECEIPT_MISMATCH: explorer log indices do not match canonical receipt")
     if sorted(receipt_fingerprints) != sorted(explorer_fingerprints):
         raise LogEvidenceError("RECEIPT_MISMATCH: explorer logs do not match receipt (canonical receipt differs)")
     return verified_logs
