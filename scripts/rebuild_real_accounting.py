@@ -19,7 +19,7 @@ ROUTER=os.getenv("SIDRA_ROUTER_ADDRESS","0x35cAC72Db00e8dAC0e4f7F8A0F53D339E0cC2
 CHAIN=97453
 ZERO="0x"+"0"*40
 OUT=Path("accounting_evidence"); OUT.mkdir(exist_ok=True)
-THREAD_STATE=local(); REQ_LOCK=Lock(); REQ=0
+THREAD_STATE=local(); REQ_LOCK=Lock(); REQ=0; RETRIES=0
 LOG_FETCH_ATTEMPTS=3
 TRANSFER_TOPIC="0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef"
 CACHE_DIR=OUT / "verified_cache"
@@ -46,6 +46,8 @@ def fetch_router_logs(transaction_hash):
                     and all(isinstance(item, dict) for item in page["items"])):
                 break
             if attempt + 1 < LOG_FETCH_ATTEMPTS:
+                with REQ_LOCK: RETRIES += 1
+                print(f"ACCOUNTING_RETRY log_page attempt={attempt + 1}", flush=True)
                 time.sleep(2**attempt)
         else:
             code = "LOG_FETCH_INCOMPLETE" if items or params or page is not None else "LOG_FETCH_NULL"
@@ -273,7 +275,7 @@ def _retry_delay(response, attempt):
 
 
 def get(path,params=None):
-    global REQ
+    global REQ, RETRIES
     if not hasattr(THREAD_STATE,"session"):
         session=requests.Session()
         session.headers.update({"User-Agent":"sda-real-accounting-readonly/2.0","Accept":"application/json"})
@@ -290,10 +292,14 @@ def get(path,params=None):
                 return response.json()
             if n == 5:
                 response.raise_for_status()
+            with REQ_LOCK: RETRIES += 1
+            print(f"ACCOUNTING_RETRY explorer_http status={response.status_code} attempt={n + 1}", flush=True)
             delay = _retry_delay(response, n)
-        except (requests.Timeout, requests.ConnectionError, requests.exceptions.JSONDecodeError):
+        except (requests.Timeout, requests.ConnectionError, requests.exceptions.JSONDecodeError) as exc:
             if n == 5:
                 raise
+            with REQ_LOCK: RETRIES += 1
+            print(f"ACCOUNTING_RETRY explorer_exception type={type(exc).__name__} attempt={n + 1}", flush=True)
         time.sleep(delay)
 
 def paged(path,params=None):
@@ -344,6 +350,7 @@ def fetch_transaction_detail(transaction_hash):
 
 
 def rpc(method,params):
+    global RETRIES
     retryable_statuses = {429, 500, 502, 503, 520, 521, 522, 523, 524}
     for attempt in range(6):
         response = None
@@ -364,10 +371,14 @@ def rpc(method,params):
             elif attempt == 5:
                 response.raise_for_status()
             else:
+                with REQ_LOCK: RETRIES += 1
+                print(f"ACCOUNTING_RETRY rpc_http method={method} status={response.status_code} attempt={attempt + 1}", flush=True)
                 delay = _retry_delay(response, attempt)
-        except (requests.Timeout, requests.ConnectionError, requests.exceptions.JSONDecodeError):
+        except (requests.Timeout, requests.ConnectionError, requests.exceptions.JSONDecodeError) as exc:
             if attempt == 5:
                 raise
+            with REQ_LOCK: RETRIES += 1
+            print(f"ACCOUNTING_RETRY rpc_exception method={method} type={type(exc).__name__} attempt={attempt + 1}", flush=True)
         if attempt < 5:
             time.sleep(delay)
     raise RuntimeError(f"RPC {method} returned null after bounded retries")
@@ -1071,7 +1082,8 @@ def main():
         "best_trade":max(closed,key=lambda x:Decimal(x["net_pnl_sda"])) if closed else None,
         "worst_trade":min(closed,key=lambda x:Decimal(x["net_pnl_sda"])) if closed else None}
     report={"schema_version":2,"wallet":WALLET,"chain_id":CHAIN,"source":"Sidra Blockscout REST API v2 + read-only JSON-RPC eth_call",
-        "raw_evidence_sha256":raw_sha,"retrieval":evidence["meta"],
+        "raw_evidence_sha256":raw_sha,"retrieval":{**evidence["meta"],"retry_attempts":RETRIES,"request_count":REQ},
+        "retry_attempts":RETRIES,
         "blockchain_range":{"first_timestamp":min(dates) if dates else None,"latest_timestamp":max(dates) if dates else None,
             "first_block":min(blocks) if blocks else None,"latest_block":max(blocks) if blocks else None},
         "counts":{"normal_transactions":len(txs),"token_transfers":len(transfers),"internal_transactions":len(internal),
