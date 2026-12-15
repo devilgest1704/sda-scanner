@@ -69,6 +69,19 @@ jobs:
                   repo,
                   run_id: run.id,
                 });
+                await new Promise((resolve) => setTimeout(resolve, 15000));
+                const { data: refreshedRun } = await github.rest.actions.getWorkflowRun({
+                  owner,
+                  repo,
+                  run_id: run.id,
+                });
+                if (refreshedRun.status === "in_progress") {
+                  core.warning(`Normal cancellation did not stop run ${run.id}; escalating to force-cancel.`);
+                  await github.request(
+                    "POST /repos/{owner}/{repo}/actions/runs/{run_id}/force-cancel",
+                    { owner, repo, run_id: run.id }
+                  );
+                }
                 break;
               }
             }
