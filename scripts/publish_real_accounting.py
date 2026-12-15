@@ -52,27 +52,145 @@ def eligible(snapshot, report, now):
     )
 
 
+def _existing_verified_state(now):
+    """Retain metadata only for the last snapshot previously published as verified."""
+    try:
+        snapshot = _read(SNAPSHOT)
+    except (OSError, ValueError):
+        snapshot = None
+    try:
+        previous = _read(HEALTH)
+    except (OSError, ValueError):
+        previous = {}
+    if not isinstance(previous, dict):
+        previous = {}
+    digest = snapshot_digest(snapshot) if isinstance(snapshot, dict) else None
+    previously_verified = bool(
+        isinstance(snapshot, dict)
+        and snapshot.get("bot_reconciliation_status") == "COMPLETE"
+        and isinstance(snapshot.get("validation"), dict)
+        and snapshot["validation"].get("router_evidence_verified") is True
+        and snapshot["validation"].get("cash_reconciliation_zero") is True
+        and timestamp(snapshot.get("generated_at")) is not None
+        and (
+            previous.get("snapshot_sha256") == digest
+            or previous.get("last_verified_generated_at") == snapshot.get("generated_at")
+        )
+    )
+    if not previously_verified:
+        return previous, None
+    block = (snapshot.get("blockchain_range") or {}).get("latest_block")
+    return previous, {
+        "last_verified_generated_at": snapshot.get("generated_at"),
+        "last_verified_block": block,
+        "snapshot_sha256": digest,
+        "snapshot_generated_at": snapshot.get("generated_at"),
+    }
+
+
+def _write_failure_diagnostics(now, category, snapshot=None, report=None, reason=None):
+    snapshot = snapshot if isinstance(snapshot, dict) else {}
+    report = report if isinstance(report, dict) else {}
+    validation = snapshot.get("validation") if isinstance(snapshot.get("validation"), dict) else {}
+    unresolved = list(snapshot.get("bot_unresolved_transactions") or [])
+    for key in ("detail_fetch_errors", "log_fetch_errors"):
+        errors = validation.get(key)
+        if isinstance(errors, dict):
+            unresolved.extend(str(tx) for tx in errors)
+    unresolved = sorted(set(str(tx) for tx in unresolved))
+    diagnostic = {
+        "schema_version": 1,
+        "attempt_at": now.isoformat(),
+        "workflow_run_id": os.environ.get("GITHUB_RUN_ID"),
+        "code_sha": os.environ.get("GITHUB_SHA"),
+        "failure_category": category,
+        "failure_reason": str(reason or category)[:2000],
+        "affected_transaction_hashes": unresolved,
+        "missing_evidence": {
+            "detail_fetch_errors": validation.get("detail_fetch_errors") or {},
+            "log_fetch_errors": validation.get("log_fetch_errors") or {},
+            "router_evidence_verified": validation.get("router_evidence_verified"),
+            "all_pagination_exhausted": validation.get("all_pagination_exhausted"),
+        },
+        "retry_attempts": report.get("retry_attempts", validation.get("retry_attempts")),
+        "cash_reconciliation_delta": report.get(
+            "cash_reconciliation_delta", snapshot.get("cash_reconciliation_delta")
+        ),
+        "bot_reconciliation_status": snapshot.get("bot_reconciliation_status"),
+        "full_wallet_reconciliation_status": report.get(
+            "full_wallet_reconciliation_status", report.get("reconciliation_status")
+        ),
+        "unresolved_transactions": unresolved,
+    }
+    _write(EVIDENCE / "failed_rebuild_diagnostics.json", diagnostic)
+    return diagnostic
+
+
 def publish(outcome, now=None):
     now = now or datetime.now(UTC)
-    health = {"schema_version": 1, "status": "DEGRADED", "updated_at": now.isoformat(),
-              "snapshot_sha256": None, "snapshot_generated_at": None,
-              "reason": "rebuild in progress" if outcome == "start" else "rebuild incomplete or failed"}
+    previous, verified = _existing_verified_state(now)
+    health = dict(previous)
+    health.update(
+        schema_version=1,
+        status="DEGRADED",
+        updated_at=now.isoformat(),
+        latest_rebuild_attempt_at=now.isoformat(),
+        latest_rebuild_status="IN_PROGRESS" if outcome == "start" else "INCOMPLETE",
+        latest_rebuild_failure_reason=None if outcome == "start" else "REBUILD_INCOMPLETE",
+        latest_rebuild_unresolved_transactions=[],
+        reason="rebuild in progress" if outcome == "start" else "rebuild incomplete or failed",
+    )
+    if verified:
+        health.update(verified)
+    else:
+        health.setdefault("snapshot_sha256", None)
+        health.setdefault("snapshot_generated_at", None)
+
     complete = False
+    candidate = {}
+    report = {}
     if outcome == "success":
         try:
-            snapshot = _read(EVIDENCE / "candidate_accounting_state.json")
+            candidate = _read(EVIDENCE / "candidate_accounting_state.json")
             report = _read(EVIDENCE / "real_accounting_report.json")
         except (OSError, ValueError) as exc:
             health["reason"] = f"rebuild diagnostics unavailable: {type(exc).__name__}: {exc}"
+            health["latest_rebuild_failure_reason"] = "REBUILD_DIAGNOSTICS_UNAVAILABLE"
         else:
-            if eligible(snapshot, report, now):
-                _write(SNAPSHOT, snapshot)
-                health.update(status="COMPLETE", snapshot_sha256=snapshot_digest(snapshot),
-                              snapshot_generated_at=snapshot["generated_at"], reason=None)
+            if eligible(candidate, report, now):
+                _write(SNAPSHOT, candidate)
+                digest = snapshot_digest(candidate)
+                health.update(
+                    status="COMPLETE",
+                    snapshot_sha256=digest,
+                    snapshot_generated_at=candidate["generated_at"],
+                    last_verified_generated_at=candidate["generated_at"],
+                    last_verified_block=(candidate.get("blockchain_range") or {}).get("latest_block"),
+                    latest_rebuild_status="COMPLETE",
+                    latest_rebuild_failure_reason=None,
+                    latest_rebuild_unresolved_transactions=[],
+                    reason=None,
+                )
                 complete = True
-    _write(HEALTH, health)
-    return complete
+            else:
+                health["reason"] = "candidate accounting snapshot failed completeness validation"
+                health["latest_rebuild_failure_reason"] = "CANDIDATE_VALIDATION_FAILED"
 
+    if complete:
+        _write(HEALTH, health)
+        return True
+
+    if outcome != "start":
+        diagnostic = _write_failure_diagnostics(
+            now,
+            health.get("latest_rebuild_failure_reason") or "REBUILD_INCOMPLETE",
+            candidate,
+            report,
+            health.get("reason"),
+        )
+        health["latest_rebuild_unresolved_transactions"] = diagnostic["unresolved_transactions"]
+    _write(HEALTH, health)
+    return False
 
 if __name__ == "__main__":
     if len(sys.argv) != 2 or sys.argv[1] not in {"start", "success", "failure"}:
