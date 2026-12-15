@@ -12,12 +12,14 @@ import real_pnl_stats
 import real_trading_config as cfg
 
 _CACHE={"at":0.0,"data":None}
+_ACCOUNTING_HEALTH={}
 _CACHE_TTL=60.0
 _ORIGINAL_FETCH_WALLET_SNAPSHOT=rb._fetch_wallet_snapshot
 _WSDA=str(cfg.WSDA_ADDRESS).lower()
 
 def clear_cache():
     _CACHE.update({"at":0.0,"data":None})
+    _ACCOUNTING_HEALTH.clear()
 
 def _log(message):
     print(f"[REAL_TELEGRAM] {message}")
@@ -30,6 +32,9 @@ def _accounting_is_current(dashboard, accounting):
         return False
     try:
         health=rb._remote_json(dashboard,"real_accounting_sync_health.json")
+        if isinstance(health,dict):
+            _ACCOUNTING_HEALTH.clear()
+            _ACCOUNTING_HEALTH.update(health)
         return real_accounting_health.sync_health(accounting,health,now,20*60)[0]
     except Exception as exc:
         _log(f"Blockchain sync health unavailable: {type(exc).__name__}: {exc}")
@@ -41,6 +46,11 @@ def _use_last_verified_values(data):
     accounting=data["state"]
     validation=accounting.get("validation") or {}
     data["accounting_current"]=False
+    data["accounting_health_status"]=_ACCOUNTING_HEALTH.get("status","DEGRADED")
+    data["accounting_latest_rebuild_status"]=_ACCOUNTING_HEALTH.get("latest_rebuild_status","UNKNOWN")
+    data["accounting_latest_rebuild_attempt_at"]=_ACCOUNTING_HEALTH.get("latest_rebuild_attempt_at")
+    data["accounting_latest_rebuild_failure_reason"]=_ACCOUNTING_HEALTH.get("latest_rebuild_failure_reason")
+    data["accounting_last_verified_generated_at"]=_ACCOUNTING_HEALTH.get("last_verified_generated_at")
     data["realized_pnl"]=rb._finite_number(accounting.get("realized_pnl_sda"))
     data["open_pnl"]=rb._finite_number(accounting.get("open_pnl_sda"))
     data["total_pnl"]=rb._finite_number(accounting.get("total_pnl_sda"))
@@ -262,6 +272,8 @@ def _build_dashboard_data(dashboard):
     try:
         accounting_health=rb._remote_json(dashboard,"real_accounting_sync_health.json")
         accounting_health=accounting_health if isinstance(accounting_health,dict) else {}
+        _ACCOUNTING_HEALTH.clear()
+        _ACCOUNTING_HEALTH.update(accounting_health)
     except Exception as exc:
         _log(f"Accounting rebuild health unavailable: {type(exc).__name__}: {exc}")
         accounting_health={}
