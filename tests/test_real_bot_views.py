@@ -114,6 +114,7 @@ def isolated_views(monkeypatch):
         pytest.fail(f"unexpected HTTP {method} in REAL view unit test")
 
     monkeypatch.setattr(requests.Session, "request", unexpected_http)
+    monkeypatch.setattr(rb, "_remote_json", lambda _dashboard, _path: {})
     views.clear_cache()
     yield
     views.clear_cache()
