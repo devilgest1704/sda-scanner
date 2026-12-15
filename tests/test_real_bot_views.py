@@ -536,3 +536,39 @@ def test_accounting_status_reports_bot_and_full_wallet_separately():
     assert "Blockchain sync: COMPLETE" in lines
     assert "BOT reconciliation: COMPLETE" in lines
     assert "FULL WALLET reconciliation: INCOMPLETE" in lines
+
+
+
+def test_last_verified_open_pnl_requires_every_live_position_mark():
+    views._ACCOUNTING_HEALTH.clear()
+    views._ACCOUNTING_HEALTH.update({
+        "status": "DEGRADED",
+        "latest_rebuild_status": "IN_PROGRESS",
+        "full_wallet_reconciliation_status": "INCOMPLETE",
+    })
+    accounting = {
+        "realized_pnl_sda": "157.17",
+        "open_pnl_sda": "12.00",
+        "total_pnl_sda": "169.17",
+        "validation": {"open_positions_valued": True},
+    }
+    data = {
+        "state": accounting,
+        "positions": [
+            {"value_sda": 40.0, "pnl_sda": 10.0},
+            {"value_sda": None, "pnl_sda": None},
+        ],
+    }
+
+    partial = views._use_last_verified_values(data)
+    assert partial["realized_pnl"] == 157.17
+    assert partial["open_complete"] is False
+    assert partial["open_pnl"] is None
+    assert partial["total_pnl"] is None
+    assert partial["total_partial"] is True
+
+    data["positions"][1].update(value_sda=22.0, pnl_sda=2.0)
+    complete = views._use_last_verified_values(data)
+    assert complete["open_complete"] is True
+    assert complete["open_pnl"] == 12.0
+    assert complete["total_pnl"] == 169.17
