@@ -116,7 +116,44 @@ def _collector_failure():
          if "Error:" in line or "Exception:" in line),
         category,
     )
-    return category, error_line[:1000]
+    if "HTTPError" in error_line:
+        error_type = "HTTPError"
+    elif "ReadTimeout" in error_line or "Timeout" in error_line:
+        error_type = "Timeout"
+    elif "ConnectionError" in error_line:
+        error_type = "ConnectionError"
+    else:
+        error_type = "collector failure"
+    # Never copy raw request URLs or response bodies into persistent diagnostics.
+    return category, f"{category}: {error_type}"
+
+
+def _safe_error_map(values):
+    if not isinstance(values, dict):
+        return {}
+    safe = {}
+    for tx, error in values.items():
+        message = str(error).lower()
+        if "429" in message:
+            code = "HTTP_429"
+        elif "521" in message:
+            code = "HTTP_521"
+        elif "timeout" in message:
+            code = "TIMEOUT"
+        elif "log_fetch_null" in message:
+            code = "LOG_FETCH_NULL"
+        elif "log_fetch_incomplete" in message:
+            code = "LOG_FETCH_INCOMPLETE"
+        elif "receipt_mismatch" in message:
+            code = "RECEIPT_MISMATCH"
+        elif "block_hash_mismatch" in message:
+            code = "BLOCK_HASH_MISMATCH"
+        elif "reorg_detected" in message:
+            code = "REORG_DETECTED"
+        else:
+            code = "FETCH_FAILED"
+        safe[str(tx)] = code
+    return safe
 
 
 def _write_failure_diagnostics(now, category, snapshot=None, report=None, reason=None):
@@ -161,8 +198,8 @@ def _write_failure_diagnostics(now, category, snapshot=None, report=None, reason
         "collector_error": str(reason or category)[:1000],
         "affected_transaction_hashes": unresolved,
         "missing_evidence": {
-            "detail_fetch_errors": validation.get("detail_fetch_errors") or report.get("detail_fetch_errors") or {},
-            "log_fetch_errors": validation.get("log_fetch_errors") or report.get("log_fetch_errors") or {},
+            "detail_fetch_errors": _safe_error_map(validation.get("detail_fetch_errors") or report.get("detail_fetch_errors") or {}),
+            "log_fetch_errors": _safe_error_map(validation.get("log_fetch_errors") or report.get("log_fetch_errors") or {}),
             "router_evidence_verified": validation.get("router_evidence_verified"),
             "all_pagination_exhausted": validation.get("all_pagination_exhausted"),
             "ledger_discrepancies": discrepancies,
