@@ -81,7 +81,14 @@ def _accounting_state():
         "wallet_value_sda": "351.3082603369996777960878570",
         "wallet_value_complete": False,
         "native_balance_sda": "120.499217823303884285",
-        "wallet_valuation": {"valued_assets_count": 31, "total_assets_count": 32},
+        "wallet_valuation": {
+            "valued_assets_count": 31,
+            "total_assets_count": 32,
+            "unpriced_assets": [
+                {"token": "JOINIT", "contract": "0x" + "a" * 40, "quantity": "1"},
+                {"token": "NXS", "contract": "0x" + "b" * 40, "quantity": "1"},
+            ],
+        },
         "realized_pnl_sda": "32.56109105665811362536319366",
         "open_pnl_sda": "-4.214418385660792369",
         "total_pnl_sda": "28.34667267099732125636319366",
@@ -175,7 +182,8 @@ def test_cached_telegram_values_are_labeled_stale_when_sync_degrades(portfolio_d
 def test_main_menu_uses_bot_pnl_and_wallet_total_separately(built_data):
     text = views._main_text(built_data)
     assert "🤖 REAL TRADING 🟢" in text
-    assert "Portfolio 296.63 SDA" in text
+    assert "Portfolio ≥296.63 SDA" in text
+    assert "2 unpriced" in text
     assert "Bot PnL +28.35 SDA" in text
     assert "Open PnL -4.21 SDA" in text
     assert "Realized +32.56 SDA" in text
@@ -189,7 +197,8 @@ def test_portfolio_contains_only_nine_blockchain_fifo_positions(built_data):
         assert symbol in text
     assert "Tracked wallet total 296.6285 SDA" in text
     assert "Native SDA 120.4992 SDA" in text
-    assert "HAQ" not in text and "PINE" not in text and "JOINIT" not in text
+    assert "HAQ" not in text and "PINE" not in text
+    assert "JOINIT" in text and "NXS" in text
     assert len(built_data["positions"]) == 9
     assert "XEN 18.86 SDA -1.23" in text
 
@@ -233,9 +242,9 @@ def test_external_pine_and_unpriced_assets_do_not_make_bot_pnl_partial(built_dat
     assert built_data["realized_partial"] is False
     assert built_data["total_partial"] is False
     assert built_data["open_complete"] is True
-    assert built_data["portfolio_complete"] is True
-    assert "(partial)" not in views._main_text(built_data)
-    assert "Wallet valuation partial" not in views._stats_text(built_data)
+    assert built_data["portfolio_complete"] is False
+    assert "2 unpriced" in views._main_text(built_data)
+    assert "Unpriced assets: 2" in views._stats_text(built_data)
 
 
 def test_unreconciled_bot_transaction_keeps_partial_and_reports_exact_hash(monkeypatch, portfolio_dashboard):
@@ -269,7 +278,8 @@ def test_legacy_real_wallet_and_statistics_reports_use_the_same_state(portfolio_
     dashboard = portfolio_dashboard
     expected_main, _ = views.render_view(dashboard, "main", refresh=True)
     expected_stats, _ = views.render_view(dashboard, "stats", refresh=True)
-    assert "Portfolio 296.63 SDA" in expected_main
+    assert "Portfolio ≥296.63 SDA" in expected_main
+    assert "2 unpriced" in expected_main
     assert real_wallet_market_fix.real_trading_report(dashboard) == expected_main
     assert real_wallet_market_fix.real_statistics_report(dashboard) == expected_stats
     assert position_action_v20._real_statistics_report(dashboard) == expected_stats

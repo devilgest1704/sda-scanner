@@ -813,6 +813,17 @@ def _build_bot_report(dashboard):
     snapshot = _fetch_wallet_snapshot() if source != "unavailable" else {
         "wallet_address": _wallet_address(), "native_sda": None, "holdings": [],
         "token_balances_loaded": False, "market_complete": False, "errors": []}
+    try:
+        accounting = dashboard.load("real_accounting_state.json", {})
+    except Exception:
+        accounting = {}
+    accounting = accounting if isinstance(accounting, dict) else {}
+    accounting_valuation = accounting.get("wallet_valuation")
+    accounting_valuation = accounting_valuation if isinstance(accounting_valuation, dict) else {}
+    accounting_unpriced = [
+        item for item in (accounting_valuation.get("unpriced_assets") or [])
+        if isinstance(item, dict)
+    ]
     marks, snapshot = _position_marks(dashboard, positions, snapshot) if source != "unavailable" else ([], snapshot)
     ledger_fresh = source == "authoritative" and not _ledger_freshness_warning(state, worker_state)
     if not ledger_fresh:
@@ -835,9 +846,20 @@ def _build_bot_report(dashboard):
     native = snapshot.get("native_sda")
     market_complete = (snapshot.get("token_balances_loaded", False)
                        and market_count == token_count)
-    portfolio_complete = (source == "authoritative" and native is not None
-                           and market_complete)
-    portfolio = native + token_total if native is not None else None
+    accounting_portfolio = _finite_number(accounting.get("wallet_value_sda"))
+    accounting_native = _finite_number(accounting.get("native_balance_sda"))
+    if source == "authoritative" and accounting_portfolio is not None:
+        portfolio = accounting_portfolio
+        native = accounting_native
+        portfolio_complete = accounting.get("wallet_value_complete") is True
+        valued_assets = 1 + int(accounting_valuation.get("valued_assets_count") or 0)
+        total_assets = 1 + int(accounting_valuation.get("total_assets_count") or 0)
+        market_count = valued_assets
+        token_count = total_assets
+    else:
+        portfolio_complete = (source == "authoritative" and native is not None
+                               and market_complete)
+        portfolio = native + token_total if native is not None else None
     lines = ["🤖 REAL TRADING " + ("🟢" if _status(worker_state) == "🟢 LIVE" else
                                   "🟡" if _status(worker_state) == "🟡 DRY RUN" else
                                   "🔴" if "DISABLED" in _status(worker_state) else "⚪")]
@@ -845,6 +867,8 @@ def _build_bot_report(dashboard):
         f"💰 Portfolio  {portfolio:.2f} SDA" if portfolio_complete else
         f"💰 Portfolio  ≥{portfolio:.2f} SDA ({market_count}/{token_count})"
     ) if portfolio is not None else "💰 Portfolio  unavailable"
+    if accounting_unpriced:
+        portfolio_line += f" • {len(accounting_unpriced)} unpriced"
     lines += ["", portfolio_line,
               f"📈 Total PnL  {total_pnl:+.2f} SDA" if total_pnl is not None else "📈 Total PnL  unavailable",
               f"Open PnL  {open_pnl:+.2f} SDA" if open_pnl is not None else "Open PnL  unavailable",
