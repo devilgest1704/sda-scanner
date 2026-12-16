@@ -10,7 +10,6 @@ import os
 import socket
 import uuid
 from contextlib import contextmanager
-from tools.timestamp_freshness import parse_utc_timestamp, age_seconds
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -21,6 +20,7 @@ import real_wallet_reconciliation as wallet_reconciliation
 import v30_pump_hunter as strategy
 from tools.paper_quote_quality import entry_gate as quote_gate
 from tools.temporal_recovery_buy import evaluate_tp4
+from tools.timestamp_freshness import parse_utc_timestamp
 from tools.v32_hourly_macd import paper_macd_veto
 
 STATE=Path("real_buy_signal_state.json")
