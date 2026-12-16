@@ -397,3 +397,25 @@ def test_unverified_position_count_does_not_claim_position_limit(env, monkeypatc
     assert "REAL BUY: UNVERIFIED" in text
     assert "POSITION LIMIT" not in text
     assert telegram_home.real_capacity(env.dashboard) is None
+
+
+
+def test_fresh_scanner_with_no_fresh_token_quotes_is_not_data_stale(env, monkeypatch):
+    # The scanner and both upstream sources are current, but the latest
+    # on-chain transaction/quote is old. This is NO SIGNAL, not API outage.
+    rows = _rows(_row("OLD", "NO", 42, phase="NO"))
+    rows[0]["decision"]["data_age_sec"] = 900
+    text = _home(env, monkeypatch, rows)
+    assert "Market source: HEALTHY" in text
+    assert "BUY data: FRESH" in text
+    assert "BUY signal: NO QUALIFYING SIGNAL" in text
+    assert "REAL BUY: NO SIGNAL" in text
+    assert "DATA STALE" not in text
+
+
+def test_naive_or_future_scanner_cycle_is_stale(env, monkeypatch):
+    rows = _rows(_row("OLD", "NO", 42, phase="NO"))
+    rows.updated_at = "2026-12-16T23:59:59"
+    assert telegram_home._scanner_stale(rows)
+    rows.updated_at = (datetime.now(timezone.utc) + timedelta(seconds=60)).isoformat()
+    assert telegram_home._scanner_stale(rows)
