@@ -404,6 +404,7 @@ def _scanner_diagnostic_lines(diagnostics):
         f"BUY data: {diagnostics['buy_data']} (scanner/API freshness; {diagnostics['fresh_quotes']}/{diagnostics['quote_count']} token quotes within {int(MAX_AGE_SECONDS)}s)",
         f"BUY signal: {diagnostics['buy_signal']}",
         f"REAL capacity: {diagnostics['admission']} | {diagnostics['capacity_detail']}",
+        f"REAL admission: {diagnostics['admission']} | {diagnostics['capacity_detail']}",
         f"REAL positions: {diagnostics['positions']}",
         f"Wallet sync: {diagnostics['wallet_sync']} | native SDA: "
         f"{_sda(_n(diagnostics['native_sda'])) if diagnostics['native_sda'] is not None else 'UNVERIFIED'}",
