@@ -215,7 +215,12 @@ def test_pending_buy_is_pending(env, monkeypatch):
 
 def test_stale_scanner_shows_data_stale_without_counts_or_candidate(env, monkeypatch):
     rows = _rows(_row("ACV", "BUY", 89, blocked=False, phase="CONFIRMATION"), age_seconds=3600)
-    text = _home(env, monkeypatch, rows)
+    _set_signals(env, rows)
+    env.files["real_buy_signal_state.json"]["updated_at"] = (
+        datetime.now(timezone.utc) - timedelta(hours=1)).isoformat()
+    monkeypatch.setattr(telegram_home, "scanner_candidates", lambda _d: rows)
+    monkeypatch.setattr(telegram_home.real_bot_views, "_get_data", lambda _d: None)
+    text = telegram_home.home_text(env.dashboard)
     assert "BUY data: STALE" in text
     assert "BUY-ready" not in text and "WATCH" not in text and "ACV" not in text
     assert "⚪ REAL BUY: DATA STALE" in text
