@@ -86,15 +86,16 @@ def _record_source_unavailable(error, now=None):
     return state, should_alert
 
 
-def _record_source_recovered(now=None, latest_transaction_at=None):
+def _record_source_recovered(now=None, latest_transaction_at=None, api_fetch_at=None):
     state = _read_source_state()
     recovered = state.get("source_health") == "SOURCE_UNAVAILABLE"
     stamp = (now or now_utc()).isoformat()
+    api_stamp = (api_fetch_at or now or now_utc()).isoformat()
     state.update({
         "source_health": "HEALTHY",
         "updated_at": stamp,
         "last_attempt_at": stamp,
-        "last_successful_api_fetch_at": stamp,
+        "last_successful_api_fetch_at": api_stamp,
         "last_market_observation_at": stamp,
         "last_successful_market_at": stamp,
         "last_onchain_transaction_at": latest_transaction_at,
@@ -545,7 +546,7 @@ try:
     market_data["tokens"] = tokens
 
     save_market_data(market_data)
-    if _record_source_recovered(now=datetime.fromisoformat(market_observed_at), latest_transaction_at=latest_transaction_at):
+    if _record_source_recovered(now=datetime.fromisoformat(market_observed_at), latest_transaction_at=latest_transaction_at, api_fetch_at=observed_at):
         _send_market_alert("✅ Market source recovered")
 
     active_tokens = sum(
