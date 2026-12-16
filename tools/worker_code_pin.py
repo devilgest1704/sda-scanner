@@ -17,6 +17,8 @@ import urllib.request
 from datetime import datetime, timezone
 from pathlib import Path
 
+from tools.timestamp_freshness import age_seconds
+
 TEST_WORKFLOW = "real-bridge-tests.yml"
 CODE_SUFFIXES = (".py", ".sh", ".yml", ".yaml")
 CODE_NAMES = {"requirements.txt", "vercel.json"}
@@ -235,14 +237,8 @@ def _read_json(root, name):
 
 
 def _freshness(value, max_age=900):
-    try:
-        stamp = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
-        if stamp.tzinfo is None:
-            stamp = stamp.replace(tzinfo=timezone.utc)
-        age = (datetime.now(timezone.utc) - stamp.astimezone(timezone.utc)).total_seconds()
-        return age >= 0 and age <= max_age
-    except (TypeError, ValueError, OverflowError):
-        return False
+    age = age_seconds(value)
+    return age is not None and age <= max_age
 
 
 def write_status(cwd=None, output=STATUS_FILE):
@@ -278,8 +274,14 @@ def write_status(cwd=None, output=STATUS_FILE):
     lane = _read_json(root, "strategy_lab/lane_research_state.json")
 
     whale_stamp = whale.get("last_successful_whale_at") or whale.get("updated_at")
-    market_data_stamp = (market_source.get("last_successful_market_at")
-                         or market_data.get("updated_at"))
+    market_api_fetch_stamp = (market_source.get("last_successful_api_fetch_at")
+                              or market_source.get("last_successful_market_at")
+                              or market_data.get("updated_at"))
+    market_observation_stamp = (market_source.get("last_market_observation_at")
+                                or market_source.get("last_successful_market_at")
+                                or market_data.get("updated_at"))
+    last_onchain_transaction_stamp = (market_source.get("last_onchain_transaction_at")
+                                      or market_data.get("last_onchain_transaction_at"))
     market_analysis_stamp = market.get("updated_at")
     whale_health = whale.get("whale_source_health")
     if whale_health != "SOURCE_UNAVAILABLE":
@@ -288,7 +290,7 @@ def write_status(cwd=None, output=STATUS_FILE):
     if market_source_health == "SOURCE_UNAVAILABLE":
         market_health = "SOURCE_UNAVAILABLE"
     else:
-        market_health = ("HEALTHY" if _freshness(market_data_stamp) and _freshness(market_analysis_stamp)
+        market_health = ("HEALTHY" if _freshness(market_api_fetch_stamp) and _freshness(market_analysis_stamp)
                          else "STALE")
     sell_protection, sell_stamp, sell_evaluated, sell_total = sell_health_snapshot(ledger, bridge)
     reconciliation_stamp = (wallet_sync.get("lastSuccessfulReconciliation")
@@ -309,7 +311,10 @@ def write_status(cwd=None, output=STATUS_FILE):
         "last_successful_scan_at": paper.get("updated_at"),
         "last_paper_evaluation_at": paper.get("updated_at"),
         "last_successful_whale_at": whale_stamp,
-        "last_successful_market_at": market_data_stamp,
+        "last_successful_api_fetch_at": market_api_fetch_stamp,
+        "last_market_observation_at": market_observation_stamp,
+        "last_onchain_transaction_at": last_onchain_transaction_stamp,
+        "last_successful_market_at": market_observation_stamp,
         "last_successful_market_analysis_at": market_analysis_stamp,
         "last_real_sell_evaluation_at": sell_stamp,
         "last_real_reconciliation_at": reconciliation_stamp,
