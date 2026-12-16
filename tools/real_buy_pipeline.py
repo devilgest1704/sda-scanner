@@ -36,7 +36,9 @@ def now():
 def initial_state():
     return {"schema_version":VERSION,"updated_at":now().isoformat(),"history":{},
             "temporal_history":{},"signal_history":{},"cooldowns":{},"risk_circuit":{},
-            "buy_ready":{},"consumed_signal_ids":[],"claims":{},"market_data_status":"UNKNOWN"}
+            "buy_ready":{},"consumed_signal_ids":[],"claims":{},"market_data_status":"UNKNOWN",
+            "last_buy_evaluation_at":None,"last_scanner_cycle_at":None,
+            "last_executable_quote_at":None}
 
 def _json_clean(value):
     if isinstance(value, float) and not math.isfinite(value):
@@ -125,7 +127,14 @@ def _required_state(path):
     return state
 
 def _save_updated(state,path):
-    state["updated_at"]=now().isoformat()
+    stamp=now().isoformat()
+    state["updated_at"]=stamp
+    state["last_buy_evaluation_at"]=stamp
+    state["last_scanner_cycle_at"]=stamp
+    # The current gate validates an on-chain transaction quote, not an
+    # executable DEX quote. Keep this unset until an actual read-only
+    # executable quote timestamp is supplied by the quote provider.
+    state.setdefault("last_executable_quote_at",None)
     save_state(state,path)
 
 def _reconcile_claims(state,real):
