@@ -53,7 +53,8 @@ def get_json(url, params=None):
                 continue
             response.raise_for_status()
             return response.json()
-        except (requests.Timeout, requests.ConnectionError, requests.ChunkedEncodingError) as exc:
+        except (requests.Timeout, requests.ConnectionError,
+                requests.exceptions.ChunkedEncodingError) as exc:
             if attempt >= HTTP_MAX_ATTEMPTS:
                 raise
             delay = _http_retry_delay(attempt)
