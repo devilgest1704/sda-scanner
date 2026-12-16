@@ -2,7 +2,7 @@
 Single entry model: ignition -> confirmation -> breakout.
 Entry and exit logic are intentionally separated.
 """
-import hashlib, inspect, json, os
+import hashlib, inspect, json, os, math
 from datetime import datetime, timezone, timedelta
 from tools.v32_hourly_macd import paper_macd_veto
 from tools.paper_loss_circuit import paper_entry_risk_gate
@@ -314,7 +314,6 @@ def decision(address,a,ws=None,persist=True,ignore_consumed_signal=False):
     buy=gate["buy"]
     # V31 profit-first BUY-only gate (paper trading). Preserve every V30 exit.
     # Missing, nonfinite or negative age fails closed.
-    import math
     v31_age_ok=(isinstance(data_age,(int,float)) and not isinstance(data_age,bool)
                 and math.isfinite(data_age) and 0<=data_age<=300)
     v31_trades_ok=(isinstance(c.get("trades"),(int,float))
