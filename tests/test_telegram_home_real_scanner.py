@@ -248,8 +248,8 @@ def test_whale_source_failure_fails_closed_and_recovers_automatically(env, monke
     env.files.pop("market_source_state.json")
     env.worker = {**env.worker, "market_source_health": "STALE"}
     worker_degraded = _home(env, monkeypatch, rows)
-    assert "BUY data: UNAVAILABLE" in worker_degraded
-    assert "REAL BUY: DATA UNAVAILABLE" in worker_degraded
+    assert "BUY data: STALE" in worker_degraded
+    assert "REAL BUY: DATA STALE" in worker_degraded
 
 
 def test_market_source_failure_fails_closed_and_recovers_automatically(env, monkeypatch):
@@ -329,10 +329,14 @@ def test_trading_strategy_modules_unchanged_by_presentation():
 
 
 
-def test_stale_worker_heartbeat_blocks_buy_even_with_fresh_wallet_snapshot(env):
+def test_stale_worker_heartbeat_blocks_buy_even_with_fresh_wallet_snapshot(env, monkeypatch):
     env.worker["updated_at"] = (datetime.now(timezone.utc) - timedelta(minutes=20)).isoformat()
     _set_state(env, _state(count=8))
-    _rows, real, diagnostics = telegram_home._scanner_inputs(env.dashboard)
+    rows = _rows(_row("XEN", "WATCH"))
+    _set_signals(env, rows)
+    monkeypatch.setattr(telegram_home, "scanner_candidates", lambda _d: rows)
+    scanner_rows, real, diagnostics = telegram_home._scanner_inputs(env.dashboard)
+    assert scanner_rows == rows
     assert real is None
     assert diagnostics["buy_data"] == "FRESH"
     assert diagnostics["admission"] == "UNVERIFIED"
