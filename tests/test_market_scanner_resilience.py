@@ -64,15 +64,21 @@ def test_transient_error_retries_and_marks_source_healthy(monkeypatch, tmp_path,
 
 
 @pytest.mark.parametrize("rows", [[], [_fresh_trade("2026-10-07T15:05:14+00:00")]])
-def test_empty_or_stale_response_preserves_snapshot_and_blocks_buy(monkeypatch, tmp_path, rows):
+def test_empty_or_old_trade_response_keeps_api_healthy_and_preserves_market_snapshot(monkeypatch, tmp_path, rows):
     _prepare(monkeypatch, tmp_path)
     previous = Path("market_data.json").read_bytes()
     monkeypatch.setattr("requests.get", Mock(return_value=_response(200, rows)))
-    with pytest.raises(SystemExit) as raised:
-        _run_scanner()
-    assert raised.value.code == 75
+    _run_scanner()
     assert Path("market_data.json").read_bytes() == previous
-    assert json.loads(Path("market_source_state.json").read_text())["source_health"] == "SOURCE_UNAVAILABLE"
+    state = json.loads(Path("market_source_state.json").read_text())
+    assert state["source_health"] == "HEALTHY"
+    assert state["last_successful_api_fetch_at"]
+    assert state["last_successful_market_at"] == state["updated_at"]
+    assert state.get("last_market_observation_at") is None
+    if rows:
+        assert state["last_onchain_transaction_at"] == "2026-10-07T15:05:14+00:00"
+    else:
+        assert state.get("last_onchain_transaction_at") is None
 
 
 def test_exhausted_transient_error_preserves_data_and_exits_nonzero(monkeypatch, tmp_path):
