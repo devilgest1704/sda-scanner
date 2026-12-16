@@ -67,6 +67,7 @@ def _candidate(symbol, status, score, m15, flow, blocked=True, phase="WATCH"):
     return {"address": "0x" + symbol.lower().ljust(40, "0")[:40], "symbol": symbol, "status": status,
             "decision": {"pump_score": score, "m15": m15, "net_1h": flow, "real_buy_ready": False,
                          "pump_phase": phase, "m1h": 1.0, "volume_1h": 900, "trades_1h": 12, "buy_ratio": 1.4,
+                         "data_age_sec": 30,
                          "real_buy_reason": "waiting for flow confirmation"}}
 
 
@@ -78,7 +79,8 @@ def _rows(*rows, age_seconds=30):
 
 def _real(positions=8, max_positions=10, deployed=160.0, cap=300.0, next_buy=30.0, pending=0,
           held=(), paper_held=(), paper_full=False):
-    return {"positions": positions, "max_positions": max_positions, "deployed": deployed, "cap": cap,
+    return {"positions": positions, "reserved_positions": positions + pending,
+            "max_positions": max_positions, "deployed": deployed, "cap": cap,
             "available": max(0.0, cap - deployed), "next_buy": next_buy, "pending": pending,
             "held": set(held), "paper_held": set(paper_held), "paper_full": paper_full}
 
