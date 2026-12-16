@@ -247,6 +247,42 @@ def test_external_pine_and_unpriced_assets_do_not_make_bot_pnl_partial(built_dat
     assert "Unpriced assets: 2" in views._stats_text(built_data)
 
 
+def test_current_verified_bot_pnl_survives_missing_live_marks(portfolio_dashboard, monkeypatch):
+    state = portfolio_dashboard.load("real_accounting_state.json", {})
+    state["generated_at"] = datetime.now(timezone.utc).isoformat()
+    health = {
+        "schema_version": 1,
+        "status": "COMPLETE",
+        "updated_at": state["generated_at"],
+        "snapshot_generated_at": state["generated_at"],
+        "snapshot_sha256": real_accounting_health.snapshot_digest(state),
+    }
+    monkeypatch.setattr(rb, "_remote_json", lambda _dashboard, _path: health)
+    monkeypatch.setattr(views, "_tracked_wallet_snapshot", lambda _accounting, _dashboard=None: {
+        "native_sda": 120.499217823303884285,
+        "token_balances_loaded": True,
+        "holdings": [{"address": p["token"], "symbol": p["symbol"]}
+                     for p in state["open_positions"]],
+        "tracked_expected_count": len(state["open_positions"]),
+        "tracked_missing_contracts": [],
+        "market_complete": False,
+    })
+
+    data = views._build_dashboard_data(portfolio_dashboard)
+
+    assert data["accounting_current"] is True
+    assert data["portfolio_complete"] is False
+    assert data["portfolio_unpriced_count"] == 2
+    assert data["open_complete"] is False
+    assert data["open_pnl"] == pytest.approx(-4.214418385660792369)
+    assert data["total_pnl"] == pytest.approx(28.34667267099732125636319366)
+    assert data["total_partial"] is True
+    text = views._main_text(data)
+    assert "Bot PnL +28.35 SDA (partial)" in text
+    assert "Open PnL -4.21 SDA (partial)" in text
+    assert "2 unpriced" in text
+
+
 def test_unreconciled_bot_transaction_keeps_partial_and_reports_exact_hash(monkeypatch, portfolio_dashboard):
     state = portfolio_dashboard.load("real_accounting_state.json", {})
     state["bot_reconciliation_status"] = "INCOMPLETE"
