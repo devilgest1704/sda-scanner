@@ -95,18 +95,18 @@ def _record_source_recovered(now=None, latest_transaction_at=None, api_fetch_at=
                          if market_observation_at else state.get("last_market_observation_at"))
     previous_transaction = parse_timestamp(state.get("last_onchain_transaction_at"))
     incoming_transaction = parse_timestamp(latest_transaction_at)
-    if previous_transaction is not None and (
-        incoming_transaction is None or incoming_transaction < previous_transaction
-    ):
-        latest_transaction_at = previous_transaction.isoformat()
+    transaction_candidates = [stamp for stamp in (previous_transaction, incoming_transaction)
+                              if stamp is not None]
+    latest_transaction_at = (max(transaction_candidates).isoformat()
+                             if transaction_candidates else None)
     state.update({
         "source_health": "HEALTHY",
         "updated_at": stamp,
         "last_attempt_at": stamp,
         "last_successful_api_fetch_at": api_stamp,
         "last_market_observation_at": observation_stamp,
-        "last_successful_market_at": stamp,
-        "last_onchain_transaction_at": latest_transaction_at or state.get("last_onchain_transaction_at"),
+        "last_successful_market_at": observation_stamp,
+        "last_onchain_transaction_at": latest_transaction_at,
         "failure_count": 0,
         "last_error": None,
         "last_error_http_status": None,
