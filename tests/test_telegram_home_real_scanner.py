@@ -366,9 +366,11 @@ def test_stale_token_quotes_are_separate_from_fresh_scan_and_capacity(env, monke
                   "real_positions_total": 8, "real_positions_evaluated": 8,
                   "code_integrity": "OK"}
     text = _home(env, monkeypatch, _rows(row))
-    assert "BUY data: STALE (0/1 quotes within 300s)" in text
-    assert "REAL admission: AVAILABLE" in text
-    assert "REAL BUY: DATA STALE" in text
+    assert "BUY data: FRESH" in text
+    assert "0/1 token quotes within 300s" in text
+    assert "BUY signal: NO QUALIFYING SIGNAL" in text
+    assert "REAL capacity: AVAILABLE" in text
+    assert "REAL BUY: NO SIGNAL" in text
     assert "REAL SELL: ACTIVE (8 evaluated)" in text
 
 
