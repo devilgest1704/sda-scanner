@@ -77,7 +77,7 @@ def _valid_claim(signal_id,claim):
         and all(isinstance(claim.get(key),str) and bool(claim[key])
                 for key in ("token","worker_id","claim_id"))
         and stamp(claim.get("claimed_at")) is not None
-        and stamp(claim.get("expires_at")) is not None
+        and stamp(claim.get("expires_at"), allow_future=True) is not None
         and isinstance(claim.get("position_sda"),(int,float))
         and not isinstance(claim.get("position_sda"),bool)
         and math.isfinite(claim["position_sda"]) and claim["position_sda"]>0)
@@ -96,7 +96,7 @@ def load_state(path=STATE):
             or any(not isinstance(v,dict) for v in state["temporal_history"].values())
             or any(not isinstance(v,list) or any(not isinstance(item,dict) for item in v) for v in state["signal_history"].values())
             or any(not isinstance(v,dict) for v in state["buy_ready"].values())
-            or any(not isinstance(k,str) or stamp(v) is None for k,v in state["cooldowns"].items())
+            or any(not isinstance(k,str) or stamp(v, allow_future=True) is None for k,v in state["cooldowns"].items())
             or any(not isinstance(v,str) or not v for v in state["consumed_signal_ids"])
             or not isinstance(state.get("claims",{}),dict)
             or any(not _valid_claim(key,value) for key,value in state.get("claims",{}).items())
@@ -107,11 +107,8 @@ def load_state(path=STATE):
     except (OSError,ValueError,TypeError):
         return None,"REAL_SIGNAL_STATE_UNREADABLE"
 
-def stamp(value):
-    d=parse_utc_timestamp(value)
-    if d is None or age_seconds(d) is None:
-        return None
-    return d
+def stamp(value, *, allow_future=False):
+    return parse_utc_timestamp(value, reject_future=not allow_future)
 
 def signal_identity(token,quote_at):
     observed=stamp(quote_at)
@@ -174,7 +171,7 @@ def _claim_block(state,signal_id,token,at):
             continue
         if previous["status"] in ("BROADCAST_PENDING","UNKNOWN"):
             return "ALREADY_CLAIMED"
-        if previous["status"]=="CLAIMED" and stamp(previous["expires_at"])>at:
+        if previous["status"]=="CLAIMED" and stamp(previous["expires_at"], allow_future=True)>at:
             return "ALREADY_CLAIMED"
     return None
 
@@ -182,7 +179,7 @@ def _reserved_real(state,real,at):
     reserved=copy.deepcopy(real)
     for claim in state["claims"].values():
         active=(claim["status"] in ("BROADCAST_PENDING","UNKNOWN")
-            or (claim["status"]=="CLAIMED" and stamp(claim["expires_at"])>at))
+            or (claim["status"]=="CLAIMED" and stamp(claim["expires_at"], allow_future=True)>at))
         token=claim["token"]
         if active and token not in reserved["positions"] and token not in reserved["pending_buys"]:
             reserved["pending_buys"][token]={"position_sda":claim["position_sda"]}
@@ -292,7 +289,7 @@ def evaluate_candidate(token,analysis,state,real_state,at=None,sync_health=None)
     state["temporal_history"]=dict(list(state["temporal_history"].items())[-5000:])
     market=_market_gates(token,analysis,signal,temporal,at)
     market_block=market["blocked"]
-    until=stamp(state["cooldowns"].get(token)); cooldown=bool(until and until>at)
+    until=stamp(state["cooldowns"].get(token), allow_future=True); cooldown=bool(until and until>at)
     try: daily=float(real_state.get("daily_realized_pnl_sda") or 0)
     except (ValueError,TypeError): daily=float("-inf")
     risk_block=not math.isfinite(daily) or daily<=-float(cfg.MAX_DAILY_LOSS_SDA)
@@ -389,7 +386,7 @@ def _begin_execution(reservation,state_path):
     with state_lock(state_path):
         state=_required_state(state_path)
         claim=_owned_claim(state,reservation)
-        if claim["status"]!="CLAIMED" or stamp(claim["expires_at"])<=now():
+        if claim["status"]!="CLAIMED" or stamp(claim["expires_at"], allow_future=True)<=now():
             raise RuntimeError("REAL_CLAIM_NOT_EXECUTABLE")
         real=real_trader.load_state()
         if reservation["token"] in real["positions"] or reservation["token"] in real["pending_buys"]:
