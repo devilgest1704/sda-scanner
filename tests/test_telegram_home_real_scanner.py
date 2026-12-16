@@ -419,3 +419,19 @@ def test_naive_or_future_scanner_cycle_is_stale(env, monkeypatch):
     assert telegram_home._scanner_stale(rows)
     rows.updated_at = (datetime.now(timezone.utc) + timedelta(seconds=60)).isoformat()
     assert telegram_home._scanner_stale(rows)
+
+
+
+def test_qualifying_buy_signal_remains_visible_when_real_capacity_is_full(env, monkeypatch):
+    _set_state(env, _state(count=10, cost=1))
+    rows = _rows(_row("ACV", "NO", 89, blocked=True, phase="CONFIRMATION"))
+    _set_signals(env, rows)
+    signal = env.files["real_buy_signal_state.json"]["buy_ready"][rows[0]["address"].lower()]
+    signal.update(ready=False, signal_qualifying=True, reason="REAL_POSITION_LIMIT")
+    monkeypatch.setattr(telegram_home, "scanner_candidates", lambda _d: rows)
+    monkeypatch.setattr(telegram_home.real_bot_views, "_get_data", lambda _d: None)
+    text = telegram_home.home_text(env.dashboard)
+    assert "BUY signal: QUALIFYING" in text
+    assert "REAL capacity: POSITION LIMIT" in text
+    assert "REAL BUY: BLOCKED" in text
+    assert "REAL BUY: READY" not in text
