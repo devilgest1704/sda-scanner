@@ -91,8 +91,14 @@ def _record_source_recovered(now=None, latest_transaction_at=None, api_fetch_at=
     recovered = state.get("source_health") == "SOURCE_UNAVAILABLE"
     stamp = (now or now_utc()).isoformat()
     api_stamp = (api_fetch_at or now or now_utc()).isoformat()
-    observation_stamp = ((market_observation_at or now).isoformat()
-                         if (market_observation_at or now) else state.get("last_market_observation_at"))
+    observation_stamp = (market_observation_at.isoformat()
+                         if market_observation_at else state.get("last_market_observation_at"))
+    previous_transaction = parse_timestamp(state.get("last_onchain_transaction_at"))
+    incoming_transaction = parse_timestamp(latest_transaction_at)
+    if previous_transaction is not None and (
+        incoming_transaction is None or incoming_transaction < previous_transaction
+    ):
+        latest_transaction_at = previous_transaction.isoformat()
     state.update({
         "source_health": "HEALTHY",
         "updated_at": stamp,
