@@ -278,7 +278,8 @@ def _scanner_inputs(dashboard):
     whale_stale = _scanner_stale(whale_rows)
     whale_stale = whale_stale or whale_health == "STALE"
     market_state = dashboard.load("market_source_state.json", {})
-    market_stamp = ((market_state or {}).get("last_successful_market_at")
+    market_stamp = ((market_state or {}).get("last_successful_api_fetch_at")
+                    or (market_state or {}).get("last_successful_market_at")
                     or (market_state or {}).get("updated_at")) if isinstance(market_state, dict) else None
     market_rows = ScannerRows()
     market_rows.updated_at = market_stamp
