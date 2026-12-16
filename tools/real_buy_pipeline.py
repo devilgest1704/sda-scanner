@@ -306,12 +306,15 @@ def evaluate_candidate(token,analysis,state,real_state,at=None,sync_health=None)
     if exists: reasons.append("REAL_POSITION_OR_PENDING_BUY")
     if not cap_ok: reasons.append(cap_reason)
     ready=not(market_block or cooldown or risk_block or duplicate or exists or not cap_ok)
-    result={"ready":ready,"reason":"READY" if ready else ";".join(reasons),"token":token,
+    signal_qualifying=not market_block
+    result={"ready":ready,"signal_qualifying":signal_qualifying,
+        "reason":"READY" if ready else ";".join(reasons),"token":token,
         "signal_id":signal_id,"signal":signal,"temporal":temporal,"cooldown_active":cooldown,
         "risk_circuit":{"blocked":risk_block,"daily_realized_pnl_sda":daily,
                         "daily_loss_limit_sda":cfg.MAX_DAILY_LOSS_SDA},
         "capacity":capacity,"capacity_reason":cap_reason,"at":at.isoformat()}
-    state["buy_ready"][token]={"ready":ready,"reason":result["reason"],"signal_id":signal_id,
+    state["buy_ready"][token]={"ready":ready,"signal_qualifying":signal_qualifying,
+        "reason":result["reason"],"signal_id":signal_id,
         "at":result["at"],"capacity":capacity,"temporal":temporal}
     state["risk_circuit"]={"blocked":risk_block,"daily_realized_pnl_sda":daily,
         "limit_sda":cfg.MAX_DAILY_LOSS_SDA,"updated_at":at.isoformat()}
@@ -348,13 +351,15 @@ def _prepare_scan(tokens,execute,state_path):
             blocked=_claim_block(state,signal_id,token,at)
             if blocked:
                 actions.append({"token":token,"status":blocked,"signal_id":signal_id})
-                state["buy_ready"][token]={"ready":False,"reason":blocked,"signal_id":signal_id,"at":at.isoformat()}
+                state["buy_ready"][token]={"ready":False,"signal_qualifying":None,
+                    "reason":blocked,"signal_id":signal_id,"at":at.isoformat()}
                 continue
             result=evaluate_candidate(token,row,state,_reserved_real(state,real,at),sync_health=sync_health)
             if not result["ready"]:
                 continue
             if signal_id is None or result["signal_id"]!=signal_id:
-                state["buy_ready"][token]={"ready":False,"reason":"SIGNAL_IDENTITY_MISMATCH","at":at.isoformat()}
+                state["buy_ready"][token]={"ready":False,"signal_qualifying":None,
+                    "reason":"SIGNAL_IDENTITY_MISMATCH","at":at.isoformat()}
                 continue
             if not execute or len(reservations)>=MAX_BUYS_PER_SCAN:
                 ready+=1
@@ -362,7 +367,8 @@ def _prepare_scan(tokens,execute,state_path):
                 continue
             cap_ok,cap_reason,_capacity_data=_capacity(_reserved_real(state,real,at),_read_sync_health())
             if not cap_ok:
-                state["buy_ready"][token]={"ready":False,"reason":cap_reason,"signal_id":signal_id,"at":at.isoformat()}
+                state["buy_ready"][token]={"ready":False,"signal_qualifying":True,
+                    "reason":cap_reason,"signal_id":signal_id,"at":at.isoformat()}
                 actions.append({"token":token,"status":cap_reason,"signal_id":signal_id})
                 continue
             ready+=1
