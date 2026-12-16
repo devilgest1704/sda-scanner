@@ -1,7 +1,10 @@
 import json
+import time
 from datetime import datetime, timezone
+from email.utils import parsedate_to_datetime
 from decimal import Decimal
 from concurrent.futures import ThreadPoolExecutor, as_completed
+from random import uniform
 import requests
 
 EXPLORER_API = "https://ledger.sidrachain.com/api/v2"
@@ -17,8 +20,12 @@ MAX_TXS = 50
 ROUTER_MAX_TXS = 30
 SAMPLE_COUNT = 8
 ROUTER_SAMPLE_COUNT = 5
-TIMEOUT = 6
+TIMEOUT = (3, 6)
 RPC_TIMEOUT = 8
+HTTP_MAX_ATTEMPTS = 3
+HTTP_RETRY_BASE_SECONDS = 0.5
+HTTP_MAX_RETRY_DELAY_SECONDS = 10.0
+HTTP_RETRYABLE_STATUSES = {408, 425, 429, 500, 502, 503, 504, 520, 521, 522, 523, 524}
 DISCOVERY_FILE = "sidra_swap_discovery.json"
 LIQUIDITY_FILE = "liquidity_data.json"
 
@@ -31,9 +38,51 @@ def now():
 
 
 def get_json(url, params=None):
-    r = session.get(url, params=params or {}, timeout=TIMEOUT)
-    r.raise_for_status()
-    return r.json()
+    for attempt in range(1, HTTP_MAX_ATTEMPTS + 1):
+        response = None
+        try:
+            response = session.get(url, params=params or {}, timeout=TIMEOUT)
+            if response.status_code in HTTP_RETRYABLE_STATUSES:
+                if attempt >= HTTP_MAX_ATTEMPTS:
+                    response.raise_for_status()
+                delay = _http_retry_delay(attempt, response)
+                if delay is None:
+                    response.raise_for_status()
+                print(f"Explorer retry: HTTP {response.status_code}, attempt {attempt}/{HTTP_MAX_ATTEMPTS}")
+                time.sleep(delay)
+                continue
+            response.raise_for_status()
+            return response.json()
+        except (requests.Timeout, requests.ConnectionError, requests.ChunkedEncodingError) as exc:
+            if attempt >= HTTP_MAX_ATTEMPTS:
+                raise
+            delay = _http_retry_delay(attempt)
+            print(f"Explorer retry: {type(exc).__name__}, attempt {attempt}/{HTTP_MAX_ATTEMPTS}")
+            time.sleep(delay)
+    raise RuntimeError("Explorer request retry loop exhausted")
+
+
+def _http_retry_delay(attempt, response=None):
+    delay = min(HTTP_MAX_RETRY_DELAY_SECONDS, HTTP_RETRY_BASE_SECONDS * 2 ** (attempt - 1))
+    delay = min(HTTP_MAX_RETRY_DELAY_SECONDS, delay + uniform(0, delay / 4))
+    if response is None:
+        return delay
+    raw = response.headers.get("Retry-After")
+    if not isinstance(raw, str) or not raw.strip():
+        return delay
+    try:
+        requested = max(0.0, float(raw.strip()))
+    except (TypeError, ValueError):
+        try:
+            retry_at = parsedate_to_datetime(raw)
+            if retry_at.tzinfo is None:
+                retry_at = retry_at.replace(tzinfo=timezone.utc)
+            requested = max(0.0, (retry_at - datetime.now(timezone.utc)).total_seconds())
+        except (TypeError, ValueError, OverflowError):
+            return delay
+    if requested > HTTP_MAX_RETRY_DELAY_SECONDS:
+        return None
+    return max(delay, requested)
 
 
 def load_json(path, default):
