@@ -290,8 +290,8 @@ def write_status(cwd=None, output=STATUS_FILE):
     if market_source_health == "SOURCE_UNAVAILABLE":
         market_health = "SOURCE_UNAVAILABLE"
     else:
-        market_health = ("HEALTHY" if _freshness(market_api_fetch_stamp) and _freshness(market_analysis_stamp)
-                         else "STALE")
+        market_health = "HEALTHY" if _freshness(market_api_fetch_stamp) else "STALE"
+    market_analysis_health = "HEALTHY" if _freshness(market_analysis_stamp) else "STALE"
     sell_protection, sell_stamp, sell_evaluated, sell_total = sell_health_snapshot(ledger, bridge)
     reconciliation_stamp = (wallet_sync.get("lastSuccessfulReconciliation")
                              or ledger.get("lastSuccessfulReconciliation")
@@ -329,6 +329,7 @@ def write_status(cwd=None, output=STATUS_FILE):
         "last_lane_research_update_at": lane.get("updated_at") or lane.get("last_run_at"),
         "data_source_health": {"market": market_health, "whale": whale_health},
         "market_source_health": market_health,
+        "market_analysis_health": market_analysis_health,
         "whale_source_health": whale_health,
         "real_sell_protection": sell_protection,
         "real_positions_evaluated": sell_evaluated,
@@ -351,7 +352,7 @@ def write_status(cwd=None, output=STATUS_FILE):
     if status["health"] == "CODE_SHA_DRIFT" or sell_protection != "ACTIVE":
         status["worker_health"] = "CRITICAL_FAILURE"
     elif (reconciliation_health != "ACTIVE" or whale_health != "HEALTHY"
-          or market_health != "HEALTHY"):
+          or market_health != "HEALTHY" or market_analysis_health != "HEALTHY"):
         status["worker_health"] = "BUY_DATA_DEGRADED"
     else:
         status["worker_health"] = "HEALTHY"
