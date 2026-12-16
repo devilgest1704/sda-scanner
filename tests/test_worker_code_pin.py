@@ -180,7 +180,15 @@ class WorkerCodePinTests(unittest.TestCase):
         self.assertEqual(status["last_market_observation_at"], old_observation)
         self.assertEqual(status["last_onchain_transaction_at"], old_observation)
         self.assertEqual(status["last_successful_market_at"], old_observation)
+        self.assertEqual(status["market_analysis_health"], "HEALTHY")
 
+        write(self.root, "market_analysis.json", json.dumps({"updated_at": old_observation}))
+        status = pin.write_status(cwd=self.root)
+        self.assertEqual(status["market_source_health"], "HEALTHY")
+        self.assertEqual(status["market_analysis_health"], "STALE")
+        self.assertEqual(status["worker_health"], "BUY_DATA_DEGRADED")
+
+        write(self.root, "market_analysis.json", json.dumps({"updated_at": stamp}))
         write(self.root, "market_source_state.json", json.dumps({
             "source_health": "SOURCE_UNAVAILABLE", "last_successful_market_at": stamp,
             "last_error_http_status": 521}))
