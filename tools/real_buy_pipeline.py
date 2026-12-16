@@ -10,6 +10,7 @@ import os
 import socket
 import uuid
 from contextlib import contextmanager
+from tools.timestamp_freshness import parse_utc_timestamp, age_seconds
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -105,11 +106,10 @@ def load_state(path=STATE):
         return None,"REAL_SIGNAL_STATE_UNREADABLE"
 
 def stamp(value):
-    if not isinstance(value,str): return None
-    try:
-        d=datetime.fromisoformat(value)
-        return d.astimezone(UTC) if d.tzinfo else None
-    except ValueError: return None
+    d=parse_utc_timestamp(value)
+    if d is None or age_seconds(d) is None:
+        return None
+    return d
 
 def signal_identity(token,quote_at):
     observed=stamp(quote_at)
@@ -214,7 +214,8 @@ def _capacity(real, sync_health=None):
 
 def _market_gates(token, analysis, signal, temporal, at):
     age=signal["data_age_sec"]; trades=signal["trades_1h"]
-    age_ok=isinstance(age,(int,float)) and not isinstance(age,bool) and math.isfinite(age) and 0<=age<=300
+    age_ok=(isinstance(age,(int,float)) and not isinstance(age,bool)
+            and math.isfinite(age) and 0<=age<=300)
     trades_ok=isinstance(trades,(int,float)) and not isinstance(trades,bool) and math.isfinite(trades) and trades>=12
     early_ok=(age_ok and isinstance(trades,(int,float)) and 8<=trades<12
         and float(signal["volume_1h"] or 0)>=500 and float(signal["flow_1h"] or 0)>=200
@@ -246,7 +247,8 @@ def _market_gates(token, analysis, signal, temporal, at):
 def _current_signal(analysis,scored,at=None):
     c,score,quality,delta_impulse,phase=scored
     age=c.get("data_age_sec")
-    fresh=isinstance(age,(int,float)) and not isinstance(age,bool) and math.isfinite(age) and age<=strategy.MAX_ENTRY_DATA_AGE_SEC
+    fresh=(isinstance(age,(int,float)) and not isinstance(age,bool)
+           and math.isfinite(age) and 0<=age<=strategy.MAX_ENTRY_DATA_AGE_SEC)
     snapshot=min(20,max(0,
         max(0,float(c.get("m1") or 0))*0.8
         + max(0,float(c.get("m15") or 0))*0.8

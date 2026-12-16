@@ -11,6 +11,7 @@ from tools.temporal_recovery_buy import evaluate_paper as temporal_recovery_sign
 from tools.temporal_recovery_buy import evaluate_tp4 as strict_temporal_signal
 import paper_swing_sell_v2 as paper_v2
 import paper_champion_config
+from tools.timestamp_freshness import age_seconds
 
 VERSION="V30.17-CONFIRMED-FLOW-PAPER"
 PAPER_TP4 = os.environ.get("SDA_PAPER_TP4", "0") == "1"
@@ -52,14 +53,7 @@ def n(v,d=0.0):
 def now(): return datetime.now(timezone.utc).isoformat()
 
 def data_age_seconds(value):
-    if not value:
-        return None
-    try:
-        dt=datetime.fromisoformat(str(value).replace("Z","+00:00"))
-        if dt.tzinfo is None: dt=dt.replace(tzinfo=timezone.utc)
-        return max(0.0,(datetime.now(timezone.utc)-dt).total_seconds())
-    except Exception:
-        return None
+    return age_seconds(value)
 
 _RUNTIME=None
 def load_state():
@@ -281,7 +275,8 @@ def decision(address,a,ws=None,persist=True,ignore_consumed_signal=False):
     entry_score=agent_cfg["entry_score"]; min_quality=agent_cfg["quality"]; min_impulse=agent_cfg["impulse"]
     min_buy_ratio=agent_cfg["buy_ratio"]; min_trades=agent_cfg["trades"]
     data_age=c.get("data_age_sec")
-    data_fresh_for_entry=isinstance(data_age,(int,float)) and data_age<=MAX_ENTRY_DATA_AGE_SEC
+    data_fresh_for_entry=(isinstance(data_age,(int,float)) and not isinstance(data_age,bool)
+                          and math.isfinite(data_age) and 0<=data_age<=MAX_ENTRY_DATA_AGE_SEC)
     snapshot_impulse=min(20,max(0,
         max(0,c["m1"])*0.8 + max(0,c["m15"])*0.8 +
         max(0,c["flow15"])/100 + min(4,c["trades"]/5) +

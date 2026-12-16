@@ -9,6 +9,7 @@ import requests
 from tools.market_history_integrity import append_transaction, compact_history
 from tools.market_source_http import SupabaseSourceError, fetch_rows
 from tools.worker_code_pin import sell_protection_text
+from tools.timestamp_freshness import parse_utc_timestamp, age_seconds
 
 
 # ============================================================
@@ -85,7 +86,7 @@ def _record_source_unavailable(error, now=None):
     return state, should_alert
 
 
-def _record_source_recovered(now=None):
+def _record_source_recovered(now=None, latest_transaction_at=None):
     state = _read_source_state()
     recovered = state.get("source_health") == "SOURCE_UNAVAILABLE"
     stamp = (now or now_utc()).isoformat()
@@ -93,7 +94,10 @@ def _record_source_recovered(now=None):
         "source_health": "HEALTHY",
         "updated_at": stamp,
         "last_attempt_at": stamp,
+        "last_successful_api_fetch_at": stamp,
+        "last_market_observation_at": stamp,
         "last_successful_market_at": stamp,
+        "last_onchain_transaction_at": latest_transaction_at,
         "failure_count": 0,
         "last_error": None,
         "last_error_http_status": None,
@@ -198,24 +202,7 @@ def save_market_data(data):
 # ============================================================
 
 def parse_timestamp(value):
-    if not value:
-        return None
-
-    try:
-        text = str(value)
-
-        if text.endswith("Z"):
-            text = text[:-1] + "+00:00"
-
-        dt = datetime.fromisoformat(text)
-
-        if dt.tzinfo is None:
-            dt = dt.replace(tzinfo=timezone.utc)
-
-        return dt.astimezone(timezone.utc)
-
-    except Exception:
-        return None
+    return parse_utc_timestamp(value)
 
 
 def now_utc():
@@ -261,7 +248,8 @@ def normalize_transaction(tx):
         timestamp = parse_timestamp(tx.get("tx_timestamp"))
         tx_type = str(tx.get("tx_type") or "").lower()
 
-        if not math.isfinite(price) or not math.isfinite(volume) or price <= 0 or volume < 0 or timestamp is None:
+        if (not math.isfinite(price) or not math.isfinite(volume) or price <= 0
+                or volume < 0 or timestamp is None or age_seconds(timestamp) is None):
             return None
 
         if tx_type not in ("buy", "sell"):
@@ -544,11 +532,20 @@ try:
         if len(history) > MAX_HISTORY_POINTS:
             token_data["transactions"] = history[-MAX_HISTORY_POINTS:]
 
-    market_data["updated_at"] = now_utc().isoformat()
+    latest_transaction_times = [
+        parse_timestamp(tx["timestamp"]) for _, tx in normalized if tx is not None
+    ]
+    latest_transaction_times = [stamp for stamp in latest_transaction_times if stamp is not None]
+    latest_transaction_at = max(latest_transaction_times).isoformat() if latest_transaction_times else None
+    market_observed_at = now_utc().isoformat()
+    market_data["updated_at"] = market_observed_at
+    market_data["last_market_observation_at"] = market_observed_at
+    market_data["last_successful_api_fetch_at"] = observed_at.isoformat()
+    market_data["last_onchain_transaction_at"] = latest_transaction_at
     market_data["tokens"] = tokens
 
     save_market_data(market_data)
-    if _record_source_recovered():
+    if _record_source_recovered(now=datetime.fromisoformat(market_observed_at), latest_transaction_at=latest_transaction_at):
         _send_market_alert("✅ Market source recovered")
 
     active_tokens = sum(

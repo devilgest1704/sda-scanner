@@ -14,6 +14,7 @@ import real_wallet_reconciliation as wallet_reconciliation
 import v30_dashboard_patch as v30_view
 import v30_pump_hunter as shared_strategy
 from tools.paper_quote_quality import MAX_AGE_SECONDS
+from tools.timestamp_freshness import parse_utc_timestamp, age_seconds
 
 SCANNER_LIMIT = 5
 # Same freshness window the shared signal engine applies to entry data.
@@ -95,14 +96,8 @@ def _counts(rows):
 
 
 def _scanner_stale(rows, now=None):
-    try:
-        stamp = datetime.fromisoformat(str(rows.updated_at).replace("Z", "+00:00"))
-    except (AttributeError, TypeError, ValueError):
-        return True
-    if stamp.tzinfo is None:
-        return True
-    age = ((now or datetime.now(timezone.utc)) - stamp).total_seconds()
-    return age > SCANNER_STALE_SECONDS
+    age = age_seconds(rows.updated_at, now=now)
+    return age is None or age > SCANNER_STALE_SECONDS
 
 
 def _sda(value):
@@ -231,13 +226,9 @@ def _metrics(decision):
 def _scanner_inputs(dashboard):
     rows = scanner_candidates(dashboard)
     signal_state = dashboard.load("real_buy_signal_state.json", {})
-    try:
-        signal_stamp = datetime.fromisoformat(str(signal_state.get("updated_at")).replace("Z", "+00:00")) if isinstance(signal_state, dict) else None
-        if signal_stamp is not None and signal_stamp.tzinfo is None:
-            signal_stamp = None
-    except (TypeError, ValueError):
-        signal_stamp = None
-    signal_age = (datetime.now(timezone.utc) - signal_stamp).total_seconds() if signal_stamp else None
+    signal_stamp = (parse_utc_timestamp(signal_state.get("updated_at"))
+                    if isinstance(signal_state, dict) else None)
+    signal_age = age_seconds(signal_stamp) if signal_stamp else None
     signal_valid = (isinstance(signal_state, dict) and signal_state.get("schema_version") == 1
                     and signal_age is not None and signal_age >= 0
                     and isinstance(signal_state.get("buy_ready"), dict))
@@ -296,12 +287,17 @@ def _scanner_inputs(dashboard):
         and math.isfinite(row["decision"]["data_age_sec"])
         and 0 <= row["decision"]["data_age_sec"] <= MAX_AGE_SECONDS
     )
-    if signal_unavailable or whale_unavailable or market_unavailable or not rows:
+    if signal_unavailable or whale_unavailable or market_unavailable:
         buy_data = "UNAVAILABLE"
-    elif signal_stale or _scanner_stale(rows) or whale_stale or market_stale or fresh_quotes == 0:
+    elif signal_stale or _scanner_stale(rows) or whale_stale or market_stale:
         buy_data = "STALE"
     else:
+        # A successful fetch/scanner cycle is not proof of recent trading.
+        # Per-token transaction/quote age remains enforced by the BUY gate;
+        # zero fresh candidates means NO SIGNAL, not a stale API source.
         buy_data = "FRESH"
+    market_source = "DEGRADED" if market_unavailable or market_stale else "HEALTHY"
+    buy_signal = "QUALIFYING" if any(row.get("status") == "BUY" for row in rows) else "NO QUALIFYING SIGNAL"
 
     accounting = dashboard.load("real_accounting_state.json", {})
     sync_health = dashboard.load("real_accounting_sync_health.json", {})
@@ -383,7 +379,9 @@ def _scanner_inputs(dashboard):
         sell_status = "DEGRADED"
 
     return rows, real, {
+        "market_source": market_source,
         "buy_data": buy_data,
+        "buy_signal": buy_signal,
         "fresh_quotes": fresh_quotes,
         "quote_count": len(rows),
         "positions": positions,
@@ -402,10 +400,11 @@ def _scanner_inputs(dashboard):
 def _scanner_diagnostic_lines(diagnostics):
     unpriced = ", ".join(diagnostics["unpriced_names"]) or "none"
     return [
-        f"BUY data: {diagnostics['buy_data']} "
-        f"({diagnostics['fresh_quotes']}/{diagnostics['quote_count']} quotes within {int(MAX_AGE_SECONDS)}s)",
+        f"Market source: {diagnostics['market_source']}",
+        f"BUY data: {diagnostics['buy_data']} (scanner/API freshness; {diagnostics['fresh_quotes']}/{diagnostics['quote_count']} token quotes within {int(MAX_AGE_SECONDS)}s)",
+        f"BUY signal: {diagnostics['buy_signal']}",
+        f"REAL capacity: {diagnostics['admission']} | {diagnostics['capacity_detail']}",
         f"REAL positions: {diagnostics['positions']}",
-        f"REAL admission: {diagnostics['admission']} | {diagnostics['capacity_detail']}",
         f"Wallet sync: {diagnostics['wallet_sync']} | native SDA: "
         f"{_sda(_n(diagnostics['native_sda'])) if diagnostics['native_sda'] is not None else 'UNVERIFIED'}",
         f"BOT accounting: {diagnostics['bot_accounting']}",
