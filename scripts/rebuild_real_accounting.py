@@ -30,6 +30,49 @@ RESTORED_CACHE_DIR=OUT / "restored_cache"
 CACHE_MAX_AGE=timedelta(days=90)
 
 
+def wallet_asset_valuations(priced, open_contracts, ledger_contracts, wsda, retrieved_at):
+    """Enumerate wallet valuation inputs without inventing a missing price."""
+    assets=[]
+    for holding in priced:
+        contract=str(holding.get("contract") or "").lower()
+        quantity=Decimal(str(holding.get("quantity") or "0"))
+        if quantity<=DUST_TOKEN_QUANTITY:
+            category="DUST"
+        elif contract==wsda:
+            category="WSDA"
+        elif contract in open_contracts:
+            category="BOT"
+        elif contract in ledger_contracts:
+            category="MANUAL"
+        else:
+            category="EXTERNAL"
+        if holding.get("spot_value_sda") is not None:
+            status="VERIFIED"
+            price=holding.get("spot_price_sda")
+            value=holding.get("spot_value_sda")
+            failure=None
+        else:
+            status="UNAVAILABLE"
+            price=None
+            value=None
+            failure=holding.get("buy_quote_error") or "no verified spot quote"
+        assets.append({
+            "token":holding.get("symbol") or contract[:10],
+            "contract":contract,
+            "quantity":str(quantity),
+            "decimals":int(holding.get("decimals") or 0),
+            "category":category,
+            "valuation_status":status,
+            "price_sda":str(price) if price is not None else None,
+            "price_timestamp":retrieved_at if status=="VERIFIED" else None,
+            "price_source":"PinetSwap 1 SDA BUY-side reference eth_call" if status=="VERIFIED" else None,
+            "fee_tier":holding.get("buy_quote_fee"),
+            "value_sda":str(value) if value is not None else None,
+            "failure_reason":failure,
+        })
+    return assets
+
+
 class LogEvidenceError(RuntimeError):
     pass
 
@@ -884,6 +927,11 @@ def main():
     wsda_qty=Decimal(holdmap.get(WSDA,{}).get("quantity","0"))
     token_spot=sum((Decimal(str(h["spot_value_sda"])) for h in priced if h.get("spot_value_sda") is not None and h["contract"]!=WSDA),Decimal(0))
     unpriced=[{"token":h["symbol"],"contract":h["contract"],"quantity":h["quantity"],
+        "decimals":int(h.get("decimals") or 0),
+        "valuation_status":"UNAVAILABLE",
+        "price_sda":None,"price_timestamp":None,
+        "price_source":None,"fee_tier":h.get("buy_quote_fee"),
+        "failure_reason":h.get("buy_quote_error") or "no verified spot quote",
         "buy_quote_error":h.get("buy_quote_error")} for h in priced if h["contract"]!=WSDA and h.get("spot_value_sda") is None]
     wallet_value_partial=native_sda+wsda_qty+token_spot
     wallet_value_complete=not unpriced
@@ -1023,6 +1071,8 @@ def main():
     matched_manual_hashes={x["matched_sell_tx"] for x in manual_matches}
     active_open_contracts={x["contract"] for x in open_lots if Decimal(x["quantity"])>DUST_TOKEN_QUANTITY}
     ledger_contracts={str(k).lower() for k in ledger_positions}
+    wallet_assets=wallet_asset_valuations(
+        priced,active_open_contracts,ledger_contracts,WSDA,evidence["meta"]["retrieved_at"])
     historical_buys=sorted(r["hash"] for r in records if r["action"]=="BUY" and ledger_start and str(r["timestamp"])<ledger_start)
     historical_sells=sorted(r["hash"] for r in records if r["action"]=="SELL" and ledger_start and str(r["timestamp"])<ledger_start)
     discrepancies={
@@ -1126,6 +1176,7 @@ def main():
             "native_balance_sda":str(native_sda),"cash_reconciliation_delta_sda":str(cash_delta)},
         "residual_wsda_sda":str(residual_wsda),"current_wallet_value_sda":str(wallet_value_partial),
         "current_wallet_value_complete":wallet_value_complete,"unpriced_assets":unpriced,
+        "wallet_asset_valuations":wallet_assets,
         "external_or_unknown_basis_assets":external_assets,"candidate_external_purchase_pairs":candidate_external_pairs,
         "external_unknown_basis_transfer_hashes":external_unknown_basis_hashes,
         "partial_confirmed_trading_pnl_sda":str(realized_net+open_pnl) if open_pnl is not None else None,
@@ -1219,7 +1270,8 @@ def main():
         "wallet_value_sda":str(wallet_value_partial),"wallet_value_complete":wallet_value_complete,
         "native_balance_sda":str(native_sda),
         "wallet_valuation":{"valued_assets_count":max(0,len(priced)-len(unpriced)),
-            "total_assets_count":len(priced),"unpriced_assets":unpriced},
+            "total_assets_count":len(priced),"unpriced_assets":unpriced,
+            "wallet_assets":wallet_assets},
         # Keep the consumer's strict validation contract in the published
         # BOT snapshot as well as in the richer report. These are evidence-
         # derived values, not permissive defaults.

@@ -61,6 +61,39 @@ def test_wallet_history_missing_pagination_marker_fails(monkeypatch):
         accounting.paged("/addresses/example/transactions")
 
 
+def test_wallet_asset_valuations_distinguish_verified_external_and_unpriced():
+    wsda = "0x" + "1" * 40
+    bot = "0x" + "2" * 40
+    manual = "0x" + "3" * 40
+    external = "0x" + "4" * 40
+    dust = "0x" + "5" * 40
+    priced = [
+        {"contract": wsda, "symbol": "WSDA", "quantity": "12", "decimals": 18,
+         "spot_price_sda": 1, "spot_value_sda": 12},
+        {"contract": bot, "symbol": "BOT", "quantity": "2", "decimals": 18,
+         "spot_price_sda": 3, "spot_value_sda": 6},
+        {"contract": manual, "symbol": "MANUAL", "quantity": "1", "decimals": 18,
+         "spot_price_sda": 4, "spot_value_sda": 4},
+        {"contract": external, "symbol": "EXT", "quantity": "1", "decimals": 18,
+         "spot_price_sda": None, "spot_value_sda": None,
+         "buy_quote_error": "execution reverted"},
+        {"contract": dust, "symbol": "DUST", "quantity": "0.0001", "decimals": 18,
+         "spot_price_sda": 1, "spot_value_sda": 0.0001},
+    ]
+    result = accounting.wallet_asset_valuations(
+        priced, {bot}, {manual}, wsda, "2026-12-16T09:00:00+00:00")
+    by_contract = {item["contract"]: item for item in result}
+    assert by_contract[wsda]["category"] == "WSDA"
+    assert by_contract[wsda]["valuation_status"] == "VERIFIED"
+    assert by_contract[bot]["category"] == "BOT"
+    assert by_contract[manual]["category"] == "MANUAL"
+    assert by_contract[external]["category"] == "EXTERNAL"
+    assert by_contract[external]["valuation_status"] == "UNAVAILABLE"
+    assert by_contract[external]["price_sda"] is None
+    assert by_contract[external]["failure_reason"] == "execution reverted"
+    assert by_contract[dust]["category"] == "DUST"
+
+
 @pytest.mark.parametrize("payload", [None, {"message": "temporary error"}, {"hash": "0xother"}])
 def test_invalid_transaction_detail_is_not_silently_accepted(monkeypatch, payload):
     monkeypatch.setattr(accounting, "get", lambda *args, **kwargs: payload)

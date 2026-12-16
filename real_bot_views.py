@@ -396,14 +396,33 @@ def _build_dashboard_data(dashboard):
     market_count=sum(item.get("market_value_sda") is not None for item in holdings)
     token_total=sum((float(item["market_value_sda"]) for item in holdings
                      if item.get("market_value_sda") is not None),0.0)
-    native=rb._finite_number(snapshot.get("native_sda"))
-    portfolio=native+token_total if native is not None else None
-    expected_count=int(snapshot.get("tracked_expected_count") or 0)
-    portfolio_total_count=1+expected_count
-    portfolio_valued_count=(1 if native is not None else 0)+market_count
-    portfolio_complete=(native is not None and bool(snapshot.get("token_balances_loaded"))
-                        and bool(snapshot.get("market_complete"))
-                        and not snapshot.get("tracked_missing_contracts"))
+    accounting_native=rb._finite_number(accounting.get("native_balance_sda"))
+    accounting_portfolio=rb._finite_number(accounting.get("wallet_value_sda"))
+    accounting_valuation=accounting.get("wallet_valuation")
+    accounting_valuation=accounting_valuation if isinstance(accounting_valuation,dict) else {}
+    accounting_unpriced=[item for item in (accounting_valuation.get("unpriced_assets") or [])
+                         if isinstance(item,dict)]
+    accounting_complete=accounting.get("wallet_value_complete") is True
+    if accounting_current and accounting_portfolio is not None:
+        # The blockchain accounting wallet is the authoritative full-wallet
+        # snapshot.  Its partial value is the only value that may be displayed
+        # as a lower-bound partial portfolio.
+        native=accounting_native
+        portfolio=accounting_portfolio
+        portfolio_total_count=1+int(accounting_valuation.get("total_assets_count") or 0)
+        portfolio_valued_count=1+int(accounting_valuation.get("valued_assets_count") or 0)
+        portfolio_complete=accounting_complete
+    else:
+        native=rb._finite_number(snapshot.get("native_sda"))
+        portfolio=native+token_total if native is not None else None
+        expected_count=int(snapshot.get("tracked_expected_count") or 0)
+        portfolio_total_count=1+expected_count
+        portfolio_valued_count=(1 if native is not None else 0)+market_count
+        portfolio_complete=(native is not None and bool(snapshot.get("token_balances_loaded"))
+                            and bool(snapshot.get("market_complete"))
+                            and not snapshot.get("tracked_missing_contracts"))
+    if "wallet_value_complete" in accounting:
+        portfolio_complete=accounting_complete
     buy_records=[{"symbol":x.get("symbol") or "UNKNOWN","at":x.get("at"),
         "invested_sda":rb._finite_number(x.get("invested_sda")),"tx":x.get("tx"),
         "token":str(x.get("contract") or "").lower()}
@@ -460,6 +479,8 @@ def _build_dashboard_data(dashboard):
         "portfolio_total_count":portfolio_total_count,
         "portfolio_token_value":token_total,
         "portfolio_missing_contracts":snapshot.get("tracked_missing_contracts") or [],
+        "portfolio_unpriced_assets":accounting_unpriced,
+        "portfolio_unpriced_count":len(accounting_unpriced),
         "native_sda":native,"holdings":holdings,
         "bot_reconciliation_status":accounting.get("bot_reconciliation_status"),
         "bot_unresolved_transactions":unresolved,"pnl_model":pnl_model,
@@ -556,6 +577,9 @@ def _main_text(data):
     if data.get("portfolio_value") is None: portfolio="unavailable"
     elif data.get("portfolio_complete"): portfolio=f"{data['portfolio_value']:.2f} SDA"
     else: portfolio=f"≥{data['portfolio_value']:.2f} SDA ({data['portfolio_valued_count']}/{data['portfolio_total_count']})"
+    unpriced=int(data.get("portfolio_unpriced_count") or 0)
+    if unpriced:
+        portfolio += f" • {unpriced} unpriced"
     total=f"{_fmt(data.get('total_pnl'),signed=True)} SDA"
     if data.get("total_pnl") is not None and data.get("total_partial"):total+=" (partial)"
     realized=f"{_fmt(data.get('realized_pnl'),signed=True)} SDA"
@@ -591,6 +615,14 @@ def _portfolio_text(data):
     if not data.get("open_complete"):
         valued=sum(p.get("value_sda") is not None for p in data.get("positions") or [])
         lines.append(f"⚠ Partial PnL: {valued}/{len(data.get('positions') or [])} positions valued")
+    unpriced=data.get("portfolio_unpriced_assets") or []
+    if unpriced:
+        lines += ["",f"⚠ Unpriced assets: {len(unpriced)}"]
+        for asset in unpriced:
+            if isinstance(asset,dict):
+                lines.append(f"• {asset.get('token') or 'UNKNOWN'} "
+                             f"[{str(asset.get('contract') or '')[:10]}] "
+                             f"qty {asset.get('quantity') or '0'} — UNAVAILABLE")
     return "\n".join(lines)
 
 def _date_short(value):
@@ -644,6 +676,9 @@ def _stats_text(data):
     if data.get("bot_unresolved_transactions"):
         lines += ["","⚠ Unreconciled BOT transactions",*data["bot_unresolved_transactions"]]
     if not data.get("portfolio_complete"):lines += ["",f"⚠ Tracked wallet valuation partial: {data.get('portfolio_valued_count',0)}/{data.get('portfolio_total_count',0)} assets"]
+    unpriced=data.get("portfolio_unpriced_assets") or []
+    if unpriced:
+        lines += [f"Unpriced assets: {len(unpriced)}"]
     return "\n".join(lines)
 
 def _sell_v2_text(dashboard):
