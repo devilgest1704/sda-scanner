@@ -41,11 +41,11 @@ def _accounting_is_current(dashboard, accounting):
         return False
 
 
-def _use_last_verified_values(data):
+def _use_last_verified_values(data, accounting_current=False):
     data=dict(data)
     accounting=data["state"]
     validation=accounting.get("validation") or {}
-    data["accounting_current"]=False
+    data["accounting_current"]=accounting_current
     data["accounting_health_status"]=_ACCOUNTING_HEALTH.get("status","DEGRADED")
     data["accounting_latest_rebuild_status"]=_ACCOUNTING_HEALTH.get("latest_rebuild_status","UNKNOWN")
     data["accounting_latest_rebuild_attempt_at"]=_ACCOUNTING_HEALTH.get("latest_rebuild_attempt_at")
@@ -513,7 +513,8 @@ def _build_dashboard_data(dashboard):
             position["value_sda"]=None
             position["pnl_sda"]=None
             position["pnl_pct"]=None
-    return _use_last_verified_values(data) if verified and not accounting_current else data
+    return (_use_last_verified_values(data, accounting_current=accounting_current)
+            if verified and (not accounting_current or not live_open_complete) else data)
 
 def _get_data(dashboard,refresh=False,cache_only=False):
     now=time.monotonic()
