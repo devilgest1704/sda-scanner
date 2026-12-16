@@ -68,7 +68,9 @@ def test_empty_or_old_trade_response_keeps_api_healthy_and_preserves_market_snap
     _prepare(monkeypatch, tmp_path)
     previous = Path("market_data.json").read_bytes()
     monkeypatch.setattr("requests.get", Mock(return_value=_response(200, rows)))
-    _run_scanner()
+    with pytest.raises(SystemExit) as raised:
+        _run_scanner()
+    assert raised.value.code == 0
     assert Path("market_data.json").read_bytes() == previous
     state = json.loads(Path("market_source_state.json").read_text())
     assert state["source_health"] == "HEALTHY"
