@@ -68,6 +68,8 @@ def scanner_candidates(dashboard):
             address, analysis, persist=False, state=signal_state)
         real_signal = ready_map.get(str(address).lower()) if isinstance(ready_map, dict) else None
         ready = isinstance(real_signal, dict) and real_signal.get("ready") is True
+        signal_qualifying = (isinstance(real_signal, dict)
+                             and (real_signal.get("signal_qualifying") is True or ready))
         decision = {
             "pump_score": score, "pump_quality": quality, "pump_change": impulse,
             "pump_phase": phase, "m15": c.get("m15"), "m1h": c.get("m1"),
@@ -80,6 +82,9 @@ def scanner_candidates(dashboard):
         ranked.append({"address": str(address).lower(),
                        "symbol": _symbol(dashboard, address, meta),
                        "status": "BUY" if ready else ("WATCH" if phase == "WATCH" else "NO"),
+                       "signal_qualifying": signal_qualifying,
+                       "real_buy_ready": ready,
+                       "real_buy_reason": real_signal.get("reason") if isinstance(real_signal, dict) else None,
                        "decision": decision})
     ranked.sort(key=lambda row: (
         1 if row["status"] == "BUY" else 0,
@@ -199,9 +204,14 @@ def real_buy_status(rows, real, data_status):
     ready = [row for row in rows if row["status"] == "BUY"]
     if real is not None and real["pending"]:
         return "PENDING", "BUY in flight", ready[0] if ready else None
-    if not ready:
+    qualifying = [row for row in rows if row.get("signal_qualifying") is True
+                  or row.get("status") == "BUY"]
+    if not qualifying:
         return "NO SIGNAL", None, None
-    gates = [(row, real_gate(real, row["address"])) for row in ready]
+    for row in qualifying:
+        if row.get("real_buy_ready") is not True and row.get("status") != "BUY":
+            return "BLOCKED", str(row.get("real_buy_reason") or "REAL admission gate"), row
+    gates = [(row, real_gate(real, row["address"])) for row in qualifying]
     for row, (state, reason) in gates:
         if state == "READY":
             return state, reason, row
@@ -240,6 +250,9 @@ def _scanner_inputs(dashboard):
     for row in rows:
         real_signal = ready_map.get(str(row["address"]).lower()) if isinstance(ready_map, dict) else None
         row["real_buy_ready"] = bool(isinstance(real_signal, dict) and real_signal.get("ready") is True)
+        row["signal_qualifying"] = bool(isinstance(real_signal, dict)
+                                        and (real_signal.get("signal_qualifying") is True
+                                             or row["real_buy_ready"]))
         row["real_buy_reason"] = (real_signal.get("reason") if isinstance(real_signal, dict)
                                   else "REAL signal not evaluated")
         row["status"] = "BUY" if row["real_buy_ready"] else ("WATCH" if str(row["decision"].get("pump_phase") or "NO") == "WATCH" else "NO")
@@ -297,7 +310,8 @@ def _scanner_inputs(dashboard):
         # zero fresh candidates means NO SIGNAL, not a stale API source.
         buy_data = "FRESH"
     market_source = "DEGRADED" if market_unavailable or market_stale else "HEALTHY"
-    buy_signal = "QUALIFYING" if any(row.get("status") == "BUY" for row in rows) else "NO QUALIFYING SIGNAL"
+    buy_signal = "QUALIFYING" if any(row.get("signal_qualifying") is True
+                                      or row.get("status") == "BUY" for row in rows) else "NO QUALIFYING SIGNAL"
 
     accounting = dashboard.load("real_accounting_state.json", {})
     sync_health = dashboard.load("real_accounting_sync_health.json", {})
