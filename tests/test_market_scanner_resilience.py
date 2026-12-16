@@ -75,7 +75,8 @@ def test_empty_or_old_trade_response_keeps_api_healthy_and_preserves_market_snap
     state = json.loads(Path("market_source_state.json").read_text())
     assert state["source_health"] == "HEALTHY"
     assert state["last_successful_api_fetch_at"]
-    assert state["last_successful_market_at"] == state["updated_at"]
+    assert state["last_successful_api_fetch_at"] == state["updated_at"]
+    assert state.get("last_successful_market_at") is None
     assert state.get("last_market_observation_at") is None
     if rows:
         assert state["last_onchain_transaction_at"] == "2026-10-07T15:05:14+00:00"
