@@ -289,7 +289,7 @@ def _scanner_inputs(dashboard):
     )
     if signal_unavailable or whale_unavailable or market_unavailable:
         buy_data = "UNAVAILABLE"
-    elif signal_stale or _scanner_stale(rows) or whale_stale or market_stale:
+    elif signal_stale or whale_stale or market_stale:
         buy_data = "STALE"
     else:
         # A successful fetch/scanner cycle is not proof of recent trading.
