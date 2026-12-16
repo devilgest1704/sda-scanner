@@ -210,6 +210,9 @@ def real_buy_status(rows, real, data_status):
         return "NO SIGNAL", None, None
     for row in qualifying:
         if row.get("real_buy_ready") is not True and row.get("status") != "BUY":
+            gate_state, gate_reason = real_gate(real, row["address"])
+            if gate_state != "READY":
+                return gate_state, gate_reason, row
             return "BLOCKED", str(row.get("real_buy_reason") or "REAL admission gate"), row
     gates = [(row, real_gate(real, row["address"])) for row in qualifying]
     for row, (state, reason) in gates:
