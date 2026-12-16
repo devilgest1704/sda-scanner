@@ -92,6 +92,7 @@ def _record_source_recovered(now=None):
     state.update({
         "source_health": "HEALTHY",
         "updated_at": stamp,
+        "last_attempt_at": stamp,
         "last_successful_market_at": stamp,
         "failure_count": 0,
         "last_error": None,

@@ -5,6 +5,7 @@ decision engine. Never prepares, signs or broadcasts a transaction.
 """
 from datetime import datetime, timezone
 from decimal import Decimal
+import math
 
 import real_bot_menu as rb
 import real_bot_views
@@ -12,12 +13,13 @@ import real_trading_config as cfg
 import real_wallet_reconciliation as wallet_reconciliation
 import v30_dashboard_patch as v30_view
 import v30_pump_hunter as shared_strategy
+from tools.paper_quote_quality import MAX_AGE_SECONDS
 
 SCANNER_LIMIT = 5
 # Same freshness window the shared signal engine applies to entry data.
 SCANNER_STALE_SECONDS = float(v30_view.v30.MAX_ENTRY_DATA_AGE_SEC)
 STATUS_ICONS = {"READY": "🟢", "NO SIGNAL": "🟡", "PENDING": "🟡", "BLOCKED": "🔴",
-                "DATA STALE": "⚪", "UNKNOWN": "⚪"}
+                "DATA STALE": "⚪", "DATA UNAVAILABLE": "⚪", "UNVERIFIED": "⚪", "UNKNOWN": "⚪"}
 
 
 class ScannerRows(list):
@@ -70,6 +72,7 @@ def scanner_candidates(dashboard):
             "pump_phase": phase, "m15": c.get("m15"), "m1h": c.get("m1"),
             "net_1h": c.get("flow"), "volume_1h": c.get("vol"),
             "trades_1h": c.get("trades"), "buy_ratio": c.get("buy_ratio"),
+            "data_age_sec": c.get("data_age_sec"),
             "real_buy_ready": ready,
             "real_buy_reason": real_signal.get("reason") if isinstance(real_signal, dict) else "REAL signal not evaluated",
         }
@@ -178,23 +181,25 @@ def real_capacity(dashboard):
 def real_gate(real, token=None):
     """(state, reason) for a REAL-owned BUY-ready signal."""
     if real is None:
-        return "UNKNOWN", "REAL state unavailable"
+        return "UNVERIFIED", "REAL capacity unavailable"
     if real["pending"]:
-        return "PENDING", "BUY in flight"
+        return "UNVERIFIED", "BUY intent in flight"
     token = str(token or "").lower()
     if token and token in real["held"]:
-
         return "BLOCKED", "Already held"
     if real["reserved_positions"] >= real["max_positions"]:
         return "BLOCKED", "Position limit"
-    if real["deployed"] + real["next_buy"] > real["cap"] + 1e-9:
+    if (real["deployed"] + real["next_buy"] > real["cap"] + 1e-9
+            or real["available"] + 1e-9 < real["next_buy"]):
         return "BLOCKED", "Capital limit"
     return "READY", None
 
 
-def real_buy_status(rows, real, stale):
+def real_buy_status(rows, real, data_status):
     """(state, reason, best BUY-ready row) for the HOME summary."""
-    if stale:
+    if data_status == "UNAVAILABLE":
+        return "DATA UNAVAILABLE", None, None
+    if data_status in (True, "STALE"):
         return "DATA STALE", None, None
     ready = [row for row in rows if row["status"] == "BUY"]
     if real is not None and real["pending"]:
@@ -211,7 +216,7 @@ def real_buy_status(rows, real, stale):
 
 def _real_lines(real, labelled=True):
     if real is None:
-        return ["⚪ REAL capacity unavailable"]
+        return ["⚪ REAL capacity: UNVERIFIED"]
     if labelled:
         return [_line("💰 Available", _sda(real["available"])),
                 _line("💵 Next BUY", _sda(real["next_buy"]))]
@@ -233,9 +238,13 @@ def _scanner_inputs(dashboard):
     except (TypeError, ValueError):
         signal_stamp = None
     signal_age = (datetime.now(timezone.utc) - signal_stamp).total_seconds() if signal_stamp else None
-    signal_stale = (not isinstance(signal_state, dict) or signal_state.get("schema_version") != 1
-                    or signal_age is None or not 0 <= signal_age <= 5 * 60
-                    or signal_state.get("market_data_status") != "OK")
+    signal_valid = (isinstance(signal_state, dict) and signal_state.get("schema_version") == 1
+                    and signal_age is not None and signal_age >= 0
+                    and isinstance(signal_state.get("buy_ready"), dict))
+    signal_health = (str(signal_state.get("market_data_status") or "").upper()
+                     if isinstance(signal_state, dict) else "")
+    signal_unavailable = not signal_valid or signal_health not in {"OK", "STALE"}
+    signal_stale = signal_age is None or signal_age > 5 * 60 or signal_health == "STALE"
     ready_map = signal_state.get("buy_ready", {}) if isinstance(signal_state, dict) else {}
     for row in rows:
         real_signal = ready_map.get(str(row["address"]).lower()) if isinstance(ready_map, dict) else None
@@ -255,55 +264,168 @@ def _scanner_inputs(dashboard):
                    or (whale_state or {}).get("updated_at")) if isinstance(whale_state, dict) else None
     whale_rows = ScannerRows()
     whale_rows.updated_at = whale_stamp
-    whale_stale = (not isinstance(whale_state, dict)
-                   or whale_state.get("whale_source_health") == "SOURCE_UNAVAILABLE"
-                   or _scanner_stale(whale_rows))
+    whale_health = (str(whale_state.get("whale_source_health") or "").upper()
+                    if isinstance(whale_state, dict) else "")
+    whale_unavailable = (not isinstance(whale_state, dict)
+                         or whale_health in {"SOURCE_UNAVAILABLE", "UNAVAILABLE", "DEGRADED"})
+    whale_stale = _scanner_stale(whale_rows)
+    whale_stale = whale_stale or whale_health == "STALE"
     market_state = dashboard.load("market_source_state.json", {})
     market_stamp = ((market_state or {}).get("last_successful_market_at")
                     or (market_state or {}).get("updated_at")) if isinstance(market_state, dict) else None
     market_rows = ScannerRows()
     market_rows.updated_at = market_stamp
     worker = rb._load_worker_status(dashboard) or {}
+    worker_sources = worker.get("data_source_health")
     source_health = (worker.get("market_source_health")
-                     or (worker.get("data_source_health") or {}).get("market"))
-    market_stale = (isinstance(market_state, dict)
-                    and (market_state.get("source_health") == "SOURCE_UNAVAILABLE"
-                         or (market_stamp is not None and _scanner_stale(market_rows))))
-    market_stale = market_stale or source_health in ("STALE", "SOURCE_UNAVAILABLE")
-    wallet_sync_stale = (real is None or worker.get("syncStatus") != "FRESH"
-                         or "STATUS UNKNOWN" in rb._status(worker)
-                         or "CRITICAL FAILURE" in str(worker.get("worker_health") or ""))
-    return rows, real, signal_stale or _scanner_stale(rows) or whale_stale or market_stale or wallet_sync_stale
+                     or (worker_sources.get("market") if isinstance(worker_sources, dict) else None))
+    market_health = (str(market_state.get("source_health") or "").upper()
+                     if isinstance(market_state, dict) else "")
+    worker_market_health = str(source_health or "").upper()
+    unavailable_health = {"SOURCE_UNAVAILABLE", "UNAVAILABLE", "DEGRADED"}
+    market_unavailable = (not isinstance(market_state, dict)
+                          or market_health in unavailable_health
+                          or worker_market_health in unavailable_health)
+    market_stale = (_scanner_stale(market_rows)
+                    or market_health == "STALE" or worker_market_health == "STALE")
+    fresh_quotes = sum(
+        1 for row in rows
+        if isinstance(row.get("decision"), dict)
+        and isinstance(row["decision"].get("data_age_sec"), (int, float))
+        and not isinstance(row["decision"].get("data_age_sec"), bool)
+        and math.isfinite(row["decision"]["data_age_sec"])
+        and 0 <= row["decision"]["data_age_sec"] <= MAX_AGE_SECONDS
+    )
+    if signal_unavailable or whale_unavailable or market_unavailable or not rows:
+        buy_data = "UNAVAILABLE"
+    elif signal_stale or _scanner_stale(rows) or whale_stale or market_stale or fresh_quotes == 0:
+        buy_data = "STALE"
+    else:
+        buy_data = "FRESH"
+
+    accounting = dashboard.load("real_accounting_state.json", {})
+    sync_health = dashboard.load("real_accounting_sync_health.json", {})
+    validation = accounting.get("validation") if isinstance(accounting, dict) else None
+    if (not isinstance(accounting, dict)
+            or accounting.get("bot_reconciliation_status") != "COMPLETE"
+            or not isinstance(validation, dict)
+            or validation.get("router_evidence_verified") is not True):
+        bot_accounting = "INCOMPLETE"
+    else:
+        current, _reason = real_bot_views.real_accounting_health.sync_health(
+            accounting, sync_health, datetime.now(timezone.utc),
+            wallet_reconciliation.MAX_SNAPSHOT_AGE_SECONDS)
+        bot_accounting = "CURRENT" if current else "STALE"
+
+    wallet_status = "COMPLETE" if isinstance(accounting, dict) and accounting.get("wallet_value_complete") is True else "PARTIAL"
+    wallet_valuation = accounting.get("wallet_valuation", {}) if isinstance(accounting, dict) else {}
+    unpriced = wallet_valuation.get("unpriced_assets", []) if isinstance(wallet_valuation, dict) else []
+    unpriced_names = sorted({
+        str(item.get("token") or item.get("contract") or "UNKNOWN")
+        for item in unpriced if isinstance(item, dict)
+    })
+
+    worker_count = worker.get("real_positions_total")
+    worker_limit = worker.get("real_max_open_positions")
+    if real is not None:
+        positions = f"{real['positions']}/{real['max_positions']} (verified)"
+        if real["reserved_positions"] >= real["max_positions"]:
+            admission = "POSITION LIMIT"
+        elif real["pending"]:
+            admission = "UNVERIFIED (BUY INTENT PENDING)"
+        elif (real["deployed"] + real["next_buy"] > real["cap"] + 1e-9
+              or real["available"] + 1e-9 < real["next_buy"]):
+            admission = "CAPITAL LIMIT"
+        else:
+            admission = "AVAILABLE"
+        capacity_detail = (
+            f"deployed {_sda(real['deployed'])}/{_sda(real['cap'])}; "
+            f"available {_sda(real['available'])}; next BUY {_sda(real['next_buy'])}; "
+            f"pending {real['pending']}"
+        )
+    else:
+        positions = (f"{worker_count}/{worker_limit} (unverified)"
+                     if isinstance(worker_count, int) and isinstance(worker_limit, int)
+                     else "UNVERIFIED")
+        admission = "UNVERIFIED"
+        capacity_detail = "capacity evidence unavailable"
+
+    sync_stamp_value = worker.get("lastSuccessfulWalletSync")
+    try:
+        sync_stamp = datetime.fromisoformat(str(sync_stamp_value).replace("Z", "+00:00"))
+        if sync_stamp.tzinfo is None:
+            wallet_sync = "UNVERIFIED"
+        else:
+            sync_age = (datetime.now(timezone.utc) - sync_stamp.astimezone(timezone.utc)).total_seconds()
+            wallet_sync = ("FRESH" if worker.get("syncStatus") == "FRESH"
+                           and 0 <= sync_age <= wallet_reconciliation.MAX_SNAPSHOT_AGE_SECONDS
+                           else "STALE")
+    except (TypeError, ValueError):
+        wallet_sync = "UNVERIFIED"
+
+    sell_flag = worker.get("real_sell_protection")
+    sell_stamp_value = worker.get("last_real_sell_evaluation_at")
+    try:
+        sell_stamp = datetime.fromisoformat(str(sell_stamp_value).replace("Z", "+00:00"))
+        if sell_stamp.tzinfo is None:
+            sell_status = "UNVERIFIED"
+        else:
+            sell_age = (datetime.now(timezone.utc) - sell_stamp.astimezone(timezone.utc)).total_seconds()
+            sell_counts_match = (not isinstance(worker.get("real_positions_total"), int)
+                                 or worker.get("real_positions_evaluated") == worker.get("real_positions_total"))
+            sell_status = ("ACTIVE" if sell_flag == "ACTIVE"
+                           and 0 <= sell_age <= SCANNER_STALE_SECONDS and sell_counts_match
+                           and worker.get("code_integrity") == "OK"
+                           else "UNVERIFIED")
+    except (TypeError, ValueError):
+        sell_status = "UNVERIFIED"
+    if sell_flag in {"DEGRADED", "FAILED"} or "CRITICAL FAILURE" in str(worker.get("worker_health") or ""):
+        sell_status = "DEGRADED"
+
+    return rows, real, {
+        "buy_data": buy_data,
+        "fresh_quotes": fresh_quotes,
+        "quote_count": len(rows),
+        "positions": positions,
+        "admission": admission,
+        "capacity_detail": capacity_detail,
+        "wallet_sync": wallet_sync,
+        "bot_accounting": bot_accounting,
+        "full_wallet": wallet_status,
+        "unpriced_names": unpriced_names,
+        "native_sda": accounting.get("native_balance_sda") if isinstance(accounting, dict) else None,
+        "real_sell": sell_status,
+        "real_sell_evaluated": worker.get("real_positions_evaluated"),
+    }
+
+
+def _scanner_diagnostic_lines(diagnostics):
+    unpriced = ", ".join(diagnostics["unpriced_names"]) or "none"
+    return [
+        f"BUY data: {diagnostics['buy_data']} "
+        f"({diagnostics['fresh_quotes']}/{diagnostics['quote_count']} quotes within {int(MAX_AGE_SECONDS)}s)",
+        f"REAL positions: {diagnostics['positions']}",
+        f"REAL admission: {diagnostics['admission']} | {diagnostics['capacity_detail']}",
+        f"Wallet sync: {diagnostics['wallet_sync']} | native SDA: "
+        f"{_sda(_n(diagnostics['native_sda'])) if diagnostics['native_sda'] is not None else 'UNVERIFIED'}",
+        f"BOT accounting: {diagnostics['bot_accounting']}",
+        f"Full wallet: {diagnostics['full_wallet']} | unpriced: {unpriced}",
+        f"REAL SELL: {diagnostics['real_sell']} "
+        f"({diagnostics['real_sell_evaluated'] if diagnostics['real_sell_evaluated'] is not None else '?'} evaluated)",
+    ]
 
 
 def _home_scanner_lines(dashboard):
-    rows, real, stale = _scanner_inputs(dashboard)
-    worker = rb._load_worker_status(dashboard) or {}
+    rows, real, diagnostics = _scanner_inputs(dashboard)
     lines = ["", "🔥 REAL BUY SCANNER"]
-    if stale:
-        lines.append("⚪ Data stale")
-        if _scanner_stale(rows):
-            lines.append("⚠ Scanner rows stale")
-        for key, label in (("whale_source_health", "Whale source"),
-                           ("market_source_health", "Market source")):
-            source_health = worker.get(key)
-            if source_health and source_health not in {"HEALTHY", "ACTIVE", "FRESH", "OK"}:
-                lines.append(f"⚠ {label}: {source_health}")
-        if worker.get("syncStatus") != "FRESH" or "STATUS UNKNOWN" in rb._status(worker):
-            detail = worker.get("lastSyncError") or rb._status(worker)
-            lines.append(f"⚠ {detail}")
-            last_sync = worker.get("lastSuccessfulWalletSync")
-            if last_sync:
-                lines.append(f"Last successful wallet sync: {last_sync}")
-        elif real is None:
-            lines.append("⚠ Blockchain reconciliation incomplete or unverified")
-    else:
+    lines += _scanner_diagnostic_lines(diagnostics)
+    if diagnostics["buy_data"] == "FRESH":
         ready, watch = _counts(rows)
         lines += [_line("🟢 BUY-ready", str(ready)), _line("🟡 WATCH", str(watch))]
     lines += _real_lines(real)
-    state, reason, best = real_buy_status(rows, real, stale)
+    state, reason, best = real_buy_status(rows, real, diagnostics["buy_data"])
     lines.append(f"{STATUS_ICONS[state]} REAL BUY: {state}")
-    if reason and state == "BLOCKED":
+    if reason and state in {"BLOCKED", "UNVERIFIED"}:
         lines.append(reason)
     if best is not None:
         d = best["decision"]
@@ -372,18 +494,17 @@ def home_keyboard():
 
 
 def buy_scanner_text(dashboard, detail=False):
-    rows, real, stale = _scanner_inputs(dashboard)
+    rows, real, diagnostics = _scanner_inputs(dashboard)
     lines = ["🔍 REAL BUY SCANNER • DETAIL" if detail else "🔥 REAL BUY SCANNER", ""]
-    if stale:
-        lines += ["⚪ Data stale", ""]
-    else:
+    lines += _scanner_diagnostic_lines(diagnostics) + [""]
+    if diagnostics["buy_data"] == "FRESH":
         ready, watch = _counts(rows)
         lines += ["REAL SIGNAL", f"BUY-ready: {ready}", f"WATCH: {watch}", ""]
-    state, reason, _best = real_buy_status(rows, real, stale)
+    state, reason, _best = real_buy_status(rows, real, diagnostics["buy_data"])
     lines += ["REAL"] + _real_lines(real, labelled=False)
-    lines.append(f"Status: {state}" + (f" — {reason}" if reason and state == "BLOCKED" else ""))
+    lines.append(f"Status: {state}" + (f" — {reason}" if reason and state in {"BLOCKED", "UNVERIFIED"} else ""))
     lines += ["Production admission: independent REAL state", ""]
-    if stale:
+    if diagnostics["buy_data"] != "FRESH":
         return "\n".join(lines).rstrip()
     if not rows:
         lines.append("⚪ No market candidates")

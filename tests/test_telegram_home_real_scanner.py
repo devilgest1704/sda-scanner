@@ -21,7 +21,8 @@ XEN = "0x53167ff5810ff1886fc554e672994c232126383e"
 def _row(symbol, status, score=70, blocked=True, phase="WATCH", address=None):
     return {"address": address or "0x" + symbol.lower().ljust(40, "0")[:40], "symbol": symbol, "status": status,
             "decision": {"pump_score": score, "m15": 16.6, "net_1h": 1879,
-                         "pump_phase": phase, "real_buy_ready": status == "BUY"}}
+                         "pump_phase": phase, "real_buy_ready": status == "BUY",
+                         "data_age_sec": 30}}
 
 
 def _rows(*rows, age_seconds=30):
@@ -127,8 +128,10 @@ def test_scanner_blocks_when_blockchain_sync_degrades(env, monkeypatch):
     env.files["real_accounting_sync_health.json"]["status"] = "DEGRADED"
     text = _home(env, monkeypatch, _rows(_row("XEN", "BUY")))
     assert telegram_home.real_capacity(env.dashboard) is None
-    assert "Data stale" in text
-    assert "reconciliation incomplete or unverified" in text
+    assert "BUY data: FRESH" in text
+    assert "REAL admission: UNVERIFIED" in text
+    assert "BOT accounting: STALE" in text
+    assert "REAL BUY: UNVERIFIED" in text
 
 
 def test_capacity_counts_only_material_positions_and_actual_basis(env):
@@ -213,7 +216,7 @@ def test_pending_buy_is_pending(env, monkeypatch):
 def test_stale_scanner_shows_data_stale_without_counts_or_candidate(env, monkeypatch):
     rows = _rows(_row("ACV", "BUY", 89, blocked=False, phase="CONFIRMATION"), age_seconds=3600)
     text = _home(env, monkeypatch, rows)
-    assert "🔥 REAL BUY SCANNER\n⚪ Data stale" in text
+    assert "BUY data: STALE" in text
     assert "BUY-ready" not in text and "WATCH" not in text and "ACV" not in text
     assert "⚪ REAL BUY: DATA STALE" in text
     unknown = telegram_home.ScannerRows([_row("ACV", "BUY", 89, blocked=False)])
@@ -229,8 +232,8 @@ def test_whale_source_failure_fails_closed_and_recovers_automatically(env, monke
         "last_error_http_status": 521,
     }
     degraded = _home(env, monkeypatch, rows)
-    assert "⚪ Data stale" in degraded
-    assert "REAL BUY: DATA STALE" in degraded
+    assert "BUY data: UNAVAILABLE" in degraded
+    assert "REAL BUY: DATA UNAVAILABLE" in degraded
     assert "BUY-ready" not in degraded
 
     env.files["whale_state.json"] = {
@@ -239,13 +242,13 @@ def test_whale_source_failure_fails_closed_and_recovers_automatically(env, monke
         "whale_source_health": "HEALTHY",
     }
     recovered = _home(env, monkeypatch, rows)
-    assert "⚪ Data stale" not in recovered
+    assert "BUY data: FRESH" in recovered
     assert "REAL BUY: READY" in recovered
 
     env.files.pop("market_source_state.json")
     env.worker = {**env.worker, "market_source_health": "STALE"}
     worker_degraded = _home(env, monkeypatch, rows)
-    assert "⚪ Data stale" in worker_degraded
+    assert "BUY data: STALE" in worker_degraded
     assert "REAL BUY: DATA STALE" in worker_degraded
 
 
@@ -256,8 +259,8 @@ def test_market_source_failure_fails_closed_and_recovers_automatically(env, monk
         "last_successful_market_at": (datetime.now(timezone.utc) - timedelta(hours=1)).isoformat(),
     }
     degraded = _home(env, monkeypatch, rows)
-    assert "⚪ Data stale" in degraded
-    assert "REAL BUY: DATA STALE" in degraded
+    assert "BUY data: UNAVAILABLE" in degraded
+    assert "REAL BUY: DATA UNAVAILABLE" in degraded
     assert "BUY-ready" not in degraded
 
     env.files["market_source_state.json"] = {
@@ -265,8 +268,24 @@ def test_market_source_failure_fails_closed_and_recovers_automatically(env, monk
         "last_successful_market_at": datetime.now(timezone.utc).isoformat(),
     }
     recovered = _home(env, monkeypatch, rows)
-    assert "⚪ Data stale" not in recovered
+    assert "BUY data: FRESH" in recovered
     assert "REAL BUY: READY" in recovered
+
+
+def test_explicitly_stale_source_health_is_not_overridden_by_recent_timestamps(env, monkeypatch):
+    rows = _rows(_row("ACV", "BUY", 89, blocked=False, phase="CONFIRMATION"))
+    recent = datetime.now(timezone.utc).isoformat()
+    env.files["market_source_state.json"] = {
+        "source_health": "STALE", "last_successful_market_at": recent}
+    market_stale = _home(env, monkeypatch, rows)
+    assert "BUY data: STALE" in market_stale
+    assert "REAL BUY: DATA STALE" in market_stale
+
+    env.files["market_source_state.json"]["source_health"] = "HEALTHY"
+    env.files["whale_state.json"]["whale_source_health"] = "STALE"
+    whale_stale = _home(env, monkeypatch, rows)
+    assert "BUY data: STALE" in whale_stale
+    assert "REAL BUY: DATA STALE" in whale_stale
 
 
 def test_watch_is_never_counted_or_labelled_buy_ready(env, monkeypatch):
@@ -310,10 +329,71 @@ def test_trading_strategy_modules_unchanged_by_presentation():
 
 
 
-def test_stale_worker_heartbeat_blocks_buy_even_with_fresh_wallet_snapshot(env):
+def test_stale_worker_heartbeat_blocks_buy_even_with_fresh_wallet_snapshot(env, monkeypatch):
     env.worker["updated_at"] = (datetime.now(timezone.utc) - timedelta(minutes=20)).isoformat()
     _set_state(env, _state(count=8))
-    _rows, real, stale = telegram_home._scanner_inputs(env.dashboard)
-    assert stale is True
+    rows = _rows(_row("XEN", "WATCH"))
+    _set_signals(env, rows)
+    monkeypatch.setattr(telegram_home, "scanner_candidates", lambda _d: rows)
+    scanner_rows, real, diagnostics = telegram_home._scanner_inputs(env.dashboard)
+    assert scanner_rows == rows
     assert real is None
+    assert diagnostics["buy_data"] == "FRESH"
+    assert diagnostics["admission"] == "UNVERIFIED"
+
+
+def test_naive_wallet_and_sell_timestamps_are_unverified(env):
+    env.worker = {**env.worker,
+                  "lastSuccessfulWalletSync": datetime.now().replace(tzinfo=None).isoformat(),
+                  "real_sell_protection": "ACTIVE",
+                  "last_real_sell_evaluation_at": datetime.now().replace(tzinfo=None).isoformat(),
+                  "code_integrity": "OK"}
+    _rows, _real, diagnostics = telegram_home._scanner_inputs(env.dashboard)
+    assert diagnostics["wallet_sync"] == "UNVERIFIED"
+    assert diagnostics["real_sell"] == "UNVERIFIED"
+
+
+def test_stale_token_quotes_are_separate_from_fresh_scan_and_capacity(env, monkeypatch):
+    row = _row("ACV", "WATCH")
+    row["decision"]["data_age_sec"] = 301
+    env.worker = {**env.worker, "real_sell_protection": "ACTIVE",
+                  "last_real_sell_evaluation_at": datetime.now(timezone.utc).isoformat(),
+                  "real_positions_total": 8, "real_positions_evaluated": 8,
+                  "code_integrity": "OK"}
+    text = _home(env, monkeypatch, _rows(row))
+    assert "BUY data: STALE (0/1 quotes within 300s)" in text
+    assert "REAL admission: AVAILABLE" in text
+    assert "REAL BUY: DATA STALE" in text
+    assert "REAL SELL: ACTIVE (8 evaluated)" in text
+
+
+def test_partial_external_wallet_does_not_hide_bot_capacity(env, monkeypatch):
+    _set_state(env, _state(count=10, cost=1))
+    accounting = env.files["real_accounting_state.json"]
+    accounting["wallet_value_complete"] = False
+    accounting["wallet_valuation"] = {"unpriced_assets": [
+        {"token": "JOINIT"}, {"token": "NXS"}]}
+    env.files["real_accounting_sync_health.json"]["snapshot_sha256"] = (
+        real_accounting_health.snapshot_digest(accounting))
+    env.worker = {**env.worker, "real_sell_protection": "ACTIVE",
+                  "last_real_sell_evaluation_at": datetime.now(timezone.utc).isoformat(),
+                  "real_positions_total": 10, "real_positions_evaluated": 10,
+                  "code_integrity": "OK"}
+    text = _home(env, monkeypatch, _rows(_row("ACV", "WATCH")))
+    assert "REAL positions: 10/10 (verified)" in text
+    assert "REAL admission: POSITION LIMIT" in text
+    assert "BOT accounting: CURRENT" in text
+    assert "Full wallet: PARTIAL | unpriced: JOINIT, NXS" in text
+    assert "REAL SELL: ACTIVE (10 evaluated)" in text
+
+
+def test_unverified_position_count_does_not_claim_position_limit(env, monkeypatch):
+    _set_state(env, _state(count=10, cost=1))
+    env.files["real_accounting_sync_health.json"]["status"] = "DEGRADED"
+    env.worker = {**env.worker, "real_positions_total": 10, "real_max_open_positions": 10}
+    text = _home(env, monkeypatch, _rows(_row("ACV", "BUY", 89, blocked=False)))
+    assert "REAL positions: 10/10 (unverified)" in text
+    assert "REAL admission: UNVERIFIED" in text
+    assert "REAL BUY: UNVERIFIED" in text
+    assert "POSITION LIMIT" not in text
     assert telegram_home.real_capacity(env.dashboard) is None
