@@ -56,3 +56,10 @@ def test_epoch_milliseconds_are_not_misread_as_seconds():
 @pytest.mark.parametrize("value", [123456789, 123456789000, 99999999999999])
 def test_ambiguous_or_out_of_range_epoch_values_are_rejected(value):
     assert parse_utc_timestamp(value) is None
+
+
+
+def test_future_epoch_seconds_and_milliseconds_are_rejected():
+    future = NOW + timedelta(seconds=60)
+    assert parse_utc_timestamp(int(future.timestamp()), now=NOW) is None
+    assert parse_utc_timestamp(int(future.timestamp() * 1000), now=NOW) is None
