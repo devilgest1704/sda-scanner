@@ -124,10 +124,7 @@ def _required_state(path):
     return state
 
 def _save_updated(state,path):
-    stamp=now().isoformat()
-    state["updated_at"]=stamp
-    state["last_buy_evaluation_at"]=stamp
-    state["last_scanner_cycle_at"]=stamp
+    state["updated_at"]=now().isoformat()
     # The current gate validates an on-chain transaction quote, not an
     # executable DEX quote. Keep this unset until an actual read-only
     # executable quote timestamp is supplied by the quote provider.
@@ -275,6 +272,7 @@ def _current_signal(analysis,scored,at=None):
 
 def evaluate_candidate(token,analysis,state,real_state,at=None,sync_health=None):
     at=at or now(); token=str(token).lower()
+    state["last_buy_evaluation_at"]=at.isoformat()
     scored=strategy.score(token,analysis,persist=True,state=state)
     signal=_current_signal(analysis,scored,at)
     prior=state["temporal_history"].get(token) or {}
@@ -324,6 +322,7 @@ def _mark_unavailable(state_path,status):
     with state_lock(state_path):
         state=_required_state(state_path)
         state["market_data_status"]=status
+        state["last_scanner_cycle_at"]=now().isoformat()
         for token in state["buy_ready"]:
             state["buy_ready"][token]={"ready":False,"reason":status,"at":now().isoformat()}
         _save_updated(state,state_path)
@@ -342,6 +341,7 @@ def _prepare_scan(tokens,execute,state_path):
         real=real_trader.load_state()
         _reconcile_claims(state,real)
         state["market_data_status"]="OK"
+        state["last_scanner_cycle_at"]=now().isoformat()
         state["buy_ready"]={}
         for token,row in tokens.items():
             if not isinstance(row,dict):
