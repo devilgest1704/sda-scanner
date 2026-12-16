@@ -20,6 +20,7 @@ import real_wallet_reconciliation as wallet_reconciliation
 import v30_pump_hunter as strategy
 from tools.paper_quote_quality import entry_gate as quote_gate
 from tools.temporal_recovery_buy import evaluate_tp4
+from tools.timestamp_freshness import parse_utc_timestamp
 from tools.v32_hourly_macd import paper_macd_veto
 
 STATE=Path("real_buy_signal_state.json")
@@ -35,7 +36,9 @@ def now():
 def initial_state():
     return {"schema_version":VERSION,"updated_at":now().isoformat(),"history":{},
             "temporal_history":{},"signal_history":{},"cooldowns":{},"risk_circuit":{},
-            "buy_ready":{},"consumed_signal_ids":[],"claims":{},"market_data_status":"UNKNOWN"}
+            "buy_ready":{},"consumed_signal_ids":[],"claims":{},"market_data_status":"UNKNOWN",
+            "last_buy_evaluation_at":None,"last_scanner_cycle_at":None,
+            "last_executable_quote_at":None}
 
 def _json_clean(value):
     if isinstance(value, float) and not math.isfinite(value):
@@ -74,7 +77,7 @@ def _valid_claim(signal_id,claim):
         and all(isinstance(claim.get(key),str) and bool(claim[key])
                 for key in ("token","worker_id","claim_id"))
         and stamp(claim.get("claimed_at")) is not None
-        and stamp(claim.get("expires_at")) is not None
+        and stamp(claim.get("expires_at"), allow_future=True) is not None
         and isinstance(claim.get("position_sda"),(int,float))
         and not isinstance(claim.get("position_sda"),bool)
         and math.isfinite(claim["position_sda"]) and claim["position_sda"]>0)
@@ -93,7 +96,7 @@ def load_state(path=STATE):
             or any(not isinstance(v,dict) for v in state["temporal_history"].values())
             or any(not isinstance(v,list) or any(not isinstance(item,dict) for item in v) for v in state["signal_history"].values())
             or any(not isinstance(v,dict) for v in state["buy_ready"].values())
-            or any(not isinstance(k,str) or stamp(v) is None for k,v in state["cooldowns"].items())
+            or any(not isinstance(k,str) or stamp(v, allow_future=True) is None for k,v in state["cooldowns"].items())
             or any(not isinstance(v,str) or not v for v in state["consumed_signal_ids"])
             or not isinstance(state.get("claims",{}),dict)
             or any(not _valid_claim(key,value) for key,value in state.get("claims",{}).items())
@@ -104,12 +107,8 @@ def load_state(path=STATE):
     except (OSError,ValueError,TypeError):
         return None,"REAL_SIGNAL_STATE_UNREADABLE"
 
-def stamp(value):
-    if not isinstance(value,str): return None
-    try:
-        d=datetime.fromisoformat(value)
-        return d.astimezone(UTC) if d.tzinfo else None
-    except ValueError: return None
+def stamp(value, *, allow_future=False):
+    return parse_utc_timestamp(value, reject_future=not allow_future)
 
 def signal_identity(token,quote_at):
     observed=stamp(quote_at)
@@ -126,6 +125,10 @@ def _required_state(path):
 
 def _save_updated(state,path):
     state["updated_at"]=now().isoformat()
+    # The current gate validates an on-chain transaction quote, not an
+    # executable DEX quote. Keep this unset until an actual read-only
+    # executable quote timestamp is supplied by the quote provider.
+    state.setdefault("last_executable_quote_at",None)
     save_state(state,path)
 
 def _reconcile_claims(state,real):
@@ -165,7 +168,7 @@ def _claim_block(state,signal_id,token,at):
             continue
         if previous["status"] in ("BROADCAST_PENDING","UNKNOWN"):
             return "ALREADY_CLAIMED"
-        if previous["status"]=="CLAIMED" and stamp(previous["expires_at"])>at:
+        if previous["status"]=="CLAIMED" and stamp(previous["expires_at"], allow_future=True)>at:
             return "ALREADY_CLAIMED"
     return None
 
@@ -173,7 +176,7 @@ def _reserved_real(state,real,at):
     reserved=copy.deepcopy(real)
     for claim in state["claims"].values():
         active=(claim["status"] in ("BROADCAST_PENDING","UNKNOWN")
-            or (claim["status"]=="CLAIMED" and stamp(claim["expires_at"])>at))
+            or (claim["status"]=="CLAIMED" and stamp(claim["expires_at"], allow_future=True)>at))
         token=claim["token"]
         if active and token not in reserved["positions"] and token not in reserved["pending_buys"]:
             reserved["pending_buys"][token]={"position_sda":claim["position_sda"]}
@@ -214,7 +217,8 @@ def _capacity(real, sync_health=None):
 
 def _market_gates(token, analysis, signal, temporal, at):
     age=signal["data_age_sec"]; trades=signal["trades_1h"]
-    age_ok=isinstance(age,(int,float)) and not isinstance(age,bool) and math.isfinite(age) and 0<=age<=300
+    age_ok=(isinstance(age,(int,float)) and not isinstance(age,bool)
+            and math.isfinite(age) and 0<=age<=300)
     trades_ok=isinstance(trades,(int,float)) and not isinstance(trades,bool) and math.isfinite(trades) and trades>=12
     early_ok=(age_ok and isinstance(trades,(int,float)) and 8<=trades<12
         and float(signal["volume_1h"] or 0)>=500 and float(signal["flow_1h"] or 0)>=200
@@ -246,7 +250,8 @@ def _market_gates(token, analysis, signal, temporal, at):
 def _current_signal(analysis,scored,at=None):
     c,score,quality,delta_impulse,phase=scored
     age=c.get("data_age_sec")
-    fresh=isinstance(age,(int,float)) and not isinstance(age,bool) and math.isfinite(age) and age<=strategy.MAX_ENTRY_DATA_AGE_SEC
+    fresh=(isinstance(age,(int,float)) and not isinstance(age,bool)
+           and math.isfinite(age) and 0<=age<=strategy.MAX_ENTRY_DATA_AGE_SEC)
     snapshot=min(20,max(0,
         max(0,float(c.get("m1") or 0))*0.8
         + max(0,float(c.get("m15") or 0))*0.8
@@ -267,6 +272,7 @@ def _current_signal(analysis,scored,at=None):
 
 def evaluate_candidate(token,analysis,state,real_state,at=None,sync_health=None):
     at=at or now(); token=str(token).lower()
+    state["last_buy_evaluation_at"]=at.isoformat()
     scored=strategy.score(token,analysis,persist=True,state=state)
     signal=_current_signal(analysis,scored,at)
     prior=state["temporal_history"].get(token) or {}
@@ -281,7 +287,7 @@ def evaluate_candidate(token,analysis,state,real_state,at=None,sync_health=None)
     state["temporal_history"]=dict(list(state["temporal_history"].items())[-5000:])
     market=_market_gates(token,analysis,signal,temporal,at)
     market_block=market["blocked"]
-    until=stamp(state["cooldowns"].get(token)); cooldown=bool(until and until>at)
+    until=stamp(state["cooldowns"].get(token), allow_future=True); cooldown=bool(until and until>at)
     try: daily=float(real_state.get("daily_realized_pnl_sda") or 0)
     except (ValueError,TypeError): daily=float("-inf")
     risk_block=not math.isfinite(daily) or daily<=-float(cfg.MAX_DAILY_LOSS_SDA)
@@ -298,12 +304,15 @@ def evaluate_candidate(token,analysis,state,real_state,at=None,sync_health=None)
     if exists: reasons.append("REAL_POSITION_OR_PENDING_BUY")
     if not cap_ok: reasons.append(cap_reason)
     ready=not(market_block or cooldown or risk_block or duplicate or exists or not cap_ok)
-    result={"ready":ready,"reason":"READY" if ready else ";".join(reasons),"token":token,
+    signal_qualifying=not market_block
+    result={"ready":ready,"signal_qualifying":signal_qualifying,
+        "reason":"READY" if ready else ";".join(reasons),"token":token,
         "signal_id":signal_id,"signal":signal,"temporal":temporal,"cooldown_active":cooldown,
         "risk_circuit":{"blocked":risk_block,"daily_realized_pnl_sda":daily,
                         "daily_loss_limit_sda":cfg.MAX_DAILY_LOSS_SDA},
         "capacity":capacity,"capacity_reason":cap_reason,"at":at.isoformat()}
-    state["buy_ready"][token]={"ready":ready,"reason":result["reason"],"signal_id":signal_id,
+    state["buy_ready"][token]={"ready":ready,"signal_qualifying":signal_qualifying,
+        "reason":result["reason"],"signal_id":signal_id,
         "at":result["at"],"capacity":capacity,"temporal":temporal}
     state["risk_circuit"]={"blocked":risk_block,"daily_realized_pnl_sda":daily,
         "limit_sda":cfg.MAX_DAILY_LOSS_SDA,"updated_at":at.isoformat()}
@@ -313,6 +322,7 @@ def _mark_unavailable(state_path,status):
     with state_lock(state_path):
         state=_required_state(state_path)
         state["market_data_status"]=status
+        state["last_scanner_cycle_at"]=now().isoformat()
         for token in state["buy_ready"]:
             state["buy_ready"][token]={"ready":False,"reason":status,"at":now().isoformat()}
         _save_updated(state,state_path)
@@ -331,6 +341,7 @@ def _prepare_scan(tokens,execute,state_path):
         real=real_trader.load_state()
         _reconcile_claims(state,real)
         state["market_data_status"]="OK"
+        state["last_scanner_cycle_at"]=now().isoformat()
         state["buy_ready"]={}
         for token,row in tokens.items():
             if not isinstance(row,dict):
@@ -340,13 +351,15 @@ def _prepare_scan(tokens,execute,state_path):
             blocked=_claim_block(state,signal_id,token,at)
             if blocked:
                 actions.append({"token":token,"status":blocked,"signal_id":signal_id})
-                state["buy_ready"][token]={"ready":False,"reason":blocked,"signal_id":signal_id,"at":at.isoformat()}
+                state["buy_ready"][token]={"ready":False,"signal_qualifying":None,
+                    "reason":blocked,"signal_id":signal_id,"at":at.isoformat()}
                 continue
             result=evaluate_candidate(token,row,state,_reserved_real(state,real,at),sync_health=sync_health)
             if not result["ready"]:
                 continue
             if signal_id is None or result["signal_id"]!=signal_id:
-                state["buy_ready"][token]={"ready":False,"reason":"SIGNAL_IDENTITY_MISMATCH","at":at.isoformat()}
+                state["buy_ready"][token]={"ready":False,"signal_qualifying":None,
+                    "reason":"SIGNAL_IDENTITY_MISMATCH","at":at.isoformat()}
                 continue
             if not execute or len(reservations)>=MAX_BUYS_PER_SCAN:
                 ready+=1
@@ -354,7 +367,8 @@ def _prepare_scan(tokens,execute,state_path):
                 continue
             cap_ok,cap_reason,_capacity_data=_capacity(_reserved_real(state,real,at),_read_sync_health())
             if not cap_ok:
-                state["buy_ready"][token]={"ready":False,"reason":cap_reason,"signal_id":signal_id,"at":at.isoformat()}
+                state["buy_ready"][token]={"ready":False,"signal_qualifying":True,
+                    "reason":cap_reason,"signal_id":signal_id,"at":at.isoformat()}
                 actions.append({"token":token,"status":cap_reason,"signal_id":signal_id})
                 continue
             ready+=1
@@ -378,7 +392,7 @@ def _begin_execution(reservation,state_path):
     with state_lock(state_path):
         state=_required_state(state_path)
         claim=_owned_claim(state,reservation)
-        if claim["status"]!="CLAIMED" or stamp(claim["expires_at"])<=now():
+        if claim["status"]!="CLAIMED" or stamp(claim["expires_at"], allow_future=True)<=now():
             raise RuntimeError("REAL_CLAIM_NOT_EXECUTABLE")
         real=real_trader.load_state()
         if reservation["token"] in real["positions"] or reservation["token"] in real["pending_buys"]:

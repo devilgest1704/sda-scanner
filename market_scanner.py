@@ -9,6 +9,7 @@ import requests
 from tools.market_history_integrity import append_transaction, compact_history
 from tools.market_source_http import SupabaseSourceError, fetch_rows
 from tools.worker_code_pin import sell_protection_text
+from tools.timestamp_freshness import parse_utc_timestamp, age_seconds
 
 
 # ============================================================
@@ -85,15 +86,27 @@ def _record_source_unavailable(error, now=None):
     return state, should_alert
 
 
-def _record_source_recovered(now=None):
+def _record_source_recovered(now=None, latest_transaction_at=None, api_fetch_at=None, market_observation_at=None):
     state = _read_source_state()
     recovered = state.get("source_health") == "SOURCE_UNAVAILABLE"
     stamp = (now or now_utc()).isoformat()
+    api_stamp = (api_fetch_at or now or now_utc()).isoformat()
+    observation_stamp = (market_observation_at.isoformat()
+                         if market_observation_at else state.get("last_market_observation_at"))
+    previous_transaction = parse_timestamp(state.get("last_onchain_transaction_at"))
+    incoming_transaction = parse_timestamp(latest_transaction_at)
+    transaction_candidates = [stamp for stamp in (previous_transaction, incoming_transaction)
+                              if stamp is not None]
+    latest_transaction_at = (max(transaction_candidates).isoformat()
+                             if transaction_candidates else None)
     state.update({
         "source_health": "HEALTHY",
         "updated_at": stamp,
         "last_attempt_at": stamp,
-        "last_successful_market_at": stamp,
+        "last_successful_api_fetch_at": api_stamp,
+        "last_market_observation_at": observation_stamp,
+        "last_successful_market_at": observation_stamp,
+        "last_onchain_transaction_at": latest_transaction_at,
         "failure_count": 0,
         "last_error": None,
         "last_error_http_status": None,
@@ -198,24 +211,7 @@ def save_market_data(data):
 # ============================================================
 
 def parse_timestamp(value):
-    if not value:
-        return None
-
-    try:
-        text = str(value)
-
-        if text.endswith("Z"):
-            text = text[:-1] + "+00:00"
-
-        dt = datetime.fromisoformat(text)
-
-        if dt.tzinfo is None:
-            dt = dt.replace(tzinfo=timezone.utc)
-
-        return dt.astimezone(timezone.utc)
-
-    except Exception:
-        return None
+    return parse_utc_timestamp(value)
 
 
 def now_utc():
@@ -261,7 +257,8 @@ def normalize_transaction(tx):
         timestamp = parse_timestamp(tx.get("tx_timestamp"))
         tx_type = str(tx.get("tx_type") or "").lower()
 
-        if not math.isfinite(price) or not math.isfinite(volume) or price <= 0 or volume < 0 or timestamp is None:
+        if (not math.isfinite(price) or not math.isfinite(volume) or price <= 0
+                or volume < 0 or timestamp is None or age_seconds(timestamp) is None):
             return None
 
         if tx_type not in ("buy", "sell"):
@@ -485,9 +482,26 @@ try:
     transactions = fetch_transactions()
     observed_at = now_utc()
     normalized = [(raw.get("token_address"), normalize_transaction(raw)) for raw in transactions]
-    if not any(tx and tx["hash"] and 0 <= (observed_at - parse_timestamp(tx["timestamp"])).total_seconds()
-               <= MAX_SOURCE_TRADE_AGE_SECONDS for _, tx in normalized):
-        raise SupabaseSourceError("Supabase feed has no fresh valid transactions")
+    valid_transactions = [tx for _, tx in normalized if tx and tx.get("hash")]
+    if transactions and not valid_transactions:
+        raise SupabaseSourceError("Supabase feed contains no valid timestamped transactions")
+    latest_transaction_times = [parse_timestamp(tx["timestamp"]) for tx in valid_transactions]
+    latest_transaction_times = [stamp for stamp in latest_transaction_times if stamp is not None]
+    latest_transaction_at = max(latest_transaction_times).isoformat() if latest_transaction_times else None
+    fresh_transactions = [
+        tx for tx in valid_transactions
+        if (age := age_seconds(tx["timestamp"], now=observed_at)) is not None
+        and age <= MAX_SOURCE_TRADE_AGE_SECONDS
+    ]
+    if not fresh_transactions:
+        # A successful API response with no recent on-chain activity is not a
+        # provider outage. Keep the last observed market snapshot unchanged;
+        # individual token BUY freshness still fails closed at the 300s gate.
+        if _record_source_recovered(now=observed_at, latest_transaction_at=latest_transaction_at,
+                                    api_fetch_at=observed_at, market_observation_at=None):
+            _send_market_alert("✅ Market source recovered")
+        print(f"Market API healthy; no recent on-chain transactions ({len(valid_transactions)} valid rows). Preserving market snapshot.")
+        raise SystemExit(0)
     print(f"Loaded transactions: {len(transactions)}")
 
     metadata = load_metadata()
@@ -544,11 +558,17 @@ try:
         if len(history) > MAX_HISTORY_POINTS:
             token_data["transactions"] = history[-MAX_HISTORY_POINTS:]
 
-    market_data["updated_at"] = now_utc().isoformat()
+    market_observed_at = now_utc().isoformat()
+    market_data["updated_at"] = market_observed_at
+    market_data["last_market_observation_at"] = market_observed_at
+    market_data["last_successful_api_fetch_at"] = observed_at.isoformat()
+    market_data["last_onchain_transaction_at"] = latest_transaction_at
     market_data["tokens"] = tokens
 
     save_market_data(market_data)
-    if _record_source_recovered():
+    if _record_source_recovered(now=datetime.fromisoformat(market_observed_at), latest_transaction_at=latest_transaction_at,
+                                api_fetch_at=observed_at,
+                                market_observation_at=datetime.fromisoformat(market_observed_at)):
         _send_market_alert("✅ Market source recovered")
 
     active_tokens = sum(

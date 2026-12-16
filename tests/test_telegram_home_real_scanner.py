@@ -215,7 +215,12 @@ def test_pending_buy_is_pending(env, monkeypatch):
 
 def test_stale_scanner_shows_data_stale_without_counts_or_candidate(env, monkeypatch):
     rows = _rows(_row("ACV", "BUY", 89, blocked=False, phase="CONFIRMATION"), age_seconds=3600)
-    text = _home(env, monkeypatch, rows)
+    _set_signals(env, rows)
+    env.files["real_buy_signal_state.json"]["updated_at"] = (
+        datetime.now(timezone.utc) - timedelta(hours=1)).isoformat()
+    monkeypatch.setattr(telegram_home, "scanner_candidates", lambda _d: rows)
+    monkeypatch.setattr(telegram_home.real_bot_views, "_get_data", lambda _d: None)
+    text = telegram_home.home_text(env.dashboard)
     assert "BUY data: STALE" in text
     assert "BUY-ready" not in text and "WATCH" not in text and "ACV" not in text
     assert "⚪ REAL BUY: DATA STALE" in text
@@ -361,9 +366,11 @@ def test_stale_token_quotes_are_separate_from_fresh_scan_and_capacity(env, monke
                   "real_positions_total": 8, "real_positions_evaluated": 8,
                   "code_integrity": "OK"}
     text = _home(env, monkeypatch, _rows(row))
-    assert "BUY data: STALE (0/1 quotes within 300s)" in text
-    assert "REAL admission: AVAILABLE" in text
-    assert "REAL BUY: DATA STALE" in text
+    assert "BUY data: FRESH" in text
+    assert "0/1 token quotes within 300s" in text
+    assert "BUY signal: NO QUALIFYING SIGNAL" in text
+    assert "REAL capacity: AVAILABLE" in text
+    assert "REAL BUY: NO SIGNAL" in text
     assert "REAL SELL: ACTIVE (8 evaluated)" in text
 
 
@@ -397,3 +404,41 @@ def test_unverified_position_count_does_not_claim_position_limit(env, monkeypatc
     assert "REAL BUY: UNVERIFIED" in text
     assert "POSITION LIMIT" not in text
     assert telegram_home.real_capacity(env.dashboard) is None
+
+
+
+def test_fresh_scanner_with_no_fresh_token_quotes_is_not_data_stale(env, monkeypatch):
+    # The scanner and both upstream sources are current, but the latest
+    # on-chain transaction/quote is old. This is NO SIGNAL, not API outage.
+    rows = _rows(_row("OLD", "NO", 42, phase="NO"))
+    rows[0]["decision"]["data_age_sec"] = 900
+    text = _home(env, monkeypatch, rows)
+    assert "Market source: HEALTHY" in text
+    assert "BUY data: FRESH" in text
+    assert "BUY signal: NO QUALIFYING SIGNAL" in text
+    assert "REAL BUY: NO SIGNAL" in text
+    assert "DATA STALE" not in text
+
+
+def test_naive_or_future_scanner_cycle_is_stale(env, monkeypatch):
+    rows = _rows(_row("OLD", "NO", 42, phase="NO"))
+    rows.updated_at = "2026-12-16T23:59:59"
+    assert telegram_home._scanner_stale(rows)
+    rows.updated_at = (datetime.now(timezone.utc) + timedelta(seconds=60)).isoformat()
+    assert telegram_home._scanner_stale(rows)
+
+
+
+def test_qualifying_buy_signal_remains_visible_when_real_capacity_is_full(env, monkeypatch):
+    _set_state(env, _state(count=10, cost=1))
+    rows = _rows(_row("ACV", "NO", 89, blocked=True, phase="CONFIRMATION"))
+    _set_signals(env, rows)
+    signal = env.files["real_buy_signal_state.json"]["buy_ready"][rows[0]["address"].lower()]
+    signal.update(ready=False, signal_qualifying=True, reason="REAL_POSITION_LIMIT")
+    monkeypatch.setattr(telegram_home, "scanner_candidates", lambda _d: rows)
+    monkeypatch.setattr(telegram_home.real_bot_views, "_get_data", lambda _d: None)
+    text = telegram_home.home_text(env.dashboard)
+    assert "BUY signal: QUALIFYING" in text
+    assert "REAL capacity: POSITION LIMIT" in text
+    assert "REAL BUY: BLOCKED" in text
+    assert "REAL BUY: READY" not in text
