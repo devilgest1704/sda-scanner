@@ -63,3 +63,10 @@ def test_future_epoch_seconds_and_milliseconds_are_rejected():
     future = NOW + timedelta(seconds=60)
     assert parse_utc_timestamp(int(future.timestamp()), now=NOW) is None
     assert parse_utc_timestamp(int(future.timestamp() * 1000), now=NOW) is None
+
+
+
+def test_future_deadline_can_be_parsed_without_becoming_fresh_data():
+    deadline = NOW + timedelta(minutes=5)
+    assert parse_utc_timestamp(deadline, now=NOW, reject_future=False) == deadline
+    assert age_seconds(deadline, now=NOW) is None
