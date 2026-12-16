@@ -8,7 +8,7 @@ _MIN_EPOCH_MILLISECONDS = _MIN_EPOCH_SECONDS * 1000.0
 _MAX_EPOCH_MILLISECONDS = _MAX_EPOCH_SECONDS * 1000.0
 
 
-def parse_utc_timestamp(value, now=None):
+def parse_utc_timestamp(value, now=None, *, reject_future=True):
     """Parse an aware ISO timestamp or an unambiguous Unix epoch.
 
     Naive datetimes, booleans, malformed values, non-finite numbers and
@@ -41,7 +41,7 @@ def parse_utc_timestamp(value, now=None):
         except ValueError:
             numeric = None
         if numeric is not None:
-            return parse_utc_timestamp(numeric)
+            return parse_utc_timestamp(numeric, now=now, reject_future=reject_future)
         if raw.endswith(("Z", "z")):
             raw = raw[:-1] + "+00:00"
         try:
@@ -58,7 +58,7 @@ def parse_utc_timestamp(value, now=None):
         current = now or datetime.now(timezone.utc)
         if current.tzinfo is None or current.utcoffset() is None:
             return None
-        if (current.astimezone(timezone.utc) - parsed).total_seconds() < 0:
+        if reject_future and (current.astimezone(timezone.utc) - parsed).total_seconds() < 0:
             return None
         return parsed
     except (OverflowError, ValueError):
