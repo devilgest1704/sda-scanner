@@ -29,7 +29,7 @@ def parse_utc_timestamp(value, now=None):
         else:
             return None
         try:
-            return datetime.fromtimestamp(seconds, tz=timezone.utc)
+            parsed = datetime.fromtimestamp(seconds, tz=timezone.utc)
         except (OverflowError, OSError, ValueError):
             return None
     elif isinstance(value, str):
