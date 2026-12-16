@@ -58,6 +58,9 @@ def test_transient_error_retries_and_marks_source_healthy(monkeypatch, tmp_path,
     assert state["source_health"] == "HEALTHY"
     assert state["last_successful_market_at"] == state["updated_at"]
     assert state["last_attempt_at"] == state["updated_at"]
+    assert state["last_successful_api_fetch_at"]
+    assert state["last_market_observation_at"] == state["updated_at"]
+    assert state["last_onchain_transaction_at"]
 
 
 @pytest.mark.parametrize("rows", [[], [_fresh_trade("2026-10-07T15:05:14+00:00")]])
