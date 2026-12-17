@@ -88,3 +88,19 @@ def test_telegram_bot_portfolio_partial_value_requires_explicit_verified_lower_b
     lines=real_bot_menu._accounting_scope_lines(accounting,True,{})
     rendered="\\n".join(lines)
     assert "BOT PORTFOLIO: ≥500.10 SDA (partial lower bound)" in rendered
+
+
+def test_telegram_does_not_show_complete_bot_portfolio_when_reconciliation_is_incomplete():
+    accounting={
+        "bot_reconciliation_status":"INCOMPLETE",
+        "bot_portfolio_value_sda":"508.90","bot_portfolio_value_complete":True,
+        "wallet_value_method":"FULL_BALANCE_SELL_QUOTE","wallet_value_sda":"523.40",
+        "wallet_value_complete":False,"validation":{"native_balance_verified":True},
+        "wallet_valuation":{"total_assets_count":1,"balance_verified_count":1,
+            "decimals_verified_count":1,"unpriced_assets":[{"token":"NXS"}],"wallet_assets":[]},
+    }
+    health={"bot_reconciliation_status":"INCOMPLETE",
+        "full_wallet_reconciliation_status":"INCOMPLETE"}
+    rendered="\\n".join(real_bot_menu._accounting_scope_lines(accounting,True,health))
+    assert "BOT PORTFOLIO: PARTIAL / UNVERIFIED" in rendered
+    assert "BOT accounting: INCOMPLETE" in rendered
