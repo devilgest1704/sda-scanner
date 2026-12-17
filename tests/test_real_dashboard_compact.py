@@ -204,3 +204,23 @@ def test_unparsed_token_balance_prevents_claiming_total_wallet_value(monkeypatch
     assert "WALLET VALUE: N/A — current valuation unavailable" in report
     assert "Native SDA: 100.00" in report
     assert "Token balance parse errors: 1" in report
+
+
+def test_malformed_token_balance_response_is_not_treated_as_empty_wallet(monkeypatch):
+    class Response:
+        def __init__(self, data): self.data = data
+        def raise_for_status(self): pass
+        def json(self): return self.data
+
+    def get(url, **kwargs):
+        if url.endswith("/token-balances"):
+            return Response({"unexpected": "shape"})
+        return Response({"coin_balance": str(10 * 10**18)})
+
+    monkeypatch.setattr(real_bot_menu, "_wallet_address", lambda: real_bot_menu.BOT_WALLET_ADDRESS)
+    monkeypatch.setattr(real_bot_menu.requests, "get", get)
+    snapshot = real_bot_menu._fetch_wallet_snapshot()
+    assert snapshot["native_sda"] == 10
+    assert snapshot["token_balances_loaded"] is False
+    scope = real_bot_menu._live_wallet_scope(snapshot)
+    assert scope["value_sda"] is None
