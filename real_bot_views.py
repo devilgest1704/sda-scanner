@@ -90,7 +90,13 @@ def _use_last_verified_values(data, accounting_current=False):
         data["capacity_status"]="UNVERIFIED"
         for position in data.get("positions") or []:
             position.update({"value_sda":None,"pnl_sda":None,"price_sda":None,
+                             "mark_value_sda":None,"mark_pnl_sda":None,
+                             "mark_price_sda":None,"mark_price_source":None,
                              "valued":False,"balance_matches":False})
+        data["portfolio_mark_value"]=None
+        data["portfolio_mark_complete"]=False
+        data["open_pnl_mark"]=None
+        data["open_mark_complete"]=False
         data["valuation_status"]="STALE"
     # Missing current executable marks must not inherit an older BUY-side mark.
     data["open_pnl"]=None
@@ -368,6 +374,8 @@ def _build_dashboard_data(dashboard):
     } if isinstance(runtime_state,dict) else set()
     snapshot=_tracked_wallet_snapshot(accounting,dashboard)
     holdings=snapshot.get("holdings") if isinstance(snapshot.get("holdings"),list) else []
+    live_holdings_by_address={str(item.get("address") or "").lower():item
+        for item in holdings if isinstance(item,dict) and item.get("address")}
     accounting_valuation=accounting.get("wallet_valuation")
     accounting_valuation=accounting_valuation if isinstance(accounting_valuation,dict) else {}
     wallet_assets=accounting_valuation.get("wallet_assets") or []
@@ -400,6 +408,25 @@ def _build_dashboard_data(dashboard):
         pnl=value-cost if value is not None and cost is not None else None
         pnl_pct=pnl/cost*100 if pnl is not None and cost and cost>0 else None
         price=value/float(quantity) if value is not None and quantity>0 else None
+        live_holding=live_holdings_by_address.get(token,{})
+        live_market_value=rb._finite_number(live_holding.get("market_value_sda"))
+        live_price=rb._finite_number(live_holding.get("price_sda"))
+        try:
+            live_wallet_quantity=Decimal(str(live_holding.get("amount")
+                if live_holding.get("amount") is not None else wallet_quantity))
+        except Exception:
+            live_wallet_quantity=Decimal(0)
+        mark_value=None
+        if (accounting_current and snapshot.get("token_balances_loaded") is True
+                and live_holding and live_holding.get("price_stale") is not True
+                and balance_matches and live_market_value is not None
+                and live_wallet_quantity+Decimal("0.000000000000000001")>=quantity
+                and live_wallet_quantity>0):
+            mark_value=live_market_value*float(quantity/live_wallet_quantity)
+        mark_pnl=mark_value-cost if mark_value is not None and cost is not None else None
+        mark_pnl_pct=mark_pnl/cost*100 if mark_pnl is not None and cost and cost>0 else None
+        mark_price=(live_price if live_price is not None else
+                    mark_value/float(quantity) if mark_value is not None and quantity>0 else None)
         runtime_position=(runtime_state.get("positions",{}).get(token,{})
                           if isinstance(runtime_state,dict) else {})
         positions.append({"token":token,"symbol":symbol,"amount":str(quantity),
@@ -407,6 +434,11 @@ def _build_dashboard_data(dashboard):
             "price_sda":price,"price_timestamp":accounting.get("generated_at") if value is not None else None,
             "price_age_seconds":None,
             "price_source":"PinetSwap full-balance SELL-side eth_call" if value is not None else None,
+            "mark_value_sda":mark_value,"mark_pnl_sda":mark_pnl,"mark_pnl_pct":mark_pnl_pct,
+            "mark_price_sda":mark_price,
+            "mark_price_source":live_holding.get("price_source") if mark_value is not None else None,
+            "mark_price_timestamp":live_holding.get("price_timestamp") if mark_value is not None else None,
+            "mark_price_age_seconds":live_holding.get("price_age_seconds") if mark_value is not None else None,
             "source":(runtime_position.get("source") or
                       ("MANUAL" if str(position.get("buy_tx") or "").lower() not in runtime_buy_txs else "BOT")),
             "sell_management_enabled":runtime_position.get("sellManagementEnabled",True),
@@ -469,6 +501,26 @@ def _build_dashboard_data(dashboard):
     live_open_value=sum(open_values) if open_values else 0.0
     live_open_cost=sum(open_costs) if open_costs else 0.0
     live_open_complete=complete and len(positions)>0 and all(x["value_sda"] is not None and x["pnl_sda"] is not None for x in positions)
+    live_mark_open_complete=bool(
+        accounting_current and snapshot.get("token_balances_loaded") is True
+        and snapshot.get("market_complete") is True and len(positions)>0
+        and all(x.get("mark_value_sda") is not None and x.get("mark_pnl_sda") is not None
+                for x in positions))
+    live_mark_open_value=(sum(float(x["mark_value_sda"]) for x in positions)
+                          if live_mark_open_complete else None)
+    live_mark_open_pnl=(sum(float(x["mark_pnl_sda"]) for x in positions)
+                        if live_mark_open_complete else None)
+    wsda_balance_sda=(next((x.get("quantity") for x in wallet_assets
+        if isinstance(x,dict) and x.get("category")=="WSDA"
+        and x.get("balance_verified") is True and x.get("decimals_verified") is True),None)
+        if accounting_current else None)
+    wsda_mark_balance=rb._finite_number(wsda_balance_sda)
+    portfolio_mark_complete=bool(live_mark_open_complete and native is not None
+                                  and wsda_mark_balance is not None)
+    portfolio_mark_value=(native+wsda_mark_balance+live_mark_open_value
+                          if portfolio_mark_complete else None)
+    # Indicative marks never replace executable SELL-side accounting or the
+    # authoritative PnL used by SELL V2.
     # One realized/open/total source for main, SELL history and PnL statistics.
     pnl_model=real_pnl_stats.build_pnl_model(accounting,runtime_state if isinstance(runtime_state,dict) else {},
         live_open_pnl,live_open_complete)
@@ -526,6 +578,11 @@ def _build_dashboard_data(dashboard):
         "total_pnl":(realized_pnl+live_open_pnl) if live_open_pnl is not None else None,
         "total_partial":bool(pnl_model["realized_partial"]) or not live_open_complete,
         "portfolio_value":portfolio,"portfolio_complete":portfolio_complete,
+        "portfolio_mark_value":portfolio_mark_value,
+        "portfolio_mark_complete":portfolio_mark_complete,
+        "open_pnl_mark":live_mark_open_pnl,
+        "open_mark_complete":live_mark_open_complete,
+        "portfolio_mark_method":snapshot.get("market_price_method"),
         "portfolio_valued_count":portfolio_valued_count,"portfolio_total_count":portfolio_total_count,
         "portfolio_token_value":portfolio_token_value,"portfolio_missing_contracts":[],
         "portfolio_unpriced_assets":bot_unpriced,"portfolio_unpriced_count":len(bot_unpriced),
@@ -540,8 +597,7 @@ def _build_dashboard_data(dashboard):
         "valuation_status":("STALE" if not accounting_current else
             "UNVERIFIED" if not valuation_method_verified else
             "FRESH" if full_wallet_complete else "PARTIAL"),
-        "wsda_balance_sda":(next((x.get("quantity") for x in wallet_assets
-            if isinstance(x,dict) and x.get("category")=="WSDA"),None) if accounting_current else None),
+        "wsda_balance_sda":wsda_balance_sda,
         "native_sda":native,"holdings":holdings,
         "bot_reconciliation_status":accounting.get("bot_reconciliation_status"),
         "bot_unresolved_transactions":unresolved,"pnl_model":pnl_model,
@@ -576,10 +632,19 @@ def _build_dashboard_data(dashboard):
             unverified_sell_count=len(accounting.get("sell_transactions") or []))
         data["buy_records"]=[]
         data["sell_records"]=[]
+        data["portfolio_mark_value"]=None
+        data["portfolio_mark_complete"]=False
+        data["open_pnl_mark"]=None
+        data["open_mark_complete"]=False
         for position in data.get("positions") or []:
             position["value_sda"]=None
             position["pnl_sda"]=None
             position["pnl_pct"]=None
+            position["mark_value_sda"]=None
+            position["mark_pnl_sda"]=None
+            position["mark_pnl_pct"]=None
+            position["mark_price_sda"]=None
+            position["mark_price_source"]=None
     return (_use_last_verified_values(data, accounting_current=accounting_current)
             if verified and (not accounting_current or not live_open_complete) else data)
 
@@ -661,7 +726,7 @@ def _main_text(data):
     if data.get("open_pnl") is not None and not data.get("open_complete"):open_pnl+=" (partial)"
     accounting_label=("CURRENT VERIFIED" if data.get("accounting_current") and data.get("accounting_verified") else
                       "LAST VERIFIED / STALE" if data.get("accounting_verified") else "UNVERIFIED")
-    return "\n".join([
+    lines=[
         f"🤖 REAL TRADING {status_icon}",
         f"🧾 BOT accounting: {accounting_label}",
         f"🌐 FULL WALLET: {full_wallet}",
@@ -676,7 +741,12 @@ def _main_text(data):
         f"🔴 REAL SELL: {data.get('real_sell_status') or 'UNVERIFIED'}",
         f"🔗 FULL WALLET reconciliation: {data.get('accounting_full_wallet_reconciliation_status') or 'UNKNOWN'}",
         f"💠 Valuation: {data.get('valuation_status') or 'UNVERIFIED'}",
-    ])
+    ]
+    if data.get("portfolio_mark_value") is not None and not data.get("portfolio_complete"):
+        lines.insert(4,f"🧭 BOT PORTFOLIO MARK: ≈{_fmt(data.get('portfolio_mark_value'))} SDA (indicative)")
+    if data.get("open_pnl_mark") is not None and data.get("open_pnl") is None:
+        lines.insert(8,f"   Indicative open PnL: {_fmt(data.get('open_pnl_mark'),signed=True)} SDA")
+    return "\n".join(lines)
 
 def _portfolio_text(data):
     lines=["📊 REAL PORTFOLIO"]
@@ -690,13 +760,25 @@ def _portfolio_text(data):
     else:
         qualifier="" if data.get("portfolio_complete") else " (partial lower bound)"
         lines.append(f"🤖 BOT PORTFOLIO: {bot:.4f} SDA{qualifier}")
+    mark=data.get("portfolio_mark_value")
+    if mark is not None and not data.get("portfolio_complete"):
+        lines.append(f"🧭 BOT PORTFOLIO MARK: ≈{mark:.4f} SDA (indicative)")
+    if data.get("open_pnl_mark") is not None and data.get("open_pnl") is None:
+        lines.append(f"📈 Indicative open PnL: {data['open_pnl_mark']:+.2f} SDA")
     native=data.get("native_sda")
     lines.append(f"💵 Native SDA: {native:.4f} SDA" if native is not None else "💵 Native SDA: UNVERIFIED")
     lines.append(f"🪙 WSDA: {_fmt(data.get('wsda_balance_sda'))} SDA")
     lines += ["","Verified open BOT positions"]
     for p in data.get("positions") or []:
         value,pnl=p.get("value_sda"),p.get("pnl_sda")
-        if value is None:lines.append(f"⚪ {p['symbol']} UNVERIFIED / UNPRICED");continue
+        if value is None:
+            mark,mark_pnl=p.get("mark_value_sda"),p.get("mark_pnl_sda")
+            if mark is not None:
+                mark_pnl_text=f" • mark PnL {mark_pnl:+.2f}" if mark_pnl is not None else ""
+                lines.append(f"🟡 {p['symbol']} ≈{mark:.2f} SDA{mark_pnl_text} • indicative mark only; SELL quote unavailable")
+            else:
+                lines.append(f"⚪ {p['symbol']} UNVERIFIED / UNPRICED")
+            continue
         if pnl is None:lines.append(f"⚪ {p['symbol']} {value:.2f} SDA • PnL UNAVAILABLE");continue
         icon="🟢" if pnl>=0 else "🔴"
         pct=f" ({p['pnl_pct']:+.1f}%)" if p.get("pnl_pct") is not None else ""
@@ -706,7 +788,10 @@ def _portfolio_text(data):
     if not data.get("positions"):lines.append("No open REAL positions")
     if not data.get("open_complete"):
         valued=sum(p.get("value_sda") is not None for p in data.get("positions") or [])
-        lines.append(f"⚠ BOT PnL partial: {valued}/{len(data.get('positions') or [])} positions valued")
+        lines.append(f"⚠ BOT executable SELL valuation: {valued}/{len(data.get('positions') or [])} positions quoted")
+        marked=sum(p.get("mark_value_sda") is not None for p in data.get("positions") or [])
+        if marked:
+            lines.append(f"ℹ Indicative market marks: {marked}/{len(data.get('positions') or [])} positions")
     unpriced=data.get("full_wallet_unpriced_assets") or []
     if unpriced:
         lines += ["",f"⚠ FULL WALLET unpriced/unverified assets: {len(unpriced)}"]
