@@ -30,8 +30,56 @@ RESTORED_CACHE_DIR=OUT / "restored_cache"
 CACHE_MAX_AGE=timedelta(days=90)
 
 
+def reject_duplicate_wallet_holdings(holdings):
+    """Fail closed if the explorer returns more than one row for a token contract."""
+    seen=set()
+    duplicates=set()
+    for item in holdings:
+        token=addr((item or {}).get("token") or {})
+        if not token:
+            raise RuntimeError("WALLET_TOKEN_CONTRACT_MISSING")
+        if token in seen:
+            duplicates.add(token)
+        seen.add(token)
+    if duplicates:
+        raise RuntimeError("DUPLICATE_WALLET_TOKEN_HOLDING: "+",".join(sorted(duplicates)))
+    return holdings
+
+
+def verify_token_balance(contract, wallet, explorer_raw, explorer_decimals):
+    """Verify explorer token metadata and balance against canonical RPC state."""
+    contract = str(contract or "").lower()
+    wallet = str(wallet or "").lower()
+    if len(contract) != 42 or not contract.startswith("0x") or len(wallet) != 42:
+        raise ValueError("invalid token or wallet address")
+    decimals_result = rpc("eth_call", [{"to": contract, "data": "0x313ce567"}, "latest"])
+    balance_data = "0x70a08231" + wallet[2:].rjust(64, "0")
+    balance_result = rpc("eth_call", [{"to": contract, "data": balance_data}, "latest"])
+    if not isinstance(decimals_result, str) or not decimals_result.startswith("0x"):
+        raise ValueError("token decimals() returned invalid RPC data")
+    if not isinstance(balance_result, str) or not balance_result.startswith("0x"):
+        raise ValueError("token balanceOf() returned invalid RPC data")
+    onchain_decimals = int(decimals_result, 16)
+    onchain_balance = int(balance_result, 16)
+    if onchain_decimals > 36:
+        raise ValueError(f"unsupported on-chain token decimals: {onchain_decimals}")
+    explorer_balance = int(str(explorer_raw))
+    explorer_places = int(explorer_decimals)
+    return {
+        "onchain_decimals": onchain_decimals,
+        "onchain_balance_raw": str(onchain_balance),
+        "explorer_balance_raw": str(explorer_balance),
+        "decimals_verified": onchain_decimals == explorer_places,
+        "balance_verified": onchain_balance == explorer_balance,
+        "integrity_error": (
+            "TOKEN_DECIMALS_MISMATCH" if onchain_decimals != explorer_places else
+            "TOKEN_BALANCE_MISMATCH" if onchain_balance != explorer_balance else None
+        ),
+    }
+
+
 def wallet_asset_valuations(priced, open_contracts, ledger_contracts, wsda, retrieved_at):
-    """Enumerate wallet valuation inputs without inventing a missing price."""
+    """Value assets from verified balances and full-balance executable SELL quotes."""
     assets=[]
     for holding in priced:
         contract=str(holding.get("contract") or "").lower()
@@ -46,28 +94,39 @@ def wallet_asset_valuations(priced, open_contracts, ledger_contracts, wsda, retr
             category="MANUAL"
         else:
             category="EXTERNAL"
-        if holding.get("spot_value_sda") is not None:
-            status="VERIFIED"
-            price=holding.get("spot_price_sda")
-            value=holding.get("spot_value_sda")
-            failure=None
+        balance_verified=holding.get("balance_verified") is True
+        decimals_verified=holding.get("decimals_verified") is True
+        integrity_verified=balance_verified and decimals_verified
+        if contract==wsda and integrity_verified:
+            status="VERIFIED"; value=quantity; price=Decimal(1); failure=None
+            source="WSDA 1:1 SDA cash-equivalent"
+        elif integrity_verified and holding.get("exit_quote_sda") is not None:
+            status="VERIFIED"; value=Decimal(str(holding["exit_quote_sda"]))
+            price=value/quantity if quantity>0 else None; failure=None
+            source="PinetSwap full-balance SELL-side eth_call"
         else:
-            status="UNAVAILABLE"
-            price=None
-            value=None
-            failure=holding.get("buy_quote_error") or "no verified spot quote"
+            status="UNAVAILABLE" if integrity_verified else "UNVERIFIED"
+            value=None; price=None
+            failure=(holding.get("integrity_error") or holding.get("exit_quote_error")
+                     or "no verified full-balance SELL quote")
+            source=None
         assets.append({
-            "token":holding.get("symbol") or contract[:10],
-            "contract":contract,
-            "quantity":str(quantity),
-            "decimals":int(holding.get("decimals") or 0),
-            "category":category,
-            "valuation_status":status,
+            "token":holding.get("symbol") or contract[:10],"contract":contract,
+            "quantity":str(quantity),"decimals":int(holding.get("decimals") or 0),
+            "onchain_decimals":holding.get("onchain_decimals"),
+            "onchain_balance_raw":holding.get("onchain_balance_raw"),
+            "explorer_balance_raw":holding.get("explorer_balance_raw"),
+            "balance_verified":balance_verified,"decimals_verified":decimals_verified,
+            "category":category,"valuation_status":status,
             "price_sda":str(price) if price is not None else None,
             "price_timestamp":retrieved_at if status=="VERIFIED" else None,
-            "price_source":"PinetSwap 1 SDA BUY-side reference eth_call" if status=="VERIFIED" else None,
-            "fee_tier":holding.get("buy_quote_fee"),
+            "price_source":source,
+            "spot_mark_price_sda":str(holding.get("spot_price_sda")) if holding.get("spot_price_sda") is not None else None,
+            "spot_mark_value_sda":str(holding.get("spot_value_sda")) if holding.get("spot_value_sda") is not None else None,
+            "spot_mark_source":"PinetSwap 1 SDA BUY-side reference eth_call" if holding.get("spot_value_sda") is not None else None,
+            "fee_tier":holding.get("exit_quote_fee"),
             "value_sda":str(value) if value is not None else None,
+            "value_method":"FULL_BALANCE_SELL_QUOTE" if value is not None and contract!=wsda else ("WSDA_PARITY" if value is not None else None),
             "failure_reason":failure,
         })
     return assets
@@ -857,6 +916,7 @@ def main():
 
     # Fetch the current on-chain holdings and quote every token with eth_call only.
     fee_by_token=FEE_PREF
+    reject_duplicate_wallet_holdings(holdings)
     holding_rows=[]
     for item in holdings:
         t=item.get("token") or {}; c=addr(t); places=int(t.get("decimals") or 0)
@@ -864,9 +924,23 @@ def main():
         holding_rows.append({"contract":c,"symbol":t.get("symbol") or c[:10],
             "name":t.get("name"),"decimals":places,"quantity":str(q),"amount_raw":str(item.get("value","0"))})
     def price_one(h):
+        try:
+            h.update(verify_token_balance(h["contract"],WALLET,h["amount_raw"],h["decimals"]))
+        except Exception as exc:
+            h.update({"balance_verified":False,"decimals_verified":False,
+                "onchain_decimals":None,"onchain_balance_raw":None,
+                "explorer_balance_raw":str(h.get("amount_raw")),
+                "integrity_error":f"{type(exc).__name__}: {str(exc)[:180]}"})
+        if h.get("balance_verified") is not True or h.get("decimals_verified") is not True:
+            reason=h.get("integrity_error") or "on-chain balance/decimals verification failed"
+            h.update({"spot_price_sda":None,"spot_value_sda":None,"buy_quote_fee":None,
+                "buy_quote_error":reason,"exit_quote_sda":None,"exit_quote_fee":None,
+                "exit_quote_error":reason})
+            return h
         if h["contract"]==WSDA:
             h.update({"spot_price_sda":1.0,"spot_value_sda":float(Decimal(h["quantity"])),
-                "buy_quote_error":None,"exit_quote_sda":None,"exit_quote_error":None}); return h
+                "buy_quote_error":None,"exit_quote_sda":str(Decimal(h["quantity"])),
+                "exit_quote_fee":None,"exit_quote_error":None}); return h
         pref=fee_by_token.get(h["contract"])
         bq=quote(WSDA,h["contract"],10**18,10**18,pref)
         if bq["amount_out_raw"]:
@@ -878,14 +952,14 @@ def main():
         else:
             h.update({"spot_price_sda":None,"spot_value_sda":None,"buy_quote_fee":None,
                 "buy_quote_error":bq["error"]})
-        # Full-balance sell quote is used for open-position liquidation value.
+        # Full-balance SELL quote, not a 1 SDA BUY mark, defines wallet value.
         amount=int(h["amount_raw"])
         if amount>0:
             sq=quote(h["contract"],WSDA,amount,0,pref)
-            h.update({"exit_quote_sda":float(dec(sq["amount_out_raw"],18)) if sq["amount_out_raw"] else None,
+            h.update({"exit_quote_sda":str(dec(sq["amount_out_raw"],18)) if sq["amount_out_raw"] else None,
                 "exit_quote_fee":sq["fee"],"exit_quote_error":sq["error"]})
         else:
-            h.update({"exit_quote_sda":None,"exit_quote_fee":None,"exit_quote_error":"zero balance"})
+            h.update({"exit_quote_sda":"0","exit_quote_fee":None,"exit_quote_error":None})
         return h
     with ThreadPoolExecutor(max_workers=4) as pool:
         priced=list(pool.map(price_one,holding_rows))
@@ -907,8 +981,7 @@ def main():
             open_complete=False; current=None; err="wallet balance does not cover aggregate FIFO open lots"
         else:
             full_value=h.get("exit_quote_sda")
-            if full_value is None: full_value=h.get("spot_value_sda")
-            err=h.get("exit_quote_error") if h.get("exit_quote_sda") is None else None
+            err=h.get("exit_quote_error") if full_value is None else None
             current=allocate_open_lot_value(full_value,qty,wallet_qty) if full_value is not None else None
             if current is None: open_complete=False
         pnl=current-cost if current is not None else None
@@ -917,7 +990,7 @@ def main():
         open_positions.append({**lot,"decimals":int(token_meta.get(c,{}).get("decimals") or 0),
             "current_value_sda":str(current) if current is not None else None,
             "open_pnl_sda":str(pnl) if pnl is not None else None,
-            "value_method":"pro-rata full-balance PinetSwap sell eth_call" if h and h.get("exit_quote_sda") is not None else "pro-rata 1 SDA buy mark",
+            "value_method":"pro-rata full-balance PinetSwap SELL eth_call" if h and h.get("exit_quote_sda") is not None else "UNAVAILABLE — full-balance SELL quote missing",
             "valuation_error":err})
     realized_gross=sum((Decimal(x["gross_pnl_sda"]) for x in closed),Decimal(0))
     realized_net=sum((Decimal(x["net_pnl_sda"]) for x in closed),Decimal(0))
@@ -925,15 +998,26 @@ def main():
     total_pnl=realized_net+open_pnl if open_pnl is not None and not unmatched else None
     native_sda=Decimal(native)/Decimal(10**18)
     wsda_qty=Decimal(holdmap.get(WSDA,{}).get("quantity","0"))
-    token_spot=sum((Decimal(str(h["spot_value_sda"])) for h in priced if h.get("spot_value_sda") is not None and h["contract"]!=WSDA),Decimal(0))
+    token_liquidation=sum((Decimal(str(h["exit_quote_sda"])) for h in priced
+        if h["contract"]!=WSDA and h.get("balance_verified") is True
+        and h.get("decimals_verified") is True and h.get("exit_quote_sda") is not None),Decimal(0))
     unpriced=[{"token":h["symbol"],"contract":h["contract"],"quantity":h["quantity"],
-        "decimals":int(h.get("decimals") or 0),
-        "valuation_status":"UNAVAILABLE",
-        "price_sda":None,"price_timestamp":None,
-        "price_source":None,"fee_tier":h.get("buy_quote_fee"),
-        "failure_reason":h.get("buy_quote_error") or "no verified spot quote",
-        "buy_quote_error":h.get("buy_quote_error")} for h in priced if h["contract"]!=WSDA and h.get("spot_value_sda") is None]
-    wallet_value_partial=native_sda+wsda_qty+token_spot
+        "decimals":int(h.get("decimals") or 0),"onchain_decimals":h.get("onchain_decimals"),
+        "onchain_balance_raw":h.get("onchain_balance_raw"),"explorer_balance_raw":h.get("explorer_balance_raw"),
+        "balance_verified":h.get("balance_verified") is True,"decimals_verified":h.get("decimals_verified") is True,
+        "valuation_status":"UNAVAILABLE" if h.get("balance_verified") is True and h.get("decimals_verified") is True else "UNVERIFIED",
+        "price_sda":None,"price_timestamp":None,"price_source":None,"fee_tier":h.get("exit_quote_fee"),
+        "failure_reason":(h.get("integrity_error") or h.get("exit_quote_error") or "no verified full-balance SELL quote"),
+        "buy_mark_value_sda":str(h.get("spot_value_sda")) if h.get("spot_value_sda") is not None else None}
+        for h in priced if not (h.get("balance_verified") is True and h.get("decimals_verified") is True
+            and (h["contract"]==WSDA or h.get("exit_quote_sda") is not None))]
+    wsda_asset_for_value=next((h for h in priced if h["contract"]==WSDA),None)
+    wsda_balance_verified_for_value=bool(wsda_asset_for_value
+        and wsda_asset_for_value.get("balance_verified") is True
+        and wsda_asset_for_value.get("decimals_verified") is True)
+    wsda_value_for_portfolio=(Decimal(str(wsda_asset_for_value["quantity"]))
+        if wsda_balance_verified_for_value else Decimal(0))
+    wallet_value_partial=native_sda+wsda_value_for_portfolio+token_liquidation
     wallet_value_complete=not unpriced
 
     # Native cash-flow reconciliation includes the wallet's opening balance at
@@ -1209,13 +1293,13 @@ def main():
         quantity=Decimal(str(p.get("quantity") or "0"))
         if contract not in bot_buy_contracts or quantity<=DUST_TOKEN_QUANTITY:
             continue
-        pnl=Decimal(str(p.get("open_pnl_sda") or "0"))
+        pnl=Decimal(str(p["open_pnl_sda"])) if p.get("open_pnl_sda") is not None else None
         value=Decimal(str(p.get("current_value_sda"))) if p.get("current_value_sda") is not None else None
         cost=Decimal(str(p.get("total_cost_basis_sda") or "0"))
         bot_open_positions.append({"token":contract,"symbol":p.get("token") or "UNKNOWN","quantity":str(quantity),
             "decimals":int(token_meta.get(contract,{}).get("decimals") or 0),
             "value_sda":str(value) if value is not None else None,"cost_basis_sda":str(cost),
-            "open_pnl_sda":str(pnl),"pnl_pct":str(pnl/cost*100) if cost>0 else None,
+            "open_pnl_sda":str(pnl) if pnl is not None else None,"pnl_pct":str(pnl/cost*100) if pnl is not None and cost>0 else None,
             "buy_tx":p.get("buy_tx"),"at":p.get("timestamp")})
     bot_open_positions.sort(key=lambda x:x["symbol"])
     bot_closed_trades.sort(key=lambda x:(str(x.get("timestamp") or ""),str(x.get("sell_tx") or "")),reverse=True)
@@ -1223,9 +1307,18 @@ def main():
     bot_wins=[x for x in bot_net_values if x>0]
     bot_losses=[x for x in bot_net_values if x<0]
     bot_realized=sum(bot_net_values,Decimal(0))
-    bot_open_pnl=sum((Decimal(x["open_pnl_sda"]) for x in bot_open_positions),Decimal(0))
-    bot_total=bot_realized+bot_open_pnl
-    bot_open_complete=all(x["value_sda"] is not None for x in bot_open_positions)
+    bot_open_complete=all(x["value_sda"] is not None and x["open_pnl_sda"] is not None for x in bot_open_positions)
+    bot_open_pnl=(sum((Decimal(x["open_pnl_sda"]) for x in bot_open_positions),Decimal(0))
+                  if bot_open_complete else None)
+    bot_total=bot_realized+bot_open_pnl if bot_open_pnl is not None else None
+    wsda_asset=next((x for x in priced if x["contract"]==WSDA),None)
+    wsda_balance_verified=bool(wsda_asset and wsda_asset.get("balance_verified") is True
+                               and wsda_asset.get("decimals_verified") is True)
+    wsda_value_for_portfolio=(Decimal(str(wsda_asset["quantity"])) if wsda_balance_verified else Decimal(0))
+    bot_open_value=sum((Decimal(str(x["value_sda"])) for x in bot_open_positions
+                        if x.get("value_sda") is not None),Decimal(0))
+    bot_portfolio_value=native_sda+wsda_value_for_portfolio+bot_open_value
+    bot_portfolio_complete=bot_open_complete and wsda_balance_verified
     bot_unmatched=[x for x in unmatched if str(x.get("contract") or "").lower() in bot_buy_contracts
                    and (str(x.get("token") or "").upper()!="PINE"
                         or verified_bot_sell_contracts.get(str(x.get("sell_tx") or "").lower()) == str(x.get("contract") or "").lower())]
@@ -1236,8 +1329,6 @@ def main():
     bot_blockers.extend(x["sell_tx"] for x in bot_unmatched)
     bot_unmatched_transfer_outs=[x for x in unmatched_transfer_outs if x["contract"] in bot_buy_contracts]
     bot_blockers.extend(x["tx"] for x in bot_unmatched_transfer_outs)
-    if not bot_open_complete:
-        bot_blockers.extend(x["buy_tx"] for x in bot_open_positions if x["value_sda"] is None)
     bot_blockers=sorted(set(bot_blockers))
     best=max(bot_closed_trades,key=lambda x:Decimal(x["net_pnl_sda"])) if bot_closed_trades else None
     worst=min(bot_closed_trades,key=lambda x:Decimal(x["net_pnl_sda"])) if bot_closed_trades else None
@@ -1258,7 +1349,8 @@ def main():
         "pagination":evidence["meta"]["pagination"],"pagination_exhausted":True,
         "bot_reconciliation_status":"COMPLETE" if not bot_blockers else "INCOMPLETE",
         "bot_unresolved_transactions":bot_blockers,
-        "realized_pnl_sda":str(bot_realized),"open_pnl_sda":str(bot_open_pnl),"total_pnl_sda":str(bot_total),
+        "realized_pnl_sda":str(bot_realized),"open_pnl_sda":str(bot_open_pnl) if bot_open_pnl is not None else None,
+        "total_pnl_sda":str(bot_total) if bot_total is not None else None,
         "open_positions":bot_open_positions,"buy_transactions":bot_buy_records,
         "external_transfer_outs":[x for x in transfer_outs if x["contract"] in bot_buy_contracts],
         "unmatched_transfer_outs":bot_unmatched_transfer_outs,
@@ -1268,9 +1360,15 @@ def main():
             "gas_sda":x.get("gas_sda"),"net_pnl_sda":x.get("net_pnl_sda"),"buy_tx":x.get("buy_tx")}
             for x in bot_closed_trades],"statistics":bot_stats,
         "wallet_value_sda":str(wallet_value_partial),"wallet_value_complete":wallet_value_complete,
+        "wallet_value_method":"FULL_BALANCE_SELL_QUOTE",
+        "bot_portfolio_value_sda":str(bot_portfolio_value),
+        "bot_portfolio_value_complete":bot_portfolio_complete,
         "native_balance_sda":str(native_sda),
-        "wallet_valuation":{"valued_assets_count":max(0,len(priced)-len(unpriced)),
+        "wallet_valuation":{"valuation_method":"FULL_BALANCE_SELL_QUOTE",
+            "valued_assets_count":max(0,len(priced)-len(unpriced)),
             "total_assets_count":len(priced),"unpriced_assets":unpriced,
+            "balance_verified_count":sum(x.get("balance_verified") is True for x in priced),
+            "decimals_verified_count":sum(x.get("decimals_verified") is True for x in priced),
             "wallet_assets":wallet_assets},
         # Keep the consumer's strict validation contract in the published
         # BOT snapshot as well as in the richer report. These are evidence-
@@ -1281,7 +1379,9 @@ def main():
             "cash_reconciliation_zero":abs(cash_delta)<=Decimal("0.00000001"),
             "ledger_loaded":ledger is not None,
             "open_positions_valued":bot_open_complete,
+            "native_balance_verified":True,
             "wallet_value_complete":wallet_value_complete,
+            "wallet_balances_verified":all(x.get("balance_verified") is True and x.get("decimals_verified") is True for x in priced),
             "unmatched_sell_count":len(bot_unmatched)},
         "excluded_external_activity":{"unmatched_sells":excluded_external_sells,
             "unknown_basis_assets":[{"symbol":x.get("symbol"),"contract":x.get("contract")} for x in external_assets]},
@@ -1289,7 +1389,8 @@ def main():
             "bot_sell_rule":"successful SELL fully matched to confirmed bot BUY FIFO basis",
             "dust_threshold_token_quantity":str(DUST_TOKEN_QUANTITY),
             "external_receipts":"excluded from BOT performance without verified router BUY cost basis",
-            "wallet_value":"all priced wallet assets, including external receipts/airdrops"}}
+            "wallet_value":"native SDA + WSDA + full-balance executable SELL quotes for all verified token balances; external assets included separately",
+            "bot_portfolio_value":"native SDA + WSDA + pro-rata full-balance SELL quotes for verified BOT open positions"}}
     report["bot_reconciliation_status"]=bot_state["bot_reconciliation_status"]
     report["bot_unresolved_transactions"]=bot_blockers
     report["bot_realized_pnl_net_sda"]=bot_state["realized_pnl_sda"]

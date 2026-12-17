@@ -69,16 +69,21 @@ def test_wallet_asset_valuations_distinguish_verified_external_and_unpriced():
     dust = "0x" + "5" * 40
     priced = [
         {"contract": wsda, "symbol": "WSDA", "quantity": "12", "decimals": 18,
+         "balance_verified": True, "decimals_verified": True,
          "spot_price_sda": 1, "spot_value_sda": 12},
         {"contract": bot, "symbol": "BOT", "quantity": "2", "decimals": 18,
-         "spot_price_sda": 3, "spot_value_sda": 6},
+         "balance_verified": True, "decimals_verified": True,
+         "spot_price_sda": 3, "spot_value_sda": 6, "exit_quote_sda": "5.5"},
         {"contract": manual, "symbol": "MANUAL", "quantity": "1", "decimals": 18,
-         "spot_price_sda": 4, "spot_value_sda": 4},
+         "balance_verified": True, "decimals_verified": True,
+         "spot_price_sda": 4, "spot_value_sda": 4, "exit_quote_sda": "3.5"},
         {"contract": external, "symbol": "EXT", "quantity": "1", "decimals": 18,
-         "spot_price_sda": None, "spot_value_sda": None,
-         "buy_quote_error": "execution reverted"},
+         "balance_verified": True, "decimals_verified": True,
+         "spot_price_sda": 2, "spot_value_sda": 2,
+         "exit_quote_sda": None, "exit_quote_error": "execution reverted"},
         {"contract": dust, "symbol": "DUST", "quantity": "0.0001", "decimals": 18,
-         "spot_price_sda": 1, "spot_value_sda": 0.0001},
+         "balance_verified": True, "decimals_verified": True,
+         "spot_price_sda": 1, "spot_value_sda": 0.0001, "exit_quote_sda": "0.00008"},
     ]
     result = accounting.wallet_asset_valuations(
         priced, {bot}, {manual}, wsda, "2026-12-16T09:00:00+00:00")
@@ -86,12 +91,70 @@ def test_wallet_asset_valuations_distinguish_verified_external_and_unpriced():
     assert by_contract[wsda]["category"] == "WSDA"
     assert by_contract[wsda]["valuation_status"] == "VERIFIED"
     assert by_contract[bot]["category"] == "BOT"
+    assert by_contract[bot]["value_sda"] == "5.5"
+    assert by_contract[bot]["price_sda"] == "2.75"
+    assert by_contract[bot]["spot_mark_value_sda"] == "6"
     assert by_contract[manual]["category"] == "MANUAL"
+    assert by_contract[manual]["value_sda"] == "3.5"
     assert by_contract[external]["category"] == "EXTERNAL"
     assert by_contract[external]["valuation_status"] == "UNAVAILABLE"
     assert by_contract[external]["price_sda"] is None
     assert by_contract[external]["failure_reason"] == "execution reverted"
     assert by_contract[dust]["category"] == "DUST"
+    assert by_contract[dust]["value_sda"] == "0.00008"
+
+
+@pytest.mark.parametrize("onchain_decimals,onchain_balance,expected", [
+    (18, 123456, (True, True)),
+    (6, 123456, (False, True)),
+    (18, 123455, (True, False)),
+])
+def test_token_balance_and_decimals_are_verified_against_rpc(monkeypatch, onchain_decimals, onchain_balance, expected):
+    calls=[]
+    def fake_rpc(method, params):
+        calls.append((method,params))
+        if params[0]["data"]=="0x313ce567":
+            return hex(onchain_decimals)
+        return hex(onchain_balance)
+    monkeypatch.setattr(accounting,"rpc",fake_rpc)
+    result=accounting.verify_token_balance(
+        "0x"+"1"*40,"0x"+"2"*40,"123456",18)
+    assert (result["decimals_verified"],result["balance_verified"])==expected
+    assert len(calls)==2
+    assert calls[0][1][0]["data"]=="0x313ce567"
+    assert calls[1][1][0]["data"]=="0x70a08231"+"0"*24+"2"*40
+
+
+def test_wallet_value_does_not_fall_back_to_buy_mark_when_sell_quote_is_missing():
+    token="0x"+"6"*40
+    result=accounting.wallet_asset_valuations([{
+        "contract":token,"symbol":"ILLIQUID","quantity":"10","decimals":18,
+        "balance_verified":True,"decimals_verified":True,
+        "spot_price_sda":"2","spot_value_sda":"20",
+        "exit_quote_sda":None,"exit_quote_error":"no route",
+    }],set(),set(),"0x"+"9"*40,"2026-12-17T08:00:00+00:00")[0]
+    assert result["valuation_status"]=="UNAVAILABLE"
+    assert result["value_sda"] is None
+    assert result["spot_mark_value_sda"]=="20"
+    assert result["failure_reason"]=="no route"
+
+
+def test_wallet_asset_with_unverified_onchain_balance_is_never_valued():
+    token="0x"+"7"*40
+    result=accounting.wallet_asset_valuations([{
+        "contract":token,"symbol":"MISMATCH","quantity":"10","decimals":18,
+        "balance_verified":False,"decimals_verified":True,
+        "integrity_error":"TOKEN_BALANCE_MISMATCH","exit_quote_sda":"25",
+    }],set(),set(),"0x"+"9"*40,"2026-12-17T08:00:00+00:00")[0]
+    assert result["valuation_status"]=="UNVERIFIED"
+    assert result["value_sda"] is None
+    assert result["failure_reason"]=="TOKEN_BALANCE_MISMATCH"
+
+
+def test_duplicate_wallet_token_holdings_fail_closed():
+    duplicate={"token":{"address_hash":"0x"+"1"*40}}
+    with pytest.raises(RuntimeError,match="DUPLICATE_WALLET_TOKEN_HOLDING"):
+        accounting.reject_duplicate_wallet_holdings([duplicate,duplicate])
 
 
 @pytest.mark.parametrize("payload", [None, {"message": "temporary error"}, {"hash": "0xother"}])
