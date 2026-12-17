@@ -47,7 +47,14 @@ def eligible(snapshot, report, now):
         and not validation.get("log_fetch_errors")
         and validation.get("cash_reconciliation_zero") is True
         and validation.get("ledger_loaded") is True
-        and validation.get("open_positions_valued") is True
+        and validation.get("native_balance_verified") is True
+        # A BOT accounting snapshot may be reconciled even when one or more
+        # current token SELL quotes are unavailable. In that case publish only
+        # the evidence-backed lower bound; Telegram labels valuation partial.
+        and (
+            validation.get("open_positions_valued") is True
+            or snapshot.get("bot_portfolio_value_lower_bound") is True
+        )
         and isinstance(snapshot.get("open_positions"), list)
         and isinstance(snapshot.get("buy_transactions"), list)
     )
