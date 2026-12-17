@@ -585,6 +585,11 @@ def test_multiple_open_lots_for_one_token_render_as_one_aggregated_position(monk
     dashboard = SimpleNamespace(load=lambda path, default: (
         state if path == "real_accounting_state.json" else
         runtime if path == "real_trade_state.json" else default))
+    health={"schema_version":1,"status":"COMPLETE","updated_at":state["generated_at"],
+        "snapshot_generated_at":state["generated_at"],
+        "snapshot_sha256":real_accounting_health.snapshot_digest(state),
+        "bot_reconciliation_status":"COMPLETE","full_wallet_reconciliation_status":"INCOMPLETE"}
+    monkeypatch.setattr(rb,"_remote_json",lambda _d,_path:health)
     monkeypatch.setattr(rb, "_load_worker_status", lambda _d: {"enabled": True, "dry_run": False})
     monkeypatch.setattr(rb, "_status", lambda _w: "🟢 LIVE")
 
