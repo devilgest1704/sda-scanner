@@ -1448,6 +1448,13 @@ def main():
             "gas_sda":x.get("gas_sda"),"net_pnl_sda":x.get("net_pnl_sda"),"buy_tx":x.get("buy_tx")}
             for x in bot_closed_trades],"statistics":bot_stats,
         "wallet_value_sda":str(wallet_value_partial),"wallet_value_complete":wallet_value_complete,
+        # Conservative lower bound: native cash is RPC-read, and only
+        # balance/decimal-verified token quantities with a successful
+        # full-balance SELL quote contribute to this subtotal.
+        "wallet_value_lower_bound":bool(
+            native_sda>=0 and all(
+                x.get("balance_verified") is True and x.get("decimals_verified") is True
+                for x in priced if x.get("exit_quote_sda") is not None)),
         "wallet_value_method":"FULL_BALANCE_SELL_QUOTE",
         "bot_portfolio_value_sda":str(bot_portfolio_value),
         "bot_portfolio_value_complete":bot_portfolio_complete,
