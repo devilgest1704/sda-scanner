@@ -859,6 +859,16 @@ def test_blockchain_sync_marks_stale_worker_wallet_sync_stale_even_when_snapshot
     assert "Accounting snapshot: FRESH" in lines
 
 
+def test_worker_fresh_flag_without_wallet_sync_timestamp_is_not_trusted():
+    lines = views.accounting_status_lines({
+        "accounting_current": True,
+        "accounting_verified": True,
+        "worker": {"syncStatus": "FRESH"},
+    })
+    assert "Blockchain sync: STALE" in lines
+    assert "Accounting snapshot: FRESH" in lines
+
+
 def test_real_sell_status_is_unverified_when_worker_sell_evaluation_is_stale(portfolio_dashboard, monkeypatch):
     runtime=portfolio_dashboard.load("real_trade_state.json",{})
     runtime["sell_strategy_version"]="swing_v2"
