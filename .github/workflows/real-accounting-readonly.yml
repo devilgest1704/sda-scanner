@@ -139,13 +139,22 @@ jobs:
           GIT_SEQUENCE_EDITOR: "true"
         run: |
           set -euo pipefail
-          echo "PUBLISH: fetch latest main before deciding snapshot publication"
+          echo "PUBLISH: capture the accounting publication base and fetch latest main"
+          BASE_SHA="$(git rev-parse HEAD)"
           if ! timeout --kill-after=5s 30s git fetch origin main; then
             echo "::error::Timed out fetching main before accounting publication."
             exit 1
           fi
-          if [ -n "$(git diff --name-only HEAD origin/main -- '*.py' '*.sh' requirements.txt)" ]; then
+          ACCOUNTING_CONFLICTS="$(git diff --name-only "$BASE_SHA" origin/main -- real_accounting_state.json real_accounting_sync_health.json)"
+          if [ -n "$ACCOUNTING_CONFLICTS" ]; then
+            echo "::error::Accounting checkpoints changed during collection; refusing to overwrite newer financial state."
+            printf '%s\n' "$ACCOUNTING_CONFLICTS"
+            exit 1
+          fi
+          EXECUTABLE_CHANGES="$(git diff --name-only "$BASE_SHA" origin/main -- '*.py' '*.sh' requirements.txt pyproject.toml package.json vercel.json .github/workflows/real-accounting-readonly.yml)"
+          if [ -n "$EXECUTABLE_CHANGES" ]; then
             echo "::warning::Executable main changed during collection; preserving the previous snapshot."
+            printf '%s\n' "$EXECUTABLE_CHANGES"
             COLLECT_OUTCOME=failure
           fi
           if [ "$COLLECT_OUTCOME" = success ]; then
@@ -169,6 +178,18 @@ jobs:
               echo "::warning::Git fetch timed out on publication attempt $attempt."
               sleep "$attempt"
               continue
+            fi
+            ACCOUNTING_CONFLICTS="$(git diff --name-only "$BASE_SHA" origin/main -- real_accounting_state.json real_accounting_sync_health.json)"
+            if [ -n "$ACCOUNTING_CONFLICTS" ]; then
+              echo "::error::Accounting checkpoints changed during publication retry; refusing to overwrite newer financial state."
+              printf '%s\\n' "$ACCOUNTING_CONFLICTS"
+              exit 1
+            fi
+            EXECUTABLE_CHANGES="$(git diff --name-only "$BASE_SHA" origin/main -- '*.py' '*.sh' requirements.txt pyproject.toml package.json vercel.json .github/workflows/real-accounting-readonly.yml)"
+            if [ -n "$EXECUTABLE_CHANGES" ]; then
+              echo "::error::Executable code changed during publication retry; refusing to publish a candidate collected under an older revision."
+              printf '%s\\n' "$EXECUTABLE_CHANGES"
+              exit 1
             fi
             if ! timeout --kill-after=5s 30s git rebase origin/main; then
               echo "::warning::Git rebase failed or timed out on publication attempt $attempt; aborting rebase safely."
