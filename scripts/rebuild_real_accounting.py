@@ -1022,6 +1022,11 @@ def main():
             "balance_verified":False,"decimals_verified":False,"valuation_status":"UNVERIFIED",
             "price_sda":None,"price_timestamp":None,"price_source":None,"fee_tier":None,
             "failure_reason":"WSDA balance row missing from explorer response"})
+    if wsda_asset_for_value is None:
+        unpriced.append({"token":"WSDA","contract":WSDA,"quantity":None,"decimals":18,
+            "balance_verified":False,"decimals_verified":False,"valuation_status":"UNVERIFIED",
+            "price_sda":None,"price_timestamp":None,"price_source":None,"fee_tier":None,
+            "failure_reason":"WSDA balance row missing from explorer response"})
     wallet_value_partial=native_sda+wsda_value_for_portfolio+token_liquidation
     wallet_value_complete=not unpriced
 
@@ -1310,8 +1315,9 @@ def main():
     bot_losses=[x for x in bot_net_values if x<0]
     bot_realized=sum(bot_net_values,Decimal(0))
     bot_active_contracts={str(x["token"]).lower() for x in bot_open_positions}
+    valuation_retrieved_at=datetime.now(timezone.utc).isoformat()
     wallet_assets=wallet_asset_valuations(
-        priced,bot_active_contracts,ledger_contracts,WSDA,evidence["meta"]["retrieved_at"])
+        priced,bot_active_contracts,ledger_contracts,WSDA,valuation_retrieved_at)
     bot_open_complete=all(x["value_sda"] is not None and x["open_pnl_sda"] is not None for x in bot_open_positions)
     bot_open_pnl=(sum((Decimal(x["open_pnl_sda"]) for x in bot_open_positions),Decimal(0))
                   if bot_open_complete else None)
@@ -1398,6 +1404,8 @@ def main():
             "bot_portfolio_value":"native SDA + WSDA + pro-rata full-balance SELL quotes for verified BOT open positions"}}
     report["bot_reconciliation_status"]=bot_state["bot_reconciliation_status"]
     report["bot_unresolved_transactions"]=bot_blockers
+    report["bot_buy_transactions"]=bot_buy_records
+    report["bot_realized_pnl_sda"]=bot_state["realized_pnl_sda"]
     report["bot_buy_transactions"]=bot_buy_records
     report["bot_realized_pnl_sda"]=bot_state["realized_pnl_sda"]
     report["bot_realized_pnl_net_sda"]=bot_state["realized_pnl_sda"]
