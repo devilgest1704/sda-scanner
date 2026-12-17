@@ -44,6 +44,7 @@ def test_telegram_portfolio_scope_uses_bot_value_and_labels_full_wallet_separate
     assert "Native SDA: 247.4696 SDA" in rendered
     assert "WSDA: 0.8423 SDA" in rendered
     assert "FULL WALLET reconciliation: INCOMPLETE" in rendered
+    assert "Unpriced assets: JOINIT, NXS" in rendered
     assert "CURRENT VERIFIED" in rendered
 
 
