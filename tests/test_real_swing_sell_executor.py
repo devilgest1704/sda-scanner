@@ -134,16 +134,38 @@ class SwingSellExecutionTests(unittest.TestCase):
 
     def test_confirmed_sell_dispatches_readonly_telegram_accounting_refresh(self):
         response = SimpleNamespace(status_code=204)
+        runs_response=SimpleNamespace(status_code=200,json=lambda:{"workflow_runs":[]})
         with patch.dict("os.environ", {
             "GH_TOKEN": "test-token",
             "GITHUB_REPOSITORY": "devilgest1704/sda-scanner",
         }):
-            with patch.object(sell.trader.requests, "post", return_value=response) as dispatch:
-                result = sell.evaluate_position(TOKEN, "TEST", "0.025")
+            with patch.object(sell.trader.requests, "get", return_value=runs_response):
+                with patch.object(sell.trader.requests, "post", return_value=response) as dispatch:
+                    result = sell.evaluate_position(TOKEN, "TEST", "0.025")
         self.assertEqual(result["status"], "CONFIRMED")
         dispatch.assert_called_once()
         self.assertIn("real-accounting-readonly.yml/dispatches", dispatch.call_args.args[0])
         self.assertFalse(self.state["accounting_refresh_pending"])
+
+    def test_accounting_refresh_does_not_dispatch_when_workflow_is_already_active(self):
+        self.state["accounting_refresh_pending"]=True
+        active=SimpleNamespace(status_code=200,json=lambda:{"workflow_runs":[{
+            "id":12345,"status":"in_progress","head_branch":"main",
+            "path":".github/workflows/real-accounting-readonly.yml"}]})
+        with patch.dict("os.environ", {
+            "GH_TOKEN":"test-token",
+            "GITHUB_REPOSITORY":"devilgest1704/sda-scanner",
+        }):
+            with patch.object(sell.trader.requests,"get",return_value=active) as status_check:
+                with patch.object(sell.trader.requests,"post") as dispatch:
+                    result=sell._request_accounting_refresh(self.state)
+        self.assertEqual(result,"THROTTLED")
+        status_check.assert_called_once()
+        dispatch.assert_not_called()
+        self.assertTrue(self.state["accounting_refresh_pending"])
+        self.assertEqual(self.state["accounting_refresh_active_run_id"],12345)
+        self.assertEqual(self.state["accounting_refresh_active_run_status"],"in_progress")
+
 
     def test_restart_after_partial_does_not_repeat_partial(self):
         sell.evaluate_position(TOKEN, "TEST", "0.025", "2026-11-09T18:00:00Z")
