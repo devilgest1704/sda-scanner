@@ -727,6 +727,10 @@ def test_accounting_publisher_has_bounded_timeout_and_watchdog():
     watchdog = Path(".github/workflows/real-accounting-publisher-watchdog.yml").read_text(encoding="utf-8")
     assert 'workflow_id: "real-accounting-readonly.yml"' in watchdog
     assert 'item.name === "Publish accounting sync result"' in watchdog
+    assert 'item.name === "Wait for approved fail-closed worker"' in watchdog
+    assert "run.head_sha !== mainSha" in watchdog
+    assert "cancelStaleGate" in watchdog
+    assert "cancelStuckPublisher" in watchdog
     assert "5 * 60 * 1000" in watchdog
 
 
