@@ -794,7 +794,7 @@ def _position_lines(symbol, mark):
     icon = "🟢" if pnl >= 0 else "🔴"
     return [f"{icon} {symbol} {float(value):.2f} SDA {float(pnl):+.2f}"]
 
-def _accounting_scope_lines(accounting, current, health=None):
+def _accounting_scope_lines(accounting, current, health=None, live_wallet=None):
     """Render FULL WALLET and BOT PORTFOLIO from their independent accounting scopes."""
     accounting=accounting if isinstance(accounting,dict) else {}
     health=health if isinstance(health,dict) else {}
@@ -812,13 +812,24 @@ def _accounting_scope_lines(accounting, current, health=None):
     full_wallet_lower_bound=(method=="FULL_BALANCE_SELL_QUOTE"
         and native_verified and balances_verified and bool(unpriced))
     if not current:
-        full_wallet="PARTIAL / UNVERIFIED"
+        live_wallet=live_wallet if isinstance(live_wallet,dict) else {}
+        live_value=_finite_number(live_wallet.get("value_sda"))
+        if live_value is not None and live_wallet.get("complete") is True:
+            full_wallet=f"{live_value:.2f} SDA (live market estimate; accounting unverified)"
+        elif live_value is not None and live_wallet.get("lower_bound") is True:
+            full_wallet=(f"≥{live_value:.2f} SDA (partial lower bound; "
+                f"priced {int(live_wallet.get('priced_count') or 0)}/"
+                f"{int(live_wallet.get('token_count') or 0)}; accounting unverified)")
+        else:
+            full_wallet="PARTIAL / UNVERIFIED"
         bot_portfolio="PARTIAL / UNVERIFIED"
-        native="N/A"
-        wsda="N/A"
+        native=(f"{float(live_wallet['native_sda']):.4f} SDA (live snapshot)"
+            if live_wallet.get("native_sda") is not None else "N/A")
+        wsda=(f"{float(live_wallet['wsda']):.4f} SDA (live snapshot)"
+            if live_wallet.get("wsda") is not None else "N/A")
         accounting_status=("LAST VERIFIED / STALE"
             if accounting.get("bot_reconciliation_status")=="COMPLETE" else "UNVERIFIED")
-        valuation_status="STALE"
+        valuation_status="UNVERIFIED"
     else:
         full_value=_finite_number(accounting.get("wallet_value_sda"))
         full_complete=accounting.get("wallet_value_complete") is True
@@ -863,6 +874,32 @@ def _accounting_scope_lines(accounting, current, health=None):
     ]
 
 
+def _live_wallet_scope(snapshot):
+    """Build a clearly unverified live FULL WALLET market estimate, never a BOT value."""
+    snapshot=snapshot if isinstance(snapshot,dict) else {}
+    holdings=[x for x in (snapshot.get("holdings") or []) if isinstance(x,dict)]
+    native=_finite_number(snapshot.get("native_sda"))
+    priced=[]
+    for item in holdings:
+        value=_finite_number(item.get("market_value_sda"))
+        if value is not None and value>=0 and item.get("price_stale") is not True:
+            priced.append(value)
+    token_count=len(holdings)
+    priced_count=len(priced)
+    complete=(snapshot.get("token_balances_loaded") is True
+        and native is not None and priced_count==token_count)
+    lower_bound=(snapshot.get("token_balances_loaded") is True
+        and native is not None and priced_count>0)
+    wsda_item=next((x for x in holdings if str(x.get("symbol") or "").upper()=="WSDA"),None)
+    wsda=_finite_number(wsda_item.get("amount")) if isinstance(wsda_item,dict) else None
+    return {
+        "value_sda":native+sum(priced) if native is not None and lower_bound else None,
+        "complete":complete,"lower_bound":lower_bound,
+        "priced_count":priced_count,"token_count":token_count,
+        "native_sda":native,"wsda":wsda,
+    }
+
+
 def _accounting_snapshot_health(dashboard, accounting):
     if not isinstance(accounting,dict) or accounting.get("schema_version")!=1:
         return False,{}
@@ -904,7 +941,9 @@ def _build_bot_report(dashboard):
         accounting = {}
     accounting = accounting if isinstance(accounting, dict) else {}
     accounting_current,accounting_health=_accounting_snapshot_health(dashboard,accounting)
-    portfolio_scope_lines=_accounting_scope_lines(accounting,accounting_current,accounting_health)
+    live_wallet_scope=_live_wallet_scope(snapshot)
+    portfolio_scope_lines=_accounting_scope_lines(
+        accounting,accounting_current,accounting_health,live_wallet_scope)
     marks, snapshot = _position_marks(dashboard, positions, snapshot) if source != "unavailable" else ([], snapshot)
     ledger_fresh = source == "authoritative" and not _ledger_freshness_warning(state, worker_state)
     if not ledger_fresh:
