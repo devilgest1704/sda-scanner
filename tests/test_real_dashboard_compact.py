@@ -87,6 +87,19 @@ def test_unavailable_token_price_does_not_break_dashboard(monkeypatch):
     assert "Total PnL  unavailable" in report
 
 
+def test_stale_live_wallet_mark_is_excluded_from_partial_lower_bound(monkeypatch):
+    holdings=[
+        _holding("0x"+"a"*40,"AAA",100,22,0.22),
+        _holding("0x"+"b"*40,"BBB",100,18,0.18),
+    ]
+    holdings[0]["price_stale"]=True
+    holdings[0]["price_age_seconds"]=3600
+    _fixture(monkeypatch,holdings=holdings)
+    report=real_bot_menu.bot_report(Dashboard(),refresh=True)
+    assert "FULL WALLET: ≥118.00 SDA (partial lower bound; priced 1/2; accounting unverified)" in report
+    assert "BOT PORTFOLIO: PARTIAL / UNVERIFIED" in report
+
+
 def test_daily_and_partial_trade_history_are_not_mislabeled_as_wallet_realized_pnl():
     state = {
         "daily_realized_pnl_sda": -0.10,
