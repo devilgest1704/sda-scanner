@@ -101,22 +101,47 @@ def bot_open_contracts_from_lots(open_lots, bot_buy_contracts):
             and Decimal(str(x.get("quantity") or "0"))>DUST_TOKEN_QUANTITY}
 
 
-def wallet_asset_valuations(priced, open_contracts, ledger_contracts, wsda, retrieved_at):
+def bot_owned_quantities_from_open_lots(open_lots, bot_buy_contracts):
+    """Aggregate only confirmed BOT-owned FIFO lot quantities by token contract."""
+    confirmed={str(x).lower() for x in bot_buy_contracts}
+    quantities=defaultdict(Decimal)
+    for lot in open_lots:
+        contract=str(lot.get("contract") or "").lower()
+        quantity=Decimal(str(lot.get("quantity") or "0"))
+        if contract in confirmed and quantity>DUST_TOKEN_QUANTITY:
+            quantities[contract]+=quantity
+    return dict(quantities)
+
+
+def wallet_asset_valuations(priced, open_contracts, ledger_contracts, wsda, retrieved_at, bot_quantities_by_contract=None, bot_cost_basis_by_contract=None):
     """Value assets from verified balances and full-balance executable SELL quotes."""
     assets=[]
+    bot_quantities={str(k).lower():Decimal(str(v)) for k,v in (bot_quantities_by_contract or {}).items()}
+    bot_costs={str(k).lower():Decimal(str(v)) for k,v in (bot_cost_basis_by_contract or {}).items()}
+    open_contracts={str(x).lower() for x in open_contracts}
+    ledger_contracts={str(x).lower() for x in ledger_contracts}
     for holding in priced:
         contract=str(holding.get("contract") or "").lower()
         quantity=Decimal(str(holding.get("quantity") or "0"))
         if contract==wsda:
+            bot_quantity=None
+            non_bot_quantity=None
             category="WSDA"
-        elif quantity<=DUST_TOKEN_QUANTITY:
-            category="DUST"
-        elif contract in open_contracts:
-            category="BOT"
-        elif contract in ledger_contracts:
-            category="MANUAL"
         else:
-            category="EXTERNAL"
+            requested_bot_quantity=bot_quantities.get(
+                contract,quantity if contract in open_contracts else Decimal(0))
+            bot_quantity=min(quantity,max(Decimal(0),requested_bot_quantity))
+            non_bot_quantity=max(Decimal(0),quantity-bot_quantity)
+            if quantity<=DUST_TOKEN_QUANTITY:
+                category="DUST"
+            elif bot_quantity>DUST_TOKEN_QUANTITY and non_bot_quantity>DUST_TOKEN_QUANTITY:
+                category="MIXED"
+            elif bot_quantity>DUST_TOKEN_QUANTITY:
+                category="BOT"
+            elif contract in ledger_contracts:
+                category="MANUAL"
+            else:
+                category="EXTERNAL"
         balance_verified=holding.get("balance_verified") is True
         decimals_verified=holding.get("decimals_verified") is True
         integrity_verified=balance_verified and decimals_verified
@@ -149,6 +174,16 @@ def wallet_asset_valuations(priced, open_contracts, ledger_contracts, wsda, retr
             "spot_mark_source":"PinetSwap 1 SDA BUY-side reference eth_call" if holding.get("spot_value_sda") is not None else None,
             "fee_tier":holding.get("exit_quote_fee"),
             "value_sda":str(value) if value is not None else None,
+            "bot_owned_quantity":str(bot_quantity) if bot_quantity is not None else None,
+            "non_bot_quantity":str(non_bot_quantity) if non_bot_quantity is not None else None,
+            "non_bot_category":("MANUAL" if contract in ledger_contracts else "EXTERNAL")
+                if non_bot_quantity is not None and non_bot_quantity>DUST_TOKEN_QUANTITY else None,
+            "bot_owned_value_sda":str(value*bot_quantity/quantity)
+                if value is not None and bot_quantity is not None and quantity>0 else None,
+            "non_bot_value_sda":str(value*(non_bot_quantity/quantity))
+                if value is not None and non_bot_quantity is not None and quantity>0 else None,
+            "bot_cost_basis_sda":str(bot_costs[contract]) if contract in bot_costs else None,
+            "non_bot_cost_basis_sda":None,
             "value_method":"FULL_BALANCE_SELL_QUOTE" if value is not None and contract!=wsda else ("WSDA_PARITY" if value is not None else None),
             "failure_reason":failure,
         })
@@ -1192,10 +1227,17 @@ def main():
     # lots are included; manual/external wallet balances remain separate.
     bot_buy_records=bot_buy_records_from_classifications(classifications,ledger_trades,WSDA)
     bot_buy_contracts={str(x["contract"]).lower() for x in bot_buy_records}
-    bot_active_contracts=bot_open_contracts_from_lots(open_lots,bot_buy_contracts)
+    bot_quantities_by_contract=bot_owned_quantities_from_open_lots(open_lots,bot_buy_contracts)
+    bot_active_contracts=set(bot_quantities_by_contract)
+    bot_cost_basis_by_contract=defaultdict(Decimal)
+    for position in open_positions:
+        contract=str(position.get("contract") or "").lower()
+        if contract in bot_active_contracts:
+            bot_cost_basis_by_contract[contract]+=Decimal(str(position.get("total_cost_basis_sda") or "0"))
     valuation_retrieved_at=datetime.now(timezone.utc).isoformat()
     wallet_assets=wallet_asset_valuations(
-        priced,bot_active_contracts,ledger_contracts,WSDA,valuation_retrieved_at)
+        priced,bot_active_contracts,ledger_contracts,WSDA,valuation_retrieved_at,
+        bot_quantities_by_contract,bot_cost_basis_by_contract)
     open_lot_diagnostics=open_lot_ledger_diagnostics(ledger_contracts,open_lots)
     historical_buys=sorted(r["hash"] for r in records if r["action"]=="BUY" and ledger_start and str(r["timestamp"])<ledger_start)
     historical_sells=sorted(r["hash"] for r in records if r["action"]=="SELL" and ledger_start and str(r["timestamp"])<ledger_start)
