@@ -19,8 +19,36 @@ from scripts.rebuild_real_accounting import (
     native_cash_expected,
     wsda_sell_proceeds,
     wsda_external_in_for_transaction,
+    wallet_asset_valuations,
+    is_user_confirmed_zero_value,
 )
 
+
+
+def test_user_confirmed_external_assets_are_zero_value_without_masking_integrity_failures():
+    zero_contract="0x67618a56c3f2be4dcc0965c9fb76ee586892b7c1"
+    verified= {
+        "contract":zero_contract,"symbol":"zilostart.com","quantity":"1000","decimals":18,
+        "balance_verified":True,"decimals_verified":True,"exit_quote_sda":None,
+        "exit_quote_error":"no executable sell quote","spot_value_sda":"0.0001",
+    }
+    assets=wallet_asset_valuations([verified],set(),set(),accounting.WSDA,
+        "2026-12-17T18:00:00+00:00")
+    assert assets[0]["valuation_status"]=="ZERO_VALUE_USER_CLASSIFIED"
+    assert assets[0]["value_sda"]=="0"
+    assert assets[0]["price_sda"] is None
+    assert assets[0]["value_method"]=="USER_CONFIRMED_ZERO_VALUE"
+    assert assets[0]["user_zero_value_classified"] is True
+    assert is_user_confirmed_zero_value(verified) is True
+
+    mismatch=dict(verified,contract="0xb961b0cbcf0301968f147af77f9ae013ff1c8b11",
+        symbol="https://t.me/zilostart0",balance_verified=False,
+        integrity_error="TOKEN_BALANCE_MISMATCH")
+    mismatch_asset=wallet_asset_valuations([mismatch],set(),set(),accounting.WSDA,
+        "2026-12-17T18:00:00+00:00")[0]
+    assert mismatch_asset["valuation_status"]=="UNVERIFIED"
+    assert mismatch_asset["value_sda"] is None
+    assert is_user_confirmed_zero_value(mismatch) is False
 
 
 def test_active_open_contracts_are_defined_for_ledger_reconciliation():
