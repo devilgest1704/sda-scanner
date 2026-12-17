@@ -105,3 +105,35 @@ def test_telegram_does_not_show_complete_bot_portfolio_when_reconciliation_is_in
     rendered="\\n".join(real_bot_menu._accounting_scope_lines(accounting,True,health))
     assert "BOT PORTFOLIO: PARTIAL / UNVERIFIED" in rendered
     assert "BOT accounting: INCOMPLETE" in rendered
+
+
+def test_telegram_separates_bot_pnl_positions_capacity_and_sell_protection():
+    pnl="\\n".join(real_bot_menu._bot_pnl_scope_lines(None,None,None,False))
+    assert "BOT PNL: PARTIAL / UNVERIFIED" in pnl
+    assert "Unrealized: unavailable" in pnl
+    assert "Realized: unavailable" in pnl
+    assert "Total: unavailable" in pnl
+
+    worker={
+        "syncStatus":"STALE","manual_reconciliation":"FAILING",
+        "real_positions_evaluated":10,"real_positions_total":10,
+        "real_sell_protection":"ACTIVE",
+    }
+    lines="\\n".join(real_bot_menu._real_worker_scope_lines(worker,10))
+    assert "REAL POSITIONS: 10/10 evaluated" in lines
+    assert "wallet sync STALE" in lines
+    assert "REAL CAPACITY: UNVERIFIED" in lines
+    assert "REAL SELL: ACTIVE" in lines
+    assert "REAL BUY: FAIL-CLOSED / UNVERIFIED" in lines
+
+
+def test_telegram_reports_position_limit_only_with_fresh_verified_capacity():
+    worker={
+        "syncStatus":"FRESH","manual_reconciliation":"COMPLETE",
+        "real_positions_evaluated":10,"real_positions_total":10,
+        "real_sell_protection":"ACTIVE",
+    }
+    lines="\\n".join(real_bot_menu._real_worker_scope_lines(worker,10))
+    assert "REAL CAPACITY: POSITION LIMIT" in lines
+    assert "REAL BUY: POSITION LIMIT" in lines
+    assert "REAL SELL: ACTIVE" in lines
