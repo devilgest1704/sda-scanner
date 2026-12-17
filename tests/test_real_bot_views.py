@@ -756,7 +756,7 @@ def test_accounting_status_reports_bot_and_full_wallet_separately():
         "accounting_full_wallet_reconciliation_status": "INCOMPLETE",
     })
     assert "BOT accounting: CURRENT VERIFIED" in lines
-    assert "Blockchain sync: COMPLETE" in lines
+    assert "Blockchain sync: FRESH" in lines
     assert "BOT reconciliation: COMPLETE" in lines
     assert "FULL WALLET reconciliation: INCOMPLETE" in lines
 
@@ -777,6 +777,24 @@ def test_current_verified_snapshot_is_not_labeled_stale_during_rebuild():
     assert "Latest rebuild: IN_PROGRESS" in lines
     assert "BOT reconciliation: COMPLETE" in lines
     assert "FULL WALLET reconciliation: INCOMPLETE" in lines
+    assert "Blockchain sync: FRESH" in lines
+
+
+def test_accounting_status_distinguishes_stale_and_unverified_blockchain_sync():
+    stale = views.accounting_status_lines({
+        "accounting_current": False,
+        "accounting_verified": True,
+        "accounting_latest_rebuild_status": "FAILED",
+        "accounting_health_status": "DEGRADED",
+    })
+    unverified = views.accounting_status_lines({
+        "accounting_current": False,
+        "accounting_verified": False,
+        "accounting_latest_rebuild_status": "INCOMPLETE",
+        "accounting_health_status": "DEGRADED",
+    })
+    assert "Blockchain sync: STALE" in stale
+    assert "Blockchain sync: INCOMPLETE" in unverified
 
 
 def test_stale_snapshot_does_not_relabel_last_verified_open_pnl_as_current_when_a_position_mark_is_missing():
