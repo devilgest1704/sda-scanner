@@ -499,8 +499,10 @@ def _build_dashboard_data(dashboard):
         "portfolio_token_value":portfolio_token_value,"portfolio_missing_contracts":[],
         "portfolio_unpriced_assets":bot_unpriced,"portfolio_unpriced_count":len(bot_unpriced),
         "full_wallet_value":full_wallet_value,"full_wallet_complete":full_wallet_complete,
-        "full_wallet_lower_bound":bool(accounting_current and valuation_method_verified),
-        "bot_portfolio_lower_bound":bool(accounting_current and valuation_method_verified),
+        "full_wallet_lower_bound":bool(accounting_current and valuation_method_verified
+             and accounting.get("wallet_value_lower_bound") is True),
+        "bot_portfolio_lower_bound":bool(accounting_current and valuation_method_verified
+             and accounting.get("bot_portfolio_value_lower_bound") is True),
         "full_wallet_valued_count":full_wallet_valued_count,"full_wallet_total_count":full_wallet_total_count,
         "full_wallet_unpriced_assets":accounting_unpriced,"full_wallet_unpriced_count":len(accounting_unpriced),
         "valuation_method":valuation_method,

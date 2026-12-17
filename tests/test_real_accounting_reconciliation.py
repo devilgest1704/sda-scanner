@@ -52,6 +52,29 @@ def test_wallet_assets_are_initialized_before_full_report_serialization():
     )
 
 
+def test_explorer_reads_are_serialized_to_avoid_concurrent_429_bursts():
+    assert accounting.EXPLORER_HTTP_WORKERS == 1
+    source = inspect.getsource(accounting.main)
+    assert source.count("ThreadPoolExecutor(max_workers=EXPLORER_HTTP_WORKERS)") == 2
+
+
+def test_missing_wsda_balance_is_reported_once_not_duplicated():
+    source = inspect.getsource(accounting.main)
+    assert source.count("if wsda_asset_for_value is None:") == 1
+
+
+def test_accounting_watchdog_treats_cancellation_state_races_as_safe():
+    workflow = Path(".github/workflows/real-accounting-publisher-watchdog.yml").read_text(
+        encoding="utf-8"
+    )
+    assert "async function readRunSafely(runId)" in workflow
+    assert 'new Set(["queued", "in_progress"])' in workflow
+    assert "[404, 409, 422].includes(error.status)" in workflow
+    assert "latest.status" in workflow
+    assert "core.info(" in workflow
+    assert "cancel-in-progress: false" in workflow
+
+
 def test_open_lot_ledger_diagnostics_preserve_both_sides_of_reconciliation():
     ledger={"0x"+"A"*40,"0x"+"B"*40}
     lots=[
@@ -790,10 +813,11 @@ def test_accounting_publisher_has_bounded_timeout_and_watchdog():
 def test_accounting_publisher_watchdog_has_immediate_recovery_triggers():
     watchdog = Path(".github/workflows/real-accounting-publisher-watchdog.yml").read_text(encoding="utf-8")
     assert "async function cancelWorkflowRunSafely" in watchdog
-    assert "error.status === 404" in watchdog
-    assert "error.status === 409" in watchdog
+    assert "[404, 409, 422].includes(error.status)" in watchdog
     assert "github.rest.actions.getWorkflowRun" in watchdog
-    assert "latestRun.status !== \"queued\"" in watchdog
+    assert "async function readRunSafely(runId)" in watchdog
+    assert "cancellable.has(before.status)" in watchdog
+    assert "cancellable.has(latest.status)" in watchdog
     assert "for (let attempt = 1; attempt <= 3; attempt++)" in watchdog
     assert "await new Promise(resolve => setTimeout(resolve, 1000 * attempt))" in watchdog
     assert watchdog.count("cancelWorkflowRunSafely(") >= 3

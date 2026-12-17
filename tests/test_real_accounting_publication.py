@@ -16,7 +16,9 @@ def _candidate():
         "validation": {"all_pagination_exhausted": True, "router_evidence_verified": True,
                        "detail_fetch_errors": {}, "log_fetch_errors": {},
                        "cash_reconciliation_zero": True, "ledger_loaded": True,
-                       "open_positions_valued": True},
+                       "open_positions_valued": True, "native_balance_verified": True},
+        "bot_portfolio_value_sda": "120", "bot_portfolio_value_complete": True,
+        "bot_portfolio_value_lower_bound": True,
     }
 
 
@@ -45,6 +47,43 @@ def test_incomplete_rebuild_never_replaces_snapshot(paths, failure):
         (paths / "real_accounting_report.json").write_text(json.dumps(report), encoding="utf-8")
     outcome = failure if failure in {"start", "failure"} else "success"
     assert not publication.publish(outcome)
+    assert publication.SNAPSHOT.read_bytes() == original
+    assert json.loads(publication.HEALTH.read_text(encoding="utf-8"))["status"] == "DEGRADED"
+
+
+def test_reconciled_bot_snapshot_publishes_verified_lower_bound_when_quotes_are_missing(paths):
+    candidate = _candidate()
+    candidate["validation"]["open_positions_valued"] = False
+    candidate["bot_portfolio_value_complete"] = False
+    candidate["bot_portfolio_value_lower_bound"] = True
+    candidate["bot_portfolio_value_sda"] = "95.25"
+    (paths / "candidate_accounting_state.json").write_text(json.dumps(candidate), encoding="utf-8")
+    (paths / "real_accounting_report.json").write_text(
+        json.dumps({"reconciliation_status": "INCOMPLETE"}), encoding="utf-8"
+    )
+
+    assert publication.publish("success")
+    snapshot = json.loads(publication.SNAPSHOT.read_text(encoding="utf-8"))
+    health = json.loads(publication.HEALTH.read_text(encoding="utf-8"))
+    assert snapshot["bot_reconciliation_status"] == "COMPLETE"
+    assert snapshot["bot_portfolio_value_sda"] == "95.25"
+    assert snapshot["bot_portfolio_value_complete"] is False
+    assert snapshot["bot_portfolio_value_lower_bound"] is True
+    assert health["status"] == "COMPLETE"
+    assert health["full_wallet_reconciliation_status"] == "INCOMPLETE"
+    assert health["wallet_value_complete"] is None
+
+
+def test_unverified_bot_portfolio_cannot_publish_partial_lower_bound(paths):
+    candidate = _candidate()
+    candidate["validation"]["open_positions_valued"] = False
+    candidate["bot_portfolio_value_lower_bound"] = False
+    (paths / "candidate_accounting_state.json").write_text(json.dumps(candidate), encoding="utf-8")
+    (paths / "real_accounting_report.json").write_text(
+        json.dumps({"reconciliation_status": "INCOMPLETE"}), encoding="utf-8"
+    )
+    original = publication.SNAPSHOT.read_bytes()
+    assert not publication.publish("success")
     assert publication.SNAPSHOT.read_bytes() == original
     assert json.loads(publication.HEALTH.read_text(encoding="utf-8"))["status"] == "DEGRADED"
 
