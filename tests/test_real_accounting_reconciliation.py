@@ -119,7 +119,8 @@ def test_wallet_asset_valuations_distinguish_verified_external_and_unpriced():
          "spot_price_sda": 1, "spot_value_sda": 12},
         {"contract": bot, "symbol": "BOT", "quantity": "2", "decimals": 18,
          "balance_verified": True, "decimals_verified": True,
-         "spot_price_sda": 3, "spot_value_sda": 6, "exit_quote_sda": "5.5"},
+         "spot_price_sda": 3, "spot_value_sda": 6, "spot_quote_timestamp": "2026-12-16T08:59:00+00:00",
+         "exit_quote_sda": "5.5", "exit_quote_timestamp": "2026-12-16T09:00:00+00:00"},
         {"contract": manual, "symbol": "MANUAL", "quantity": "1", "decimals": 18,
          "balance_verified": True, "decimals_verified": True,
          "spot_price_sda": 4, "spot_value_sda": 4, "exit_quote_sda": "3.5"},
@@ -140,6 +141,7 @@ def test_wallet_asset_valuations_distinguish_verified_external_and_unpriced():
     assert by_contract[bot]["value_sda"] == "5.5"
     assert by_contract[bot]["price_sda"] == "2.75"
     assert by_contract[bot]["spot_mark_value_sda"] == "6"
+    assert by_contract[bot]["spot_mark_timestamp"] == "2026-12-16T08:59:00+00:00"
     assert by_contract[bot]["price_timestamp"] == "2026-12-16T09:00:00+00:00"
     assert by_contract[manual]["category"] == "MANUAL"
     assert by_contract[manual]["value_sda"] == "3.5"
