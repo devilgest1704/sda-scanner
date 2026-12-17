@@ -992,12 +992,6 @@ def _build_bot_report(dashboard):
     snapshot = _fetch_wallet_snapshot() if source != "unavailable" else {
         "wallet_address": _wallet_address(), "native_sda": None, "holdings": [],
         "token_balances_loaded": False, "market_complete": False, "errors": []}
-    try:
-        accounting = dashboard.load("real_accounting_state.json", {})
-    except Exception:
-        accounting = {}
-    accounting = accounting if isinstance(accounting, dict) else {}
-    accounting_current,accounting_health=_accounting_snapshot_health(dashboard,accounting)
     live_wallet_scope = _live_wallet_scope(snapshot)
     wallet_value = _finite_number(live_wallet_scope.get("value_sda"))
     wallet_complete = live_wallet_scope.get("complete") is True
