@@ -819,7 +819,9 @@ def test_accounting_watchdog_ignores_state_only_sha_drift():
         encoding="utf-8"
     )
     assert "github.rest.repos.compareCommits" in watchdog
-    assert r"/\.(py|sh|ya?ml)$/.test(filename)" in watchdog
+    assert '(filename.endsWith(".py") && !filename.startsWith("tests/"))' in watchdog
+    assert 'filename === ".github/workflows/real-accounting-readonly.yml"' in watchdog
+    assert 'filename.endsWith(".sh")' in watchdog
     assert '["requirements.txt", "pyproject.toml", "package.json", "vercel.json"]' in watchdog
     assert "if (!codeOutdated) continue;" in watchdog
 
@@ -828,7 +830,8 @@ def test_accounting_publisher_watchdog_has_immediate_recovery_triggers():
     watchdog = Path(".github/workflows/real-accounting-publisher-watchdog.yml").read_text(encoding="utf-8")
     assert "async function cancelWorkflowRunSafely" in watchdog
     assert "[404, 409, 422].includes(error.status)" in watchdog
-    assert "github.rest.actions.forceCancelWorkflowRun" in watchdog
+    assert '"POST /repos/{owner}/{repo}/actions/runs/{run_id}/force-cancel"' in watchdog
+    assert "github.request(" in watchdog
     assert 'before.status === "queued"' in watchdog
     assert "github.rest.actions.getWorkflowRun" in watchdog
     assert "async function readRunSafely(runId)" in watchdog
