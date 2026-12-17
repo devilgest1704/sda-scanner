@@ -810,7 +810,7 @@ def _accounting_scope_lines(accounting, current, health=None):
         and int(valuation.get("decimals_verified_count") or 0)==total_assets)
     native_verified=validation.get("native_balance_verified") is True
     full_wallet_lower_bound=(method=="FULL_BALANCE_SELL_QUOTE"
-        and native_verified and balances_verified)
+        and native_verified and balances_verified and bool(unpriced))
     if not current:
         full_wallet="PARTIAL / UNVERIFIED"
         bot_portfolio="PARTIAL / UNVERIFIED"
