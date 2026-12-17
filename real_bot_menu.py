@@ -861,7 +861,7 @@ def _accounting_scope_lines(accounting, current, health=None, live_wallet=None):
         bot_status=health.get("bot_reconciliation_status",accounting.get("bot_reconciliation_status"))
         accounting_status="CURRENT VERIFIED" if bot_status=="COMPLETE" else "INCOMPLETE"
         valuation_status="FRESH" if full_complete else "PARTIAL" if full_wallet_lower_bound else "UNVERIFIED"
-    full_wallet+=f" • {len(unpriced)} unpriced" if unpriced else ""
+    full_wallet+=f" • {len(unpriced)} unpriced" if current and unpriced else ""
     full_reconciliation=str(health.get("full_wallet_reconciliation_status") or "UNKNOWN")
     return [
         f"🧾 BOT accounting: {accounting_status}",
