@@ -922,7 +922,9 @@ def accounting_status_lines(data):
         ) else "STALE")
     elif worker_sync == "STALE":
         sync = "STALE"
-    elif worker_sync in {"DEGRADED", "FAILED", "INCOMPLETE"}:
+    elif worker_sync == "DEGRADED":
+        sync = "DEGRADED"
+    elif worker_sync in {"FAILED", "INCOMPLETE"}:
         sync = "INCOMPLETE"
     else:
         sync = snapshot_sync
