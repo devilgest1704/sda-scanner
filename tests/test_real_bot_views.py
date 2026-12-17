@@ -225,6 +225,38 @@ def test_main_menu_uses_bot_pnl_and_wallet_total_separately(built_data):
     assert "BOT PnL: +28.35 SDA" in text
 
 
+def test_bot_portfolio_scope_excludes_manual_external_and_dust_wallet_assets(portfolio_dashboard, monkeypatch):
+    state=portfolio_dashboard.load("real_accounting_state.json",{})
+    bot_value=Decimal(state["bot_portfolio_value_sda"])
+    extra=[
+        {"contract":"0x"+"d"*40,"token":"MANUAL","quantity":"5","decimals":18,
+         "category":"MANUAL","valuation_status":"VERIFIED","balance_verified":True,
+         "decimals_verified":True,"value_sda":"2.5"},
+        {"contract":"0x"+"e"*40,"token":"AIRDROP","quantity":"1000","decimals":18,
+         "category":"EXTERNAL","valuation_status":"VERIFIED","balance_verified":True,
+         "decimals_verified":True,"value_sda":"12.5"},
+        {"contract":"0x"+"f"*40,"token":"DUST","quantity":"0.0000000000001","decimals":18,
+         "category":"DUST","valuation_status":"VERIFIED","balance_verified":True,
+         "decimals_verified":True,"value_sda":"0.0001"},
+    ]
+    state["wallet_valuation"]["wallet_assets"].extend(extra)
+    state["wallet_valuation"]["total_assets_count"]+=len(extra)
+    state["wallet_valuation"]["valued_assets_count"]+=len(extra)
+    state["wallet_value_sda"]=str(Decimal(state["wallet_value_sda"])+Decimal("15.0001"))
+    health={"schema_version":1,"status":"COMPLETE","updated_at":state["generated_at"],
+        "snapshot_generated_at":state["generated_at"],
+        "snapshot_sha256":real_accounting_health.snapshot_digest(state)}
+    monkeypatch.setattr(rb,"_remote_json",lambda _d,_path:health)
+    data=views._build_dashboard_data(portfolio_dashboard)
+    assert data["portfolio_value"]==pytest.approx(float(bot_value))
+    assert data["full_wallet_value"]==pytest.approx(float(Decimal(state["wallet_value_sda"])))
+    assert data["portfolio_value"] < data["full_wallet_value"]
+    assert data["portfolio_complete"] is True
+    assert data["full_wallet_complete"] is False
+    assert "AIRDROP" not in [p["symbol"] for p in data["positions"]]
+    assert "MANUAL" not in [p["symbol"] for p in data["positions"]]
+
+
 def test_portfolio_contains_only_nine_blockchain_fifo_positions(built_data):
     text = views._portfolio_text(built_data)
     for symbol, _value, _pnl in POSITION_ROWS:
