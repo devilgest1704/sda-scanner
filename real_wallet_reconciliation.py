@@ -66,8 +66,13 @@ def snapshot_health(snapshot, now=None, max_age=MAX_SNAPSHOT_AGE_SECONDS):
         return False, "wallet cash reconciliation mismatch"
     if validation.get("ledger_loaded") is not True:
         return False, "REAL accounting ledger not loaded"
-    if validation.get("open_positions_valued") is not True:
-        return False, "one or more REAL open positions lack safe price data"
+    if validation.get("native_balance_verified") is not True:
+        return False, "native wallet balance is not verified"
+    # BOT accounting/balance evidence is independent from token valuation.
+    # A verified lower bound proves the BOT-owned balances; unpriced positions
+    # keep capacity degraded but must not hide a valid accounting snapshot.
+    if snapshot.get("bot_portfolio_value_lower_bound") is not True:
+        return False, "verified BOT wallet-balance lower bound missing"
     if not isinstance(snapshot.get("open_positions"), list):
         return False, "blockchain open positions missing"
     if not isinstance(snapshot.get("buy_transactions"), list):
@@ -404,11 +409,18 @@ def reconcile_manual_buys(real_trader, *, snapshot_path=None,
             state["ledgerUpdatedAt"] = attempted if imported else state.get("ledgerUpdatedAt")
             # The outer REAL bridge records reconciliation success only after
             # its wallet-position reconciliation phase also completes.
-            state["syncStatus"] = "FRESH" if not skipped else "DEGRADED"
-            state["lastSyncError"] = "; ".join(item["reason"] for item in skipped) if skipped else None
+            bot_valuation_complete = snapshot.get("bot_portfolio_value_complete") is True
+            if skipped:
+                sync_error = "; ".join(item["reason"] for item in skipped)
+            elif not bot_valuation_complete:
+                sync_error = "BOT accounting snapshot verified; BOT valuation partial; REAL BUY remains fail-closed"
+            else:
+                sync_error = None
+            state["syncStatus"] = "FRESH" if not skipped and bot_valuation_complete else "DEGRADED"
+            state["lastSyncError"] = sync_error
             state["walletSyncSource"] = snapshot_source
             real_trader.save_state(state)
-            return {"ok": not skipped, "syncStatus": state["syncStatus"],
+            return {"ok": not skipped and bot_valuation_complete, "syncStatus": state["syncStatus"],
                     "syncError": state["lastSyncError"], "lastSyncAttemptAt": attempted,
                     "lastSuccessfulWalletSync": state["lastSuccessfulWalletSync"],
                     "lastBlockchainSnapshotGeneratedAt": state["lastBlockchainSnapshotGeneratedAt"],
