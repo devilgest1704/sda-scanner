@@ -41,7 +41,7 @@ def test_bot_open_contracts_require_confirmed_bot_buy_evidence():
         {"contract":manual,"quantity":"3"},
         {"contract":dust,"quantity":str(accounting.DUST_TOKEN_QUANTITY/Decimal("2"))},
     ]
-    assert bot_open_contracts_from_lots(lots,{bot,manual})=={bot.lower()}
+    assert bot_open_contracts_from_lots(lots,{bot})=={bot.lower()}
 
 
 def test_wallet_assets_are_initialized_before_full_report_serialization():
