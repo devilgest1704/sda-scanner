@@ -882,7 +882,10 @@ def _live_wallet_scope(snapshot):
     priced=[]
     for item in holdings:
         value=_finite_number(item.get("market_value_sda"))
-        if value is not None and value>=0 and item.get("price_stale") is not True:
+        age=_finite_number(item.get("price_age_seconds"))
+        fresh=(item.get("price_stale") is False and age is not None
+            and age<=MARKET_PRICE_STALE_SECONDS)
+        if value is not None and value>=0 and fresh:
             priced.append(value)
     token_count=len(holdings)
     priced_count=len(priced)
