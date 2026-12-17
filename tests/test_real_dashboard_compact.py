@@ -56,11 +56,15 @@ def _fixture(monkeypatch, positions=None, holdings=None, native=100.0, realized=
 def test_compact_dashboard_portfolio_includes_native_wsda_and_residual_assets(monkeypatch):
     _fixture(monkeypatch)
     report = real_bot_menu.bot_report(Dashboard(), refresh=True)
-    assert "FULL WALLET: 155.00 SDA (live market estimate; accounting unverified)" in report
-    assert "Total PnL  +5.00 SDA" in report
-    assert "Open PnL  +0.00 SDA" in report
-    assert "Realized  +5.00 SDA" in report
-    assert "Positions  2" in report
+    assert "WALLET VALUE: 155.00 SDA" in report
+    assert "Native SDA: 100.00" in report
+    assert "WSDA: 10.00" in report
+    assert "Tokeny: 45.00 SDA" in report
+    assert "BOT PnL: +5.00 SDA" in report
+    assert "Open PnL: +0.00 SDA" in report
+    assert "Realized: +5.00 SDA" in report
+    assert "REAL positions: 2/10" in report
+    assert "REAL SELL: ACTIVE" in report
 
 
 def test_closed_ridex_is_not_rendered_as_open_position(monkeypatch):
@@ -83,7 +87,7 @@ def test_unavailable_token_price_does_not_break_dashboard(monkeypatch):
     assert "AAA 22.00 SDA +2.00" in report
     assert "BBB value unavailable" in report
     assert "rpc error" not in report
-    assert "FULL WALLET: ≥122.00 SDA (partial lower bound; priced 1/2; accounting unverified)" in report
+    assert "WALLET VALUE: ≥132.00 SDA (partial valuation; 1/2 tokens priced)" in report
     assert "Total PnL  unavailable" in report
 
 
@@ -96,9 +100,8 @@ def test_stale_live_wallet_mark_is_excluded_from_partial_lower_bound(monkeypatch
     holdings[0]["price_age_seconds"]=3600
     _fixture(monkeypatch,holdings=holdings)
     report=real_bot_menu.bot_report(Dashboard(),refresh=True)
-    assert "FULL WALLET: ≥118.00 SDA (partial lower bound; priced 1/2; accounting unverified)" in report
-    assert "BOT PORTFOLIO: PARTIAL / UNVERIFIED" in report
-    assert "Unpriced assets: AAA" in report
+    assert "WALLET VALUE: ≥118.00 SDA (partial valuation; 1/2 tokens priced)" in report
+    assert "Unpriced/stale tokens: AAA" in report
 
 
 def test_daily_and_partial_trade_history_are_not_mislabeled_as_wallet_realized_pnl():
@@ -152,7 +155,7 @@ def test_ledger_failure_still_renders_navigation_safe_dashboard(monkeypatch):
     real_bot_menu._DASHBOARD_CACHE.update({"at": 0, "value": None})
     report = real_bot_menu.bot_report(Dashboard(), refresh=True)
     assert "REAL TRADING" in report
-    assert "FULL WALLET: PARTIAL / UNVERIFIED" in report
+    assert "WALLET VALUE: N/A — current valuation unavailable" in report
     assert "OPEN POSITIONS" in report
 
 
@@ -172,7 +175,7 @@ def test_stale_ledger_does_not_produce_current_open_or_realized_pnl(monkeypatch)
     monkeypatch.setattr(real_bot_menu, "_load_real_state",
                         lambda _d: (state, "authoritative", None))
     report = real_bot_menu.bot_report(Dashboard(), refresh=True)
-    assert "Open PnL  unavailable" in report
-    assert "Realized  unavailable" in report
-    assert "Total PnL  unavailable" in report
+    assert "Open PnL: unavailable" in report
+    assert "Realized: unavailable" in report
+    assert "BOT PnL: unavailable" in report
     assert "AAA 22.00 SDA PnL unavailable" in report
