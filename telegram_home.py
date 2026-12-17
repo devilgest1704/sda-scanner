@@ -143,8 +143,10 @@ def real_capacity(dashboard):
     # Position evidence and BUY admission are deliberately separate.
     # A current, reconciled BOT snapshot can verify the held-position count
     # while degraded wallet-sync health must still fail closed for admission.
-    admission_verified = (worker.get("syncStatus") == "FRESH"
-                          and "STATUS UNKNOWN" not in rb._status(worker))
+    worker_status = rb._status(worker)
+    if "STATUS UNKNOWN" in worker_status:
+        return None
+    admission_verified = worker.get("syncStatus") == "FRESH"
     state = rb._state(dashboard)
     try:
         metadata = dashboard.load("token_metadata.json", {})
