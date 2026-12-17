@@ -823,8 +823,8 @@ def test_accounting_publisher_has_bounded_timeout_and_watchdog():
     assert 'GIT_TERMINAL_PROMPT: "0"' in publish_block
     watchdog = Path(".github/workflows/real-accounting-publisher-watchdog.yml").read_text(encoding="utf-8")
     assert 'workflow_id: "real-accounting-readonly.yml"' in watchdog
-    assert 'item.name === "Publish accounting sync result"' in watchdog
-    assert 'item.name === "Wait for approved fail-closed worker"' in watchdog
+    assert 'step.name === "Publish accounting sync result"' in watchdog
+    assert 'step.name === "Wait for approved fail-closed worker"' in watchdog
     assert "async function codeChangedSince(runSha)" in watchdog
     assert "github.rest.repos.compareCommits" in watchdog
     assert "if (!codeOutdated) continue;" in watchdog
@@ -862,7 +862,7 @@ def test_accounting_publisher_watchdog_has_immediate_recovery_triggers():
     assert "[404, 409, 422].includes(error.status)" in watchdog
     assert '"POST /repos/{owner}/{repo}/actions/runs/{run_id}/force-cancel"' in watchdog
     assert "github.request(" in watchdog
-    assert 'before.status === "queued"' in watchdog
+    assert 'expectedStatus === "queued"' in watchdog
     assert "github.rest.actions.getWorkflowRun" in watchdog
     assert "async function readRunSafely(runId)" in watchdog
     assert "before.status !== expectedStatus" in watchdog
