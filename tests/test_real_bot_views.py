@@ -195,7 +195,8 @@ def test_cached_telegram_values_are_labeled_stale_when_sync_degrades(portfolio_d
     state["validation"] = {"router_evidence_verified": True, "open_positions_valued": True}
     health = {"schema_version": 1, "status": "COMPLETE", "updated_at": state["generated_at"],
               "snapshot_generated_at": state["generated_at"],
-              "snapshot_sha256": real_accounting_health.snapshot_digest(state)}
+              "snapshot_sha256": real_accounting_health.snapshot_digest(state),
+              "full_wallet_reconciliation_status":"INCOMPLETE"}
     monkeypatch.setattr(rb, "_remote_json", lambda _dashboard, _path: health)
     text, _ = views.render_view(portfolio_dashboard, "main", refresh=True)
     assert "BOT accounting: CURRENT VERIFIED" in text
@@ -610,7 +611,7 @@ def test_multiple_open_lots_for_one_token_render_as_one_aggregated_position(monk
     assert position["cost_sda"] == pytest.approx(float(expected_cost))
     assert position["value_sda"] == pytest.approx(float(expected_value))
     assert position["pnl_sda"] == pytest.approx(float(expected_value - expected_cost))
-    assert "Positions 9/10" in views._main_text(data)
+    assert "REAL positions: 9/10" in views._main_text(data)
 
 
 def test_pine_buy_history_requires_matching_runtime_ledger_transaction(monkeypatch):
