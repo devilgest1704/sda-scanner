@@ -200,6 +200,51 @@ def built_data(portfolio_dashboard):
     return views._build_dashboard_data(portfolio_dashboard)
 
 
+def test_indicative_market_marks_do_not_replace_executable_sell_values(portfolio_dashboard, monkeypatch):
+    state=portfolio_dashboard.load("real_accounting_state.json",{})
+    first=state["open_positions"][0]
+    first["value_sda"]=None
+    first["open_pnl_sda"]=None
+    first_asset=state["wallet_valuation"]["wallet_assets"][0]
+    first_asset["value_sda"]=None
+    first_asset["valuation_status"]="UNAVAILABLE"
+    health={"schema_version":1,"status":"COMPLETE","updated_at":state["generated_at"],
+        "snapshot_generated_at":state["generated_at"],
+        "snapshot_sha256":real_accounting_health.snapshot_digest(state),
+        "bot_reconciliation_status":"COMPLETE","full_wallet_reconciliation_status":"INCOMPLETE",
+        "wallet_value_complete":False}
+    monkeypatch.setattr(rb,"_remote_json",lambda _d,_path:health)
+    holdings=[]
+    for position in state["open_positions"]:
+        market_value=position.get("value_sda") or "25.0"
+        holdings.append({"address":position["token"],"symbol":position["symbol"],
+            "amount":"100","market_value_sda":market_value,
+            "price_sda":str(float(market_value)/100),"price_stale":False,
+            "price_source":"PinetSwap 1 SDA BUY-side reference quote",
+            "price_timestamp":state["generated_at"],"price_age_seconds":0})
+    snapshot={"native_sda":120.499217823303884285,"wallet_address":rb.BOT_WALLET_ADDRESS,
+        "token_balances_loaded":True,"holdings":holdings,
+        "tracked_expected_count":len(holdings),"tracked_missing_contracts":[],
+        "market_complete":True,"market_price_method":"fresh BUY-side reference marks"}
+    monkeypatch.setattr(views,"_tracked_wallet_snapshot",lambda _accounting,_dashboard=None:snapshot)
+
+    data=views._build_dashboard_data(portfolio_dashboard)
+    first_row=next(p for p in data["positions"] if p["token"]==first["token"])
+    assert first_row["value_sda"] is None
+    assert first_row["pnl_sda"] is None
+    assert first_row["mark_value_sda"] == 25.0
+    assert first_row["mark_pnl_sda"] == pytest.approx(25.0-float(first["cost_basis_sda"]))
+    assert data["portfolio_complete"] is False
+    assert data["portfolio_mark_complete"] is True
+    assert data["portfolio_mark_value"] is not None
+    assert data["open_pnl"] is None
+    assert data["open_pnl_mark"] is not None
+    assert "BOT PORTFOLIO MARK" in views._main_text(data)
+    portfolio_text=views._portfolio_text(data)
+    assert "indicative mark only; SELL quote unavailable" in portfolio_text
+    assert "BOT executable SELL valuation" in portfolio_text
+
+
 def test_cached_telegram_values_are_labeled_stale_when_sync_degrades(portfolio_dashboard, monkeypatch):
     state = portfolio_dashboard.load("real_accounting_state.json", {})
     state["generated_at"] = datetime.now(timezone.utc).isoformat()
@@ -216,6 +261,7 @@ def test_cached_telegram_values_are_labeled_stale_when_sync_degrades(portfolio_d
     assert "BOT accounting: LAST VERIFIED / STALE" in text
     assert "FULL WALLET reconciliation: INCOMPLETE" in text
     assert "Unrealized: N/A" in text
+    assert "BOT PORTFOLIO MARK" not in text
     assert "Native SDA: N/A" in text
     assert "WSDA: N/A" in text
     assert "REAL capacity: UNVERIFIED" in text
