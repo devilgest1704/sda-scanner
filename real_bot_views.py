@@ -14,6 +14,8 @@ import real_trading_config as cfg
 _CACHE={"at":0.0,"data":None}
 _ACCOUNTING_HEALTH={}
 _CACHE_TTL=60.0
+WALLET_SYNC_MAX_AGE_SECONDS=20*60
+SELL_HEALTH_MAX_AGE_SECONDS=15*60
 _ORIGINAL_FETCH_WALLET_SNAPSHOT=rb._fetch_wallet_snapshot
 _WSDA=str(cfg.WSDA_ADDRESS).lower()
 
@@ -488,8 +490,8 @@ def _build_dashboard_data(dashboard):
         and runtime_state.get("sell_strategy_version")=="swing_v2"
         and runtime_state.get("sell_strategy_migration_complete") is True)
     sell_health_fresh=(
-        _worker_timestamp_fresh((worker or {}).get("last_real_sell_evaluation_at"), 15*60)
-        and _worker_timestamp_fresh((worker or {}).get("lastWorkerHeartbeat"), 15*60)
+        _worker_timestamp_fresh((worker or {}).get("last_real_sell_evaluation_at"), SELL_HEALTH_MAX_AGE_SECONDS)
+        and _worker_timestamp_fresh((worker or {}).get("lastWorkerHeartbeat"), SELL_HEALTH_MAX_AGE_SECONDS)
     )
     if not sell_strategy_ready or not sell_health_fresh:
         real_sell_status="UNVERIFIED"
@@ -916,7 +918,7 @@ def accounting_status_lines(data):
     worker_sync=str((data.get("worker") or {}).get("syncStatus") or "").upper()
     if worker_sync == "FRESH":
         sync = ("FRESH" if _worker_timestamp_fresh(
-            (data.get("worker") or {}).get("lastSuccessfulWalletSync"), 20*60
+            (data.get("worker") or {}).get("lastSuccessfulWalletSync"), WALLET_SYNC_MAX_AGE_SECONDS
         ) else "STALE")
     elif worker_sync == "STALE":
         sync = "STALE"
