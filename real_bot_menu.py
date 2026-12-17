@@ -388,7 +388,22 @@ def _fetch_wallet_snapshot(include_prices=True):
     def get_tokens():
         response = requests.get(f"{EXPLORER_API}/addresses/{wallet}/token-balances", timeout=(1.5, 3.5))
         response.raise_for_status()
-        return _unwrap_items(response.json())
+        payload = response.json()
+
+        def has_balance_list(value):
+            if isinstance(value, list):
+                return True
+            if isinstance(value, dict):
+                return any(
+                    isinstance(value.get(key), list) or has_balance_list(value.get(key))
+                    for key in ("items", "balances", "result", "data", "tokens", "token_balances")
+                    if key in value
+                )
+            return False
+
+        if not has_balance_list(payload):
+            raise ValueError("token balance response has no recognized list")
+        return _unwrap_items(payload)
 
     with ThreadPoolExecutor(max_workers=2) as pool:
         native_future = pool.submit(get_address)
