@@ -57,10 +57,12 @@ def test_compact_dashboard_portfolio_includes_native_wsda_and_residual_assets(mo
     _fixture(monkeypatch)
     report = real_bot_menu.bot_report(Dashboard(), refresh=True)
     assert "FULL WALLET: 155.00 SDA (live market estimate; accounting unverified)" in report
-    assert "Total PnL  +5.00 SDA" in report
-    assert "Open PnL  +0.00 SDA" in report
-    assert "Realized  +5.00 SDA" in report
-    assert "Positions  2" in report
+    assert "BOT PNL: CURRENT" in report
+    assert "Total: +5.00 SDA" in report
+    assert "Unrealized (market mark): +0.00 SDA" in report
+    assert "Realized: +5.00 SDA" in report
+    assert "REAL POSITIONS: 2 observed / UNVERIFIED" in report
+    assert "REAL CAPACITY: UNVERIFIED" in report
 
 
 def test_closed_ridex_is_not_rendered_as_open_position(monkeypatch):
@@ -84,7 +86,8 @@ def test_unavailable_token_price_does_not_break_dashboard(monkeypatch):
     assert "BBB value unavailable" in report
     assert "rpc error" not in report
     assert "FULL WALLET: ≥122.00 SDA (partial lower bound; priced 1/2; accounting unverified)" in report
-    assert "Total PnL  unavailable" in report
+    assert "BOT PNL: PARTIAL / UNVERIFIED" in report
+    assert "Total: unavailable" in report
 
 
 def test_stale_live_wallet_mark_is_excluded_from_partial_lower_bound(monkeypatch):
@@ -172,7 +175,7 @@ def test_stale_ledger_does_not_produce_current_open_or_realized_pnl(monkeypatch)
     monkeypatch.setattr(real_bot_menu, "_load_real_state",
                         lambda _d: (state, "authoritative", None))
     report = real_bot_menu.bot_report(Dashboard(), refresh=True)
-    assert "Open PnL  unavailable" in report
-    assert "Realized  unavailable" in report
+    assert "Unrealized: unavailable" in report
+    assert "Realized: unavailable" in report
     assert "Total PnL  unavailable" in report
     assert "AAA 22.00 SDA PnL unavailable" in report

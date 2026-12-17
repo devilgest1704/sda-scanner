@@ -4,6 +4,7 @@ import json
 import os
 import sys
 from datetime import UTC, datetime
+from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
@@ -25,11 +26,23 @@ def _write(path, value):
     os.replace(temporary, path)
 
 
+def _valid_bot_portfolio_lower_bound(snapshot):
+    if snapshot.get("bot_portfolio_value_lower_bound") is not True:
+        return False
+    try:
+        value = Decimal(str(snapshot.get("bot_portfolio_value_sda")))
+    except (InvalidOperation, TypeError, ValueError):
+        return False
+    return value.is_finite() and value > 0
+
+
 def eligible(snapshot, report, now):
     if not isinstance(snapshot, dict) or not isinstance(report, dict):
         return False
     validation = snapshot.get("validation")
     generated = timestamp(snapshot.get("generated_at"))
+    partial_bot_value_valid = _valid_bot_portfolio_lower_bound(snapshot)
+    open_positions_valued = isinstance(validation, dict) and validation.get("open_positions_valued") is True
     return bool(
         snapshot.get("schema_version") == 1
         and snapshot.get("chain_id") == 97453
@@ -47,7 +60,7 @@ def eligible(snapshot, report, now):
         and not validation.get("log_fetch_errors")
         and validation.get("cash_reconciliation_zero") is True
         and validation.get("ledger_loaded") is True
-        and validation.get("open_positions_valued") is True
+        and (open_positions_valued or partial_bot_value_valid)
         and isinstance(snapshot.get("open_positions"), list)
         and isinstance(snapshot.get("buy_transactions"), list)
     )
@@ -279,6 +292,15 @@ def publish(outcome, now=None):
             health["wallet_value_complete"] = report.get(
                 "current_wallet_value_complete", candidate.get("wallet_value_complete")
             )
+            health["bot_portfolio_value_sda"] = candidate.get("bot_portfolio_value_sda")
+            health["bot_portfolio_value_complete"] = candidate.get("bot_portfolio_value_complete") is True
+            health["bot_portfolio_value_lower_bound"] = candidate.get("bot_portfolio_value_lower_bound") is True
+            health["wallet_value_method"] = candidate.get("wallet_value_method")
+            health["unpriced_assets"] = [
+                str(item.get("token") or item.get("symbol") or "UNKNOWN")
+                for item in (candidate.get("wallet_valuation") or {}).get("unpriced_assets", [])
+                if isinstance(item, dict)
+            ]
             if eligible(candidate, report, now):
                 _write(SNAPSHOT, candidate)
                 digest = snapshot_digest(candidate)

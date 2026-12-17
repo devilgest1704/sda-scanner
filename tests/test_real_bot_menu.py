@@ -105,3 +105,65 @@ def test_telegram_does_not_show_complete_bot_portfolio_when_reconciliation_is_in
     rendered="\\n".join(real_bot_menu._accounting_scope_lines(accounting,True,health))
     assert "BOT PORTFOLIO: PARTIAL / UNVERIFIED" in rendered
     assert "BOT accounting: INCOMPLETE" in rendered
+
+
+def test_telegram_separates_bot_pnl_positions_capacity_and_sell_protection():
+    pnl="\\n".join(real_bot_menu._bot_pnl_scope_lines(None,None,None,False))
+    assert "BOT PNL: PARTIAL / UNVERIFIED" in pnl
+    assert "Unrealized: unavailable" in pnl
+    assert "Realized: unavailable" in pnl
+    assert "Total: unavailable" in pnl
+
+    worker={
+        "syncStatus":"STALE","manual_reconciliation":"FAILING",
+        "real_positions_evaluated":10,"real_positions_total":10,
+        "real_sell_protection":"ACTIVE",
+    }
+    lines="\\n".join(real_bot_menu._real_worker_scope_lines(worker,10))
+    assert "REAL POSITIONS: 10/10 evaluated" in lines
+    assert "wallet sync STALE" in lines
+    assert "REAL CAPACITY: UNVERIFIED" in lines
+    assert "REAL SELL: ACTIVE" in lines
+    assert "REAL BUY: FAIL-CLOSED / UNVERIFIED" in lines
+
+
+def test_telegram_reports_position_limit_only_with_fresh_verified_capacity():
+    worker={
+        "syncStatus":"FRESH","manual_reconciliation":"COMPLETE",
+        "real_positions_evaluated":10,"real_positions_total":10,
+        "real_sell_protection":"ACTIVE",
+    }
+    lines="\\n".join(real_bot_menu._real_worker_scope_lines(worker,10))
+    assert "REAL CAPACITY: POSITION LIMIT" in lines
+    assert "REAL BUY: POSITION LIMIT" in lines
+    assert "REAL SELL: ACTIVE" in lines
+
+
+def test_telegram_keeps_full_wallet_unverified_but_shows_bot_lower_bound():
+    unpriced=["TKWF","IX","BINV","VLCP","IDM","VPA","AIR","JOINIT","NXS"]
+    accounting={
+        "bot_reconciliation_status":"COMPLETE",
+        "wallet_value_method":"FULL_BALANCE_SELL_QUOTE",
+        "wallet_value_sda":"333.7368240264691419102644262",
+        "wallet_value_complete":False,
+        "bot_portfolio_value_sda":"333.7368240264691419102644262",
+        "bot_portfolio_value_complete":False,
+        "bot_portfolio_value_lower_bound":True,
+        "native_balance_sda":"247.4696",
+        "validation":{"native_balance_verified":True},
+        "wallet_valuation":{
+            "valuation_method":"FULL_BALANCE_SELL_QUOTE",
+            "total_assets_count":43,"balance_verified_count":36,"decimals_verified_count":43,
+            "unpriced_assets":[{"token":token} for token in unpriced],
+            "wallet_assets":[],
+        },
+    }
+    health={"status":"COMPLETE","bot_reconciliation_status":"COMPLETE",
+        "full_wallet_reconciliation_status":"INCOMPLETE"}
+    lines=real_bot_menu._accounting_scope_lines(accounting,True,health)
+    rendered="\\n".join(lines)
+    assert "FULL WALLET: PARTIAL / UNVERIFIED" in rendered
+    assert "FULL WALLET: ≥333.74 SDA" not in rendered
+    assert "BOT PORTFOLIO: ≥333.74 SDA (partial lower bound)" in rendered
+    assert "FULL WALLET reconciliation: INCOMPLETE" in rendered
+    assert "Unpriced assets: TKWF, IX, BINV, VLCP, IDM, VPA, AIR, JOINIT, NXS" in rendered

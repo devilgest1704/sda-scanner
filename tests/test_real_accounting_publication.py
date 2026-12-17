@@ -62,6 +62,57 @@ def test_complete_rebuild_publishes_matched_snapshot_and_health(paths):
     assert not real_accounting_health.sync_health(snapshot, health, datetime.now(timezone.utc), 1200)[0]
 
 
+def test_partial_bot_portfolio_lower_bound_publishes_when_bot_accounting_is_complete(paths):
+    candidate = _candidate()
+    candidate["validation"]["open_positions_valued"] = False
+    candidate["bot_portfolio_value_sda"] = "333.7368240264691419102644262"
+    candidate["bot_portfolio_value_complete"] = False
+    candidate["bot_portfolio_value_lower_bound"] = True
+    candidate["wallet_value_sda"] = candidate["bot_portfolio_value_sda"]
+    candidate["wallet_value_complete"] = False
+    candidate["wallet_value_method"] = "FULL_BALANCE_SELL_QUOTE"
+    candidate["wallet_valuation"] = {"unpriced_assets": [{"token": "AIR"}, {"token": "TKWF"}]}
+    report = {
+        "bot_reconciliation_status": "COMPLETE",
+        "reconciliation_status": "INCOMPLETE",
+        "current_wallet_value_complete": False,
+        "cash_reconciliation_delta_sda": "0",
+    }
+    (paths / "candidate_accounting_state.json").write_text(json.dumps(candidate), encoding="utf-8")
+    (paths / "real_accounting_report.json").write_text(json.dumps(report), encoding="utf-8")
+
+    assert publication.publish("success")
+    snapshot = json.loads(publication.SNAPSHOT.read_text(encoding="utf-8"))
+    health = json.loads(publication.HEALTH.read_text(encoding="utf-8"))
+    assert snapshot["bot_portfolio_value_lower_bound"] is True
+    assert snapshot["bot_portfolio_value_complete"] is False
+    assert health["status"] == "COMPLETE"
+    assert health["bot_reconciliation_status"] == "COMPLETE"
+    assert health["full_wallet_reconciliation_status"] == "INCOMPLETE"
+    assert health["wallet_value_complete"] is False
+    assert health["bot_portfolio_value_lower_bound"] is True
+    assert health["bot_portfolio_value_sda"] == candidate["bot_portfolio_value_sda"]
+    assert health["unpriced_assets"] == ["AIR", "TKWF"]
+
+
+def test_partial_bot_portfolio_without_positive_verified_lower_bound_is_rejected(paths):
+    candidate = _candidate()
+    candidate["validation"]["open_positions_valued"] = False
+    candidate["bot_portfolio_value_sda"] = None
+    candidate["bot_portfolio_value_complete"] = False
+    candidate["bot_portfolio_value_lower_bound"] = True
+    (paths / "candidate_accounting_state.json").write_text(json.dumps(candidate), encoding="utf-8")
+    (paths / "real_accounting_report.json").write_text(
+        json.dumps({"reconciliation_status": "INCOMPLETE"}), encoding="utf-8"
+    )
+    original = publication.SNAPSHOT.read_bytes()
+    assert not publication.publish("success")
+    assert publication.SNAPSHOT.read_bytes() == original
+    health = json.loads(publication.HEALTH.read_text(encoding="utf-8"))
+    assert health["status"] == "DEGRADED"
+    assert health["latest_rebuild_failure_reason"] == "CANDIDATE_VALIDATION_FAILED"
+
+
 def test_rollout_waits_for_a_fresh_approved_fail_closed_worker():
     now = datetime.now(timezone.utc)
     worker = {"accounting_sync_health_version": 1, "enabled": True, "dry_run": False,
