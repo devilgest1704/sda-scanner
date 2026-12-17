@@ -22,6 +22,8 @@ ZERO="0x"+"0"*40
 # The wallet owner explicitly classified these currently held non-BOT assets
 # as having no value on 2026-12-17. This exact contract allowlist is scoped to
 # the current wallet snapshot; it never overrides balance/decimal integrity.
+USER_CONFIRMED_ZERO_VALUE_WALLET="0x9e3643f2ac15c91ee83aa2814015f15b18d573f2"
+USER_CONFIRMED_ZERO_VALUE_CHAIN=97453
 USER_CONFIRMED_ZERO_VALUE_CONTRACTS=frozenset({
     "0x67618a56c3f2be4dcc0965c9fb76ee586892b7c1",  # zilostart.com
     "0xd9b072ede7c0118d813592fa29ba083165539168",  # DevSidraChain airdrop
@@ -132,7 +134,9 @@ def bot_owned_quantities_from_open_lots(open_lots, bot_buy_contracts):
 def is_user_confirmed_zero_value(holding):
     """Only trust the user's exact, integrity-verified zero-value contract list."""
     contract=str(holding.get("contract") or "").lower()
-    return (contract in USER_CONFIRMED_ZERO_VALUE_CONTRACTS
+    return (CHAIN==USER_CONFIRMED_ZERO_VALUE_CHAIN
+            and WALLET.lower()==USER_CONFIRMED_ZERO_VALUE_WALLET
+            and contract in USER_CONFIRMED_ZERO_VALUE_CONTRACTS
             and holding.get("balance_verified") is True
             and holding.get("decimals_verified") is True)
 
@@ -172,7 +176,7 @@ def wallet_asset_valuations(priced, open_contracts, ledger_contracts, wsda, retr
         if contract==wsda and integrity_verified:
             status="VERIFIED"; value=quantity; price=Decimal(1); failure=None
             source="WSDA 1:1 SDA cash-equivalent"
-        elif (integrity_verified and contract in USER_CONFIRMED_ZERO_VALUE_CONTRACTS
+        elif (integrity_verified and is_user_confirmed_zero_value(holding)
               and category in {"EXTERNAL","DUST"}):
             status="ZERO_VALUE_USER_CLASSIFIED"; value=Decimal(0); price=None
             failure=None; source="USER_CONFIRMED_ZERO_VALUE_CLASSIFICATION"
