@@ -585,6 +585,29 @@ def native_cash_expected(opening_balance, opening_wsda, native_in, native_out,
             + wsda_external_in - wsda_external_out - wsda_router_spend
             + sell_proceeds - residual_wsda - wallet_fees)
 
+
+def native_balance_index_state(indexed_raw, latest_raw, explorer_raw):
+    """Compare RPC balances at the explorer's indexed block and at latest."""
+    indexed_raw = int(indexed_raw)
+    latest_raw = int(latest_raw)
+    explorer_text = str(explorer_raw or "").strip()
+    if not explorer_text:
+        explorer_value = None
+    elif explorer_text.lower().startswith("0x"):
+        explorer_value = int(explorer_text, 16)
+    else:
+        explorer_value = int(explorer_text)
+    indexed_sda = Decimal(indexed_raw) / Decimal(10**18)
+    latest_sda = Decimal(latest_raw) / Decimal(10**18)
+    index_lag_sda = latest_sda - indexed_sda
+    return {
+        "indexed_balance_sda": indexed_sda,
+        "latest_balance_sda": latest_sda,
+        "index_lag_sda": index_lag_sda,
+        "index_lag_detected": abs(index_lag_sda) > Decimal("0.00000001"),
+        "explorer_balance_matches": explorer_value is not None and explorer_value == indexed_raw,
+    }
+
 def consume_fifo_lots(queue, quantity):
     """Consume a quantity from FIFO lots and return (matches, unmatched_quantity)."""
     remaining=Decimal(str(quantity)); matches=[]
@@ -791,7 +814,22 @@ def main():
     # Keep the raw-evidence schema keys; their complete sources are the
     # paginated address-level token-transfer and internal-transaction lists.
     txtrans={}; txinternal={}
-    native=int(rpc("eth_getBalance",[WALLET,"latest"]),16)
+    try:
+        native_index_block=int(address.get("block_number_balance_updated_at"))
+        if native_index_block<=0:
+            raise ValueError("non-positive indexed balance block")
+        native_index_block_tag=hex(native_index_block)
+        native_indexed_raw=int(rpc("eth_getBalance",[WALLET,native_index_block_tag]),16)
+        native=int(rpc("eth_getBalance",[WALLET,"latest"]),16)
+        native_index_state=native_balance_index_state(
+            native_indexed_raw,native,address.get("coin_balance"))
+    except Exception as exc:
+        raise RuntimeError(
+            f"NATIVE_BALANCE_INDEX_VERIFICATION_FAILED: {type(exc).__name__}: {str(exc)[:180]}"
+        ) from exc
+    native_indexed_sda=native_index_state["indexed_balance_sda"]
+    native_index_lag_detected=native_index_state["index_lag_detected"]
+    explorer_native_balance_matches=native_index_state["explorer_balance_matches"]
     token_meta={}
     for item in holdings:
         t=item.get("token") or {}
@@ -805,7 +843,13 @@ def main():
             "internal_transactions":len(internal),"transaction_details":len(details),
             "transaction_detail_errors":len(errors),"router_transactions_with_logs":len(logs),
             "log_fetch_errors":len(log_errors),"token_holdings":len(holdings)},
-        "native_balance_wei":str(native),"native_balance_sda":str(Decimal(native)/Decimal(10**18))},
+        "native_balance_wei":str(native),"native_balance_sda":str(Decimal(native)/Decimal(10**18)),
+        "native_balance_indexed_wei":str(native_indexed_raw),
+        "native_balance_indexed_sda":str(native_indexed_sda),
+        "native_balance_index_block":native_index_block,
+        "native_balance_index_lag_sda":str(native_index_state["index_lag_sda"]),
+        "native_balance_index_lag_detected":native_index_lag_detected,
+        "explorer_native_balance_matches":explorer_native_balance_matches},
         "address":address,"transactions":txs,"token_transfers":transfers,
         "internal_transactions":internal,"token_holdings":{"items":holdings,"next_page_params":None},
         "transaction_details":details,"transaction_logs":logs,
@@ -1084,7 +1128,7 @@ def main():
             "price_sda":None,"price_timestamp":None,"price_source":None,"fee_tier":None,
             "failure_reason":"WSDA balance row missing from explorer response"})
     wallet_value_partial=native_sda+wsda_value_for_portfolio+token_liquidation
-    wallet_value_complete=not unpriced
+    wallet_value_complete=not unpriced and not native_index_lag_detected and explorer_native_balance_matches
 
     # Native cash-flow reconciliation includes the wallet's opening balance at
     # the block immediately before the first indexed wallet activity. The old
@@ -1174,7 +1218,11 @@ def main():
     expected=native_cash_expected(opening_native,opening_wsda,native_in,native_out,
         router_buy_spend,wsda_external_in,wsda_external_out,wsda_router_spend,
         all_proceeds,residual_wsda,wallet_fees)
-    cash_delta=native_sda-expected
+    # The transaction history is indexed by Blockscout. Reconcile it against
+    # the RPC balance at Blockscout's own balance-update block, not latest.
+    # Keep the latest RPC balance for the displayed wallet value and flag any
+    # difference as index lag so the snapshot cannot be marked current.
+    cash_delta=native_indexed_sda-expected
 
     # Compare, never substitute, the bot ledger with blockchain facts.
     ledger=None; ledger_error=None
@@ -1301,6 +1349,8 @@ def main():
     if not open_complete: blockers.extend(x["buy_tx"] for x in open_positions if x["current_value_sda"] is None)
     if unpriced: blockers.extend(x["contract"] for x in unpriced)
     if abs(cash_delta)>Decimal("0.00000001"): blockers.append("NATIVE_CASH_RECONCILIATION_DELTA")
+    if native_index_lag_detected: blockers.append("NATIVE_BALANCE_INDEX_LAG")
+    if not explorer_native_balance_matches: blockers.append("EXPLORER_NATIVE_BALANCE_MISMATCH")
     if discrepancies["ledger_missing_sell_tx"]: blockers.extend(discrepancies["ledger_missing_sell_tx"])
     if discrepancies["ledger_positions_without_meaningful_open_lot"]: blockers.extend(discrepancies["ledger_positions_without_meaningful_open_lot"])
     blockers=sorted(set(blockers))
@@ -1337,7 +1387,13 @@ def main():
             "wsda_router_spend_sda":str(wsda_router_spend),
             "all_swap_proceeds_sda":str(all_proceeds),
             "wallet_paid_gas_sda":str(wallet_fees),"cash_reconciliation_expected_sda":str(expected),
-            "native_balance_sda":str(native_sda),"cash_reconciliation_delta_sda":str(cash_delta)},
+            "native_balance_sda":str(native_sda),
+            "native_balance_indexed_sda":str(native_indexed_sda),
+            "native_balance_index_block":native_index_block,
+            "native_balance_index_lag_sda":str(native_index_state["index_lag_sda"]),
+            "native_balance_index_lag_detected":native_index_lag_detected,
+            "explorer_native_balance_matches":explorer_native_balance_matches,
+            "cash_reconciliation_delta_sda":str(cash_delta)},
         "residual_wsda_sda":str(residual_wsda),"current_wallet_value_sda":str(wallet_value_partial),
         "current_wallet_value_complete":wallet_value_complete,"unpriced_assets":unpriced,
         "wallet_asset_valuations":wallet_assets,
@@ -1357,6 +1413,9 @@ def main():
         "validation":{"all_pagination_exhausted":True,"detail_fetch_errors":errors,
             "log_fetch_errors":log_errors,
             "cash_reconciliation_zero":abs(cash_delta)<=Decimal("0.00000001"),
+            "native_balance_index_verified":explorer_native_balance_matches,
+            "native_balance_index_lag_zero":not native_index_lag_detected,
+            "native_balance_index_block":native_index_block,
             "open_positions_valued":open_complete,"wallet_value_complete":wallet_value_complete,
             "unmatched_sell_count":len(unmatched),"ledger_loaded":ledger is not None}}
     # BOT accounting is narrower than wallet accounting: only successful,
@@ -1396,7 +1455,9 @@ def main():
     bot_open_value=sum((Decimal(str(x["value_sda"])) for x in bot_open_positions
                         if x.get("value_sda") is not None),Decimal(0))
     bot_portfolio_value=native_sda+wsda_value_for_portfolio+bot_open_value
-    bot_portfolio_complete=bot_open_complete and wsda_balance_verified
+    bot_portfolio_complete=(bot_open_complete and wsda_balance_verified
+                            and not native_index_lag_detected and explorer_native_balance_matches
+                            and abs(cash_delta)<=Decimal("0.00000001"))
     bot_unmatched=[x for x in unmatched if str(x.get("contract") or "").lower() in bot_buy_contracts
                    and (str(x.get("token") or "").upper()!="PINE"
                         or verified_bot_sell_contracts.get(str(x.get("sell_tx") or "").lower()) == str(x.get("contract") or "").lower())]
@@ -1404,6 +1465,8 @@ def main():
     if errors: bot_blockers.extend(sorted(errors))
     if log_errors: bot_blockers.extend(sorted(log_errors))
     if abs(cash_delta)>Decimal("0.00000001"): bot_blockers.append("NATIVE_CASH_RECONCILIATION_DELTA")
+    if native_index_lag_detected: bot_blockers.append("NATIVE_BALANCE_INDEX_LAG")
+    if not explorer_native_balance_matches: bot_blockers.append("EXPLORER_NATIVE_BALANCE_MISMATCH")
     bot_blockers.extend(x["sell_tx"] for x in bot_unmatched)
     bot_unmatched_transfer_outs=[x for x in unmatched_transfer_outs if x["contract"] in bot_buy_contracts]
     bot_blockers.extend(x["tx"] for x in bot_unmatched_transfer_outs)
@@ -1452,7 +1515,7 @@ def main():
         # balance/decimal-verified token quantities with a successful
         # full-balance SELL quote contribute to this subtotal.
         "wallet_value_lower_bound":bool(
-            native_sda>=0 and all(
+            native_sda>=0 and not native_index_lag_detected and explorer_native_balance_matches and all(
                 x.get("balance_verified") is True and x.get("decimals_verified") is True
                 for x in priced if x.get("exit_quote_sda") is not None)),
         "wallet_value_method":"FULL_BALANCE_SELL_QUOTE",
@@ -1473,9 +1536,12 @@ def main():
             "detail_fetch_errors":errors,"log_fetch_errors":log_errors,
             "router_evidence_verified":not log_errors and len(logs)==len(router_hashes),
             "cash_reconciliation_zero":abs(cash_delta)<=Decimal("0.00000001"),
+            "native_balance_index_verified":explorer_native_balance_matches,
+            "native_balance_index_lag_zero":not native_index_lag_detected,
+            "native_balance_index_block":native_index_block,
             "ledger_loaded":ledger is not None,
             "open_positions_valued":bot_open_complete,
-            "native_balance_verified":True,
+            "native_balance_verified":explorer_native_balance_matches and not native_index_lag_detected,
             "wallet_value_complete":wallet_value_complete,
             "wallet_balances_verified":all(x.get("balance_verified") is True and x.get("decimals_verified") is True for x in priced),
             "unmatched_sell_count":len(bot_unmatched)},
