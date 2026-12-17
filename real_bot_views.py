@@ -74,6 +74,13 @@ def _use_last_verified_values(data, accounting_current=False):
         data["portfolio_complete"]=False
         data["full_wallet_lower_bound"]=False
         data["bot_portfolio_lower_bound"]=False
+        data["native_sda"]=None
+        data["wsda_balance_sda"]=None
+        data["real_positions_verified"]=False
+        data["capacity_status"]="UNVERIFIED"
+        for position in data.get("positions") or []:
+            position.update({"value_sda":None,"pnl_sda":None,"price_sda":None,
+                             "valued":False,"balance_matches":False})
         data["valuation_status"]="STALE"
     # Missing current executable marks must not inherit an older BUY-side mark.
     data["open_pnl"]=None

@@ -190,6 +190,22 @@ def test_bot_realized_pnl_uses_bot_buy_ledger_not_manual_wallet_buys():
     assert model_result["realized"]==Decimal("1")
     assert model_result["realized_partial"] is False
 
+
+def test_bot_realized_pnl_uses_bot_buy_ledger_not_manual_wallet_buys():
+    bot_contract=BOT_BUYS[1]["contract"]
+    manual_contract="0x"+"9"*40
+    bot_sell=sell("0xbot-sell","2026-11-10T08:00:00Z",1,contract=bot_contract,buy_tx=("0xbuy1",))
+    manual_sell=sell("0xmanual-sell","2026-11-10T09:00:00Z",80,
+                     contract=manual_contract,buy_tx=("0xmanual-buy",))
+    state=accounting([bot_sell,manual_sell],
+        buy_transactions=BOT_BUYS+[{"tx":"0xmanual-buy","contract":manual_contract}],
+        bot_buy_transactions=[BOT_BUYS[1]],
+        bot_realized_pnl_sda="1")
+    model_result=pnl.build_pnl_model(state,{},None,True,now=NOW)
+    assert [event["tx"] for event in model_result["events"]]==["0xbot-sell"]
+    assert model_result["realized"]==Decimal("1")
+    assert model_result["realized_partial"] is False
+
 def test_unresolved_bot_trade_marks_only_its_period_partial():
     runtime = {"trades": [{"action": "BUY", "tx": "0xunresolved", "at": "2026-11-09T10:00:00+00:00"}]}
     m = model([sell("0xa", "2026-11-10T08:00:00Z", 1)], runtime=runtime,

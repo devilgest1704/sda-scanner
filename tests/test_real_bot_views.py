@@ -206,6 +206,10 @@ def test_cached_telegram_values_are_labeled_stale_when_sync_degrades(portfolio_d
     assert "BOT accounting: LAST VERIFIED / STALE" in text
     assert "FULL WALLET reconciliation: INCOMPLETE" in text
     assert "Unrealized: N/A" in text
+    assert "Native SDA: N/A" in text
+    assert "WSDA: N/A" in text
+    assert "REAL capacity: UNVERIFIED" in text
+    assert "REAL positions: 9/10 (unverified)" in text
     assert state["generated_at"] in text
 
 
