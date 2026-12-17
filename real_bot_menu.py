@@ -934,6 +934,52 @@ def _accounting_snapshot_health(dashboard, accounting):
         return False,{}
 
 
+def _bot_pnl_scope_lines(realized_pnl, open_pnl, total_pnl, complete):
+    status = "CURRENT" if complete and total_pnl is not None else "PARTIAL / UNVERIFIED"
+    return [
+        f"📈 BOT PNL: {status}",
+        f"   Unrealized (market mark): {open_pnl:+.2f} SDA" if open_pnl is not None else "   Unrealized: unavailable",
+        f"   Realized: {realized_pnl:+.2f} SDA" if realized_pnl is not None else "   Realized: unavailable",
+        f"   Total: {total_pnl:+.2f} SDA" if total_pnl is not None else "   Total: unavailable",
+    ]
+
+
+def _real_worker_scope_lines(worker_state, observed_positions):
+    if not isinstance(worker_state, dict):
+        return [
+            f"📦 REAL POSITIONS: {observed_positions} observed / UNVERIFIED",
+            "⚖️ REAL CAPACITY: UNVERIFIED",
+            "🟢 REAL SELL: UNVERIFIED",
+            "🛑 REAL BUY: FAIL-CLOSED / UNVERIFIED",
+        ]
+    sync_status = str(worker_state.get("syncStatus") or "UNKNOWN").upper()
+    manual_status = str(worker_state.get("manual_reconciliation") or "UNKNOWN").upper()
+    evaluated = _finite_number(worker_state.get("real_positions_evaluated"))
+    total = _finite_number(worker_state.get("real_positions_total"))
+    if evaluated is not None and total is not None and total > 0:
+        positions_line = f"📦 REAL POSITIONS: {int(evaluated)}/{int(total)} evaluated"
+    else:
+        positions_line = f"📦 REAL POSITIONS: {observed_positions} observed / UNVERIFIED"
+    sync_verified = sync_status == "FRESH" and manual_status in {"COMPLETE", "OK", "HEALTHY"}
+    if not sync_verified:
+        positions_line += f" • wallet sync {sync_status}"
+        capacity = "UNVERIFIED"
+        buy = "FAIL-CLOSED / UNVERIFIED"
+    elif total is not None and evaluated is not None and total >= 10 and evaluated >= total:
+        capacity = "POSITION LIMIT"
+        buy = "POSITION LIMIT"
+    else:
+        capacity = "VERIFIED"
+        buy = "ADMISSION GATES ACTIVE"
+    sell = "ACTIVE" if str(worker_state.get("real_sell_protection") or "").upper() == "ACTIVE" else "UNVERIFIED"
+    return [
+        positions_line,
+        f"⚖️ REAL CAPACITY: {capacity}",
+        f"🟢 REAL SELL: {sell}",
+        f"🛑 REAL BUY: {buy}",
+    ]
+
+
 def _build_bot_report(dashboard):
     # Independent remote reads are fetched once each and concurrently.
     with ThreadPoolExecutor(max_workers=2) as pool:
@@ -980,11 +1026,10 @@ def _build_bot_report(dashboard):
     lines = ["🤖 REAL TRADING " + ("🟢" if _status(worker_state) == "🟢 LIVE" else
                                   "🟡" if _status(worker_state) == "🟡 DRY RUN" else
                                   "🔴" if "DISABLED" in _status(worker_state) else "⚪")]
-    lines += ["", *portfolio_scope_lines,
-              f"📈 Total PnL  {total_pnl:+.2f} SDA" if total_pnl is not None else "📈 Total PnL  unavailable",
-              f"Open PnL  {open_pnl:+.2f} SDA" if open_pnl is not None else "Open PnL  unavailable",
-              f"Realized  {realized_pnl:+.2f} SDA" if realized_pnl is not None else "Realized  unavailable",
-              f"Positions  {len(marks)}"]
+    pnl_complete = ledger_fresh and open_complete and realized_pnl is not None and total_pnl is not None
+    pnl_scope_lines = _bot_pnl_scope_lines(realized_pnl, open_pnl, total_pnl, pnl_complete)
+    worker_scope_lines = _real_worker_scope_lines(worker_state, len(marks))
+    lines += ["", *portfolio_scope_lines, *pnl_scope_lines, *worker_scope_lines]
     if source != "authoritative":
         lines += ["", "⚠ Current REAL ledger unavailable" if source == "unavailable"
                   else "⚠ Showing last-known ledger; not current"]
