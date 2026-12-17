@@ -167,7 +167,10 @@ def test_interactive_home_is_concise(ui):
     for removed in ("TOP BUY", "POSITION ACTION", "REAL WALLET", "Historical realized P/L", "TOTAL WALLET VALUE",
                     "P/L SUMMARY", "Shadow READY", "blocked:", "ACV", "PINE", "🎯"):
         assert removed not in text
-    assert callbacks(screen) == ["REAL_BOT", "BUY_SCANNER", "REAL_BOT_PNL", "PAPER", "OPTIMIZER", "REFRESH"]
+    assert callbacks(screen) == [
+        "REAL_BOT", "BUY_SCANNER", "REAL_BOT_PNL", "PAPER", "OPTIMIZER",
+        "HOME_COMPACT_REFRESH", "MAIN",
+    ]
     assert "🧪 PAPER" in labels(screen)
     assert not any("Debug" in label or "Real Wallet" in label for label in labels(screen))
     assert "DEBUG" not in callbacks(screen) and "REAL" not in callbacks(screen)

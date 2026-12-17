@@ -104,7 +104,7 @@ def answer_callback(callback_id,text=None):
     if text:payload["text"]=text
     return api("answerCallbackQuery",payload)
 
-def menu_keyboard():return {"inline_keyboard":[[{"text":"🔄 Refresh","callback_data":"REFRESH"}],[{"text":"📐 Technical Analysis","callback_data":"TECH"}],[{"text":"🤖 Paper Trading","callback_data":"PAPER"}],[{"text":"🧠 AI Optimizer","callback_data":"OPTIMIZER"}],[{"text":"👛 Real Wallet & Positions","callback_data":"REAL"}],[{"text":"📊 Market Momentum","callback_data":"MOMENTUM"}],[{"text":"🐞 Market Debug","callback_data":"DEBUG"}]]}
+def menu_keyboard():return {"inline_keyboard":[[{"text":"📋 Compact overview","callback_data":"HOME_COMPACT"}],[{"text":"🔄 Refresh","callback_data":"REFRESH"}],[{"text":"📐 Technical Analysis","callback_data":"TECH"}],[{"text":"🤖 Paper Trading","callback_data":"PAPER"}],[{"text":"🧠 AI Optimizer","callback_data":"OPTIMIZER"}],[{"text":"👛 Real Wallet & Positions","callback_data":"REAL"}],[{"text":"📊 Market Momentum","callback_data":"MOMENTUM"}],[{"text":"🐞 Market Debug","callback_data":"DEBUG"}]]}
 def paper_menu_keyboard():return {"inline_keyboard":[[{"text":"📊 Statistics","callback_data":"PAPER_STATS"}],[{"text":"⬅️ Main dashboard","callback_data":"MAIN"}]]}
 def optimizer_menu_keyboard():return {"inline_keyboard":[[{"text":"📊 Stav & Champion","callback_data":"OPTIMIZER"}],[{"text":"🧪 Testované strategie","callback_data":"OPTIMIZER_STRATEGIES"}],[{"text":"📈 V30 Research","callback_data":"OPTIMIZER_V30"}],[{"text":"⬅️ Main dashboard","callback_data":"MAIN"}]]}
 

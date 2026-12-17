@@ -140,8 +140,13 @@ def real_capacity(dashboard):
             return None
     except (TypeError, ValueError):
         return None
-    if worker.get("syncStatus") != "FRESH" or "STATUS UNKNOWN" in rb._status(worker):
+    # Position evidence and BUY admission are deliberately separate.
+    # A current, reconciled BOT snapshot can verify the held-position count
+    # while degraded wallet-sync health must still fail closed for admission.
+    worker_status = rb._status(worker)
+    if "STATUS UNKNOWN" in worker_status:
         return None
+    admission_verified = worker.get("syncStatus") == "FRESH"
     state = rb._state(dashboard)
     try:
         metadata = dashboard.load("token_metadata.json", {})
@@ -176,12 +181,15 @@ def real_capacity(dashboard):
         "next_buy": float(worker.get("real_buy_size_sda") or cfg.position_sda()),
         "held": set(accounting_positions) | _held_tokens(pending),
         "sync_status": worker.get("syncStatus"),
+        "admission_verified": admission_verified,
     }
 
 def real_gate(real, token=None):
     """(state, reason) for a REAL-owned BUY-ready signal."""
     if real is None:
         return "UNVERIFIED", "REAL capacity unavailable"
+    if not real.get("admission_verified", False):
+        return "UNVERIFIED", "wallet admission evidence degraded"
     if real["pending"]:
         return "UNVERIFIED", "BUY intent in flight"
     token = str(token or "").lower()
@@ -343,7 +351,10 @@ def _scanner_inputs(dashboard):
     worker_limit = worker.get("real_max_open_positions")
     if real is not None:
         positions = f"{real['positions']}/{real['max_positions']} (verified)"
-        if real["reserved_positions"] >= real["max_positions"]:
+        if not real.get("admission_verified", False):
+            admission = "UNVERIFIED"
+            capacity_detail = "position count verified; wallet admission evidence degraded"
+        elif real["reserved_positions"] >= real["max_positions"]:
             admission = "POSITION LIMIT"
         elif real["pending"]:
             admission = "UNVERIFIED (BUY INTENT PENDING)"
@@ -352,11 +363,12 @@ def _scanner_inputs(dashboard):
             admission = "CAPITAL LIMIT"
         else:
             admission = "AVAILABLE"
-        capacity_detail = (
-            f"deployed {_sda(real['deployed'])}/{_sda(real['cap'])}; "
-            f"available {_sda(real['available'])}; next BUY {_sda(real['next_buy'])}; "
-            f"pending {real['pending']}"
-        )
+        if real.get("admission_verified", False):
+            capacity_detail = (
+                f"deployed {_sda(real['deployed'])}/{_sda(real['cap'])}; "
+                f"available {_sda(real['available'])}; next BUY {_sda(real['next_buy'])}; "
+                f"pending {real['pending']}"
+            )
     else:
         positions = (f"{worker_count}/{worker_limit} (unverified)"
                      if isinstance(worker_count, int) and isinstance(worker_limit, int)
@@ -521,7 +533,8 @@ def home_keyboard():
          {"text": "📈 PnL statistika", "callback_data": "REAL_BOT_PNL"}],
         [{"text": "🧪 PAPER", "callback_data": "PAPER"},
          {"text": "🧠 AI Optimizer", "callback_data": "OPTIMIZER"}],
-        [{"text": "🔄 Refresh", "callback_data": "REFRESH"}],
+        [{"text": "🔄 Refresh", "callback_data": "HOME_COMPACT_REFRESH"}],
+        [{"text": "📊 Full dashboard", "callback_data": "MAIN"}],
     ]}
 
 

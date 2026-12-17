@@ -134,6 +134,20 @@ def test_scanner_blocks_when_blockchain_sync_degrades(env, monkeypatch):
     assert "REAL BUY: UNVERIFIED" in text
 
 
+def test_degraded_wallet_sync_keeps_position_count_verified_but_admission_unverified(env):
+    # The accounting snapshot and BOT reconciliation are current; only the
+    # broader wallet-sync health is degraded. This may verify held positions,
+    # but must never authorize a REAL BUY.
+    env.worker = {**env.worker, "syncStatus": "DEGRADED"}
+    real = telegram_home.real_capacity(env.dashboard)
+    assert real is not None
+    assert real["positions"] == 8
+    assert real["admission_verified"] is False
+    assert telegram_home.real_gate(real, XEN) == (
+        "UNVERIFIED", "wallet admission evidence degraded"
+    )
+
+
 def test_capacity_counts_only_material_positions_and_actual_basis(env):
     dust = {"remaining_quantity": 55649068659320, "remaining_cost_basis": "0.0000035", "last_market_price": "0.068"}
     closed = {"remaining_quantity": 0, "remaining_cost_basis": "0"}
