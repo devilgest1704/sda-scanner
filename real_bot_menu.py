@@ -374,8 +374,8 @@ def _fetch_wallet_snapshot(include_prices=True):
     """Read-only wallet snapshot; price lookups may be skipped for live-quote-first callers."""
     wallet = _wallet_address().strip().lower()
     snapshot = {"wallet_address": wallet, "native_sda": None, "holdings": [],
-                "token_balances_loaded": False, "updated_at": datetime.now(timezone.utc).isoformat(),
-                "errors": []}
+                "token_balances_loaded": False, "token_balance_parse_errors": 0,
+                "updated_at": datetime.now(timezone.utc).isoformat(), "errors": []}
     if wallet != BOT_WALLET_ADDRESS:
         snapshot["errors"].append("Configured wallet address does not match the REAL bot wallet")
         return snapshot
@@ -418,8 +418,10 @@ def _fetch_wallet_snapshot(include_prices=True):
         token_catalog = {}
 
     holdings = []
+    token_balance_parse_errors = 0
     for item in items:
         if not isinstance(item, dict):
+            token_balance_parse_errors += 1
             continue
         token_data = item.get("token") if isinstance(item.get("token"), dict) else item
         address = _address_from(token_data) or _address_from(item)
@@ -434,7 +436,10 @@ def _fetch_wallet_snapshot(include_prices=True):
             decimals = int(decimals_value)
         except (TypeError, ValueError, OverflowError):
             decimals = -1
-        if not address or raw is None or raw <= 0 or not 0 <= decimals <= 36:
+        if raw == 0:
+            continue
+        if not address or raw is None or not 0 <= decimals <= 36:
+            token_balance_parse_errors += 1
             continue
         quantity = _human_token_amount(raw, decimals)
         if quantity is None:
@@ -464,6 +469,7 @@ def _fetch_wallet_snapshot(include_prices=True):
             elif price.get("stale"):
                 holding["market_error"] = "stale market price"
     snapshot["holdings"] = holdings
+    snapshot["token_balance_parse_errors"] = token_balance_parse_errors
     snapshot["market_valued_count"] = sum(h.get("market_value_sda") is not None for h in holdings)
     snapshot["market_complete"] = snapshot["market_valued_count"] == len(holdings)
     return snapshot
