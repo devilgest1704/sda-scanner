@@ -78,7 +78,7 @@ def patch_dashboard(dashboard):
             "REAL_BOT_STATS", "REAL_BOT_STATS_REFRESH",
             "REAL_BOT_SELL_V2", "REAL_BOT_SELL_V2_REFRESH",
             "REAL_BOT_PNL", "REAL_BOT_PNL_DAILY", "REAL_BOT_PNL_WEEKLY", "REAL_BOT_PNL_MONTHLY",
-            "BUY_SCANNER", "BUY_SCANNER_DETAIL",
+            "BUY_SCANNER", "BUY_SCANNER_DETAIL", "HOME_COMPACT", "HOME_COMPACT_REFRESH",
         )
         if data not in handled:
             return original_handle(update, state)
@@ -121,6 +121,18 @@ def patch_dashboard(dashboard):
                     [{"text": "🔄 Refresh", "callback_data": "REAL_BOT_REFRESH"}],
                     [{"text": "⬅️ REAL Menu", "callback_data": "REAL_BOT_BACK"}],
                 ]}
+            _safe_edit(chat_id, message_id, text, keyboard)
+            return state
+
+        if data in ("HOME_COMPACT", "HOME_COMPACT_REFRESH"):
+            import telegram_home
+            try:
+                text = telegram_home.home_text(dashboard)
+                keyboard = telegram_home.home_keyboard()
+            except Exception as exc:
+                print(f"Compact Telegram home error: {type(exc).__name__}: {exc}")
+                text = "🤖 SDA TRADING BOT\\n\\n⚠️ Compact overview temporarily unavailable."
+                keyboard = dashboard.menu_keyboard()
             _safe_edit(chat_id, message_id, text, keyboard)
             return state
 
