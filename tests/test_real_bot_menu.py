@@ -54,7 +54,7 @@ def test_telegram_never_uses_full_wallet_as_bot_portfolio_when_bot_scope_missing
         "wallet_value_complete":False,
         "validation":{"native_balance_verified":True},
         "wallet_valuation":{"total_assets_count":1,"balance_verified_count":1,
-            "decimals_verified_count":1,"unpriced_assets":[],"wallet_assets":[]},
+            "decimals_verified_count":1,"unpriced_assets":[{"token":"NXS"}],"wallet_assets":[]},
     }
     lines=real_bot_menu._accounting_scope_lines(accounting,True,{"full_wallet_reconciliation_status":"INCOMPLETE"})
     rendered="\\n".join(lines)
