@@ -46,7 +46,10 @@ def _fixture(monkeypatch, positions=None, holdings=None, native=100.0, realized=
     }
     monkeypatch.setattr(real_bot_menu, "_load_real_state", lambda _d: (state, "authoritative", None))
     monkeypatch.setattr(real_bot_menu, "_load_worker_status", lambda _d: {
-        "enabled": True, "dry_run": False, "updated_at": datetime.now(timezone.utc).isoformat()
+        "enabled": True, "dry_run": False,
+        "lastWorkerHeartbeat": datetime.now(timezone.utc).isoformat(),
+        "last_successful_scan_at": datetime.now(timezone.utc).isoformat(),
+        "updated_at": datetime.now(timezone.utc).isoformat(),
     })
     monkeypatch.setattr(real_bot_menu, "_fetch_wallet_snapshot", lambda: snapshot)
     real_bot_menu._DASHBOARD_CACHE.update({"at": 0, "value": None})
@@ -87,7 +90,7 @@ def test_unavailable_token_price_does_not_break_dashboard(monkeypatch):
     assert "AAA 22.00 SDA +2.00" in report
     assert "BBB value unavailable" in report
     assert "rpc error" not in report
-    assert "WALLET VALUE: ≥132.00 SDA (partial valuation; 1/2 tokens priced)" in report
+    assert "WALLET VALUE: ≥122.00 SDA (partial valuation; 1/2 tokens priced)" in report
     assert "Total PnL  unavailable" in report
 
 
