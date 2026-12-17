@@ -790,9 +790,12 @@ def test_accounting_publisher_has_bounded_timeout_and_watchdog():
 def test_accounting_publisher_watchdog_has_immediate_recovery_triggers():
     watchdog = Path(".github/workflows/real-accounting-publisher-watchdog.yml").read_text(encoding="utf-8")
     assert "async function cancelWorkflowRunSafely" in watchdog
-    assert "error.status === 409 || error.status === 404" in watchdog
+    assert "error.status === 404" in watchdog
+    assert "error.status === 409" in watchdog
     assert "github.rest.actions.getWorkflowRun" in watchdog
-    assert "leaving it to GitHub concurrency and the next watchdog tick" in watchdog
+    assert "latestRun.status !== \"queued\"" in watchdog
+    assert "for (let attempt = 1; attempt <= 3; attempt++)" in watchdog
+    assert "await new Promise(resolve => setTimeout(resolve, 1000 * attempt))" in watchdog
     assert watchdog.count("cancelWorkflowRunSafely(") >= 3
     assert 'workflow_run:' in watchdog
     assert 'workflows: ["Real bridge unit tests"]' in watchdog
