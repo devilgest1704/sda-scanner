@@ -848,6 +848,20 @@ def test_blockchain_sync_uses_worker_freshness_and_shows_accounting_snapshot_sep
     assert "Accounting snapshot: FRESH" in lines
 
 
+def test_blockchain_sync_preserves_degraded_worker_status_and_keeps_buy_fail_closed():
+    lines = views.accounting_status_lines({
+        "accounting_current": True,
+        "accounting_verified": True,
+        "accounting_bot_reconciliation_status": "COMPLETE",
+        "accounting_full_wallet_reconciliation_status": "INCOMPLETE",
+        "worker": {"syncStatus": "DEGRADED"},
+    })
+    assert "Blockchain sync: DEGRADED" in lines
+    assert "Accounting snapshot: FRESH" in lines
+    assert "BOT reconciliation: COMPLETE" in lines
+    assert "FULL WALLET reconciliation: INCOMPLETE" in lines
+
+
 def test_blockchain_sync_marks_stale_worker_wallet_sync_stale_even_when_snapshot_is_fresh():
     stale = (datetime.now(timezone.utc) - timedelta(hours=1)).isoformat()
     lines = views.accounting_status_lines({
