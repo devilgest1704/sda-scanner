@@ -828,9 +828,10 @@ def test_accounting_publisher_has_bounded_timeout_and_watchdog():
     assert "async function codeChangedSince(runSha)" in watchdog
     assert "github.rest.repos.compareCommits" in watchdog
     assert "if (!codeOutdated) continue;" in watchdog
-    assert "const cancelStaleGate = codeOutdated" in watchdog
+    assert 'const collectorNotStarted = collector?.status === "pending";' in watchdog
+    assert 'const publisherNotStarted = publisher?.status === "pending";' in watchdog
+    assert "Protecting active authoritative accounting publisher" in watchdog
     assert "if (runSha === mainSha) return false;" in watchdog
-    assert "cancelStaleGate" in watchdog
     assert "cancelStuckPublisher" not in watchdog
     assert "publisherAge > 7 * 60 * 1000" not in watchdog
     assert 'const collectorNotStarted = collector?.status === "pending";' in watchdog
