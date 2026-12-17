@@ -884,7 +884,8 @@ def accounting_status_lines(data):
     rebuild=data.get("accounting_latest_rebuild_status") or ("COMPLETE" if data.get("accounting_current") else "UNKNOWN")
     attempt_at=data.get("accounting_latest_rebuild_attempt_at")
     health=data.get("accounting_health_status") or ("COMPLETE" if data.get("accounting_current") else "DEGRADED")
-    sync="COMPLETE" if data.get("accounting_current") else "RECONCILIATION INCOMPLETE"
+    sync=("FRESH" if data.get("accounting_current") and data.get("accounting_verified") else
+          "STALE" if data.get("accounting_verified") else "INCOMPLETE")
     bot_status=data.get("accounting_bot_reconciliation_status") or data.get("bot_reconciliation_status") or "UNKNOWN"
     wallet_status=data.get("accounting_full_wallet_reconciliation_status") or "UNKNOWN"
     lines=[f"BOT accounting: {label}",f"Last verified: {stamp}",
