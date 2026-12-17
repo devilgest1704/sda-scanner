@@ -508,7 +508,7 @@ def _build_dashboard_data(dashboard):
             "UNVERIFIED" if not valuation_method_verified else
             "FRESH" if full_wallet_complete else "PARTIAL"),
         "wsda_balance_sda":(next((x.get("quantity") for x in wallet_assets
-            if isinstance(x,dict) and x.get("category")=="WSDA"),"0") if accounting_current else None),
+            if isinstance(x,dict) and x.get("category")=="WSDA"),None) if accounting_current else None),
         "native_sda":native,"holdings":holdings,
         "bot_reconciliation_status":accounting.get("bot_reconciliation_status"),
         "bot_unresolved_transactions":unresolved,"pnl_model":pnl_model,

@@ -1017,6 +1017,11 @@ def main():
         and wsda_asset_for_value.get("decimals_verified") is True)
     wsda_value_for_portfolio=(Decimal(str(wsda_asset_for_value["quantity"]))
         if wsda_balance_verified_for_value else Decimal(0))
+    if wsda_asset_for_value is None:
+        unpriced.append({"token":"WSDA","contract":WSDA,"quantity":None,"decimals":18,
+            "balance_verified":False,"decimals_verified":False,"valuation_status":"UNVERIFIED",
+            "price_sda":None,"price_timestamp":None,"price_source":None,"fee_tier":None,
+            "failure_reason":"WSDA balance row missing from explorer response"})
     wallet_value_partial=native_sda+wsda_value_for_portfolio+token_liquidation
     wallet_value_complete=not unpriced
 
