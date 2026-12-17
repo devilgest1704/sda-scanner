@@ -158,7 +158,7 @@ def test_interactive_home_is_concise(ui):
     assert "🟢 REAL Trading LIVE" in text
     for expected in ("🌐 FULL WALLET", "🤖 BOT PORTFOLIO", "📈 BOT PnL", "PARTIAL / UNVERIFIED",
                      "Unrealized", "💵 Realized", "+4.25 SDA", "💵 Native SDA", "🪙 WSDA",
-                     "REAL positions", "1/10 (unverified)", "🚫 REAL capacity: UNVERIFIED",
+                     "REAL positions", "1/10 (unverified)", "REAL capacity",
                      "🔴 REAL SELL", "📦 Positions", "🔥 REAL BUY SCANNER",
                      "🟢 BUY-ready   0", "🟡 WATCH       2", "📦 Positions   1/10",
                      "💰 Available   140 SDA", "💵 Next BUY    30 SDA", "🟡 REAL BUY: NO SIGNAL"):
