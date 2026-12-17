@@ -25,6 +25,14 @@ def _log(message):
     print(f"[REAL_TELEGRAM] {message}")
 
 
+def _worker_timestamp_fresh(value, max_age_seconds):
+    stamp = real_accounting_health.timestamp(value)
+    if stamp is None:
+        return False
+    age = (datetime.now(timezone.utc) - stamp).total_seconds()
+    return 0 <= age <= max_age_seconds
+
+
 def _accounting_is_current(dashboard, accounting):
     now=datetime.now(timezone.utc)
     generated=real_accounting_health.timestamp(accounting.get("generated_at"))
@@ -479,7 +487,11 @@ def _build_dashboard_data(dashboard):
     sell_strategy_ready=(isinstance(runtime_state,dict)
         and runtime_state.get("sell_strategy_version")=="swing_v2"
         and runtime_state.get("sell_strategy_migration_complete") is True)
-    if not sell_strategy_ready:
+    sell_health_fresh=(
+        _worker_timestamp_fresh((worker or {}).get("last_real_sell_evaluation_at"), 15*60)
+        and _worker_timestamp_fresh((worker or {}).get("lastWorkerHeartbeat"), 15*60)
+    )
+    if not sell_strategy_ready or not sell_health_fresh:
         real_sell_status="UNVERIFIED"
     elif worker_sell_flag in {"FAILING","DEGRADED"}:
         real_sell_status="DEGRADED"
@@ -903,7 +915,9 @@ def accounting_status_lines(data):
                    "STALE" if data.get("accounting_verified") else "INCOMPLETE")
     worker_sync=str((data.get("worker") or {}).get("syncStatus") or "").upper()
     if worker_sync == "FRESH":
-        sync = "FRESH"
+        sync = ("FRESH" if _worker_timestamp_fresh(
+            (data.get("worker") or {}).get("lastSuccessfulWalletSync"), 20*60
+        ) else "STALE")
     elif worker_sync == "STALE":
         sync = "STALE"
     elif worker_sync in {"DEGRADED", "FAILED", "INCOMPLETE"}:
