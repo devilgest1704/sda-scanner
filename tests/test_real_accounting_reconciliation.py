@@ -51,6 +51,14 @@ def test_user_confirmed_external_assets_are_zero_value_without_masking_integrity
     assert is_user_confirmed_zero_value(mismatch) is False
 
 
+def test_zero_value_override_is_scoped_to_the_confirmed_wallet_and_chain(monkeypatch):
+    holding={"contract":"0x67618a56c3f2be4dcc0965c9fb76ee586892b7c1",
+        "balance_verified":True,"decimals_verified":True}
+    assert is_user_confirmed_zero_value(holding) is True
+    monkeypatch.setattr(accounting,"WALLET","0x"+"1"*40)
+    assert is_user_confirmed_zero_value(holding) is False
+
+
 def test_active_open_contracts_are_defined_for_ledger_reconciliation():
     meaningful="0x"+"A"*40
     dust="0x"+"B"*40
