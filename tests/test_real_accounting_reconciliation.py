@@ -17,6 +17,7 @@ from scripts.rebuild_real_accounting import (
     consume_fifo_lots,
     router_buy_calldata_matches,
     native_cash_expected,
+    native_balance_index_state,
     wsda_sell_proceeds,
     wsda_external_in_for_transaction,
 )
@@ -567,6 +568,19 @@ def test_native_cash_reconciliation_includes_opening_balance_and_internal_flows(
         wallet_fees=Decimal("0.5"),
     )
     assert expected == Decimal("99.5")
+
+
+def test_native_balance_cash_reconciliation_uses_indexed_block_and_flags_latest_lag():
+    state = native_balance_index_state(
+        indexed_raw="247469594076294115599",
+        latest_raw="247523847240327461306",
+        explorer_raw="247469594076294115599",
+    )
+    assert state["indexed_balance_sda"] == Decimal("247.469594076294115599")
+    assert state["latest_balance_sda"] == Decimal("247.523847240327461306")
+    assert state["index_lag_sda"] == Decimal("0.054253164033345707")
+    assert state["index_lag_detected"] is True
+    assert state["explorer_balance_matches"] is True
 
 
 def test_whole_wallet_quote_is_allocated_pro_rata_across_fifo_lots():
