@@ -87,8 +87,8 @@ def active_open_contracts_from_lots(open_lots):
 def open_lot_ledger_diagnostics(ledger_contracts, open_lots):
     active_open_contracts=active_open_contracts_from_lots(open_lots)
     return {
-        "ledger_positions_without_meaningful_open_lot":open_lot_diagnostics["ledger_positions_without_meaningful_open_lot"],
-        "blockchain_open_lots_missing_from_ledger":open_lot_diagnostics["blockchain_open_lots_missing_from_ledger"],
+        "ledger_positions_without_meaningful_open_lot":sorted(ledger_contracts-active_open_contracts),
+        "blockchain_open_lots_missing_from_ledger":sorted(active_open_contracts-ledger_contracts),
     }
 
 
@@ -1190,8 +1190,8 @@ def main():
         "manual_sells_without_tx_unmatched":manual_unmatched,
         "historical_onchain_buys_before_ledger_start":historical_buys,
         "historical_onchain_sells_before_ledger_start":historical_sells,
-        "ledger_positions_without_meaningful_open_lot":sorted(ledger_contracts-active_open_contracts),
-        "blockchain_open_lots_missing_from_ledger":sorted(active_open_contracts-ledger_contracts),
+        "ledger_positions_without_meaningful_open_lot":open_lot_diagnostics["ledger_positions_without_meaningful_open_lot"],
+        "blockchain_open_lots_missing_from_ledger":open_lot_diagnostics["blockchain_open_lots_missing_from_ledger"],
         "ledger_start_timestamp":ledger_start or None,
         "ledger_fetch_error":ledger_error
     }
