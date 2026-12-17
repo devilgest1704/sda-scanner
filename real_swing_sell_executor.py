@@ -475,12 +475,38 @@ def _request_accounting_refresh(state):
         return "NOT_CONFIGURED"
     state["accounting_refresh_last_attempt_at"] = now
     try:
+        headers={"Authorization": f"Bearer {token}",
+                 "Accept": "application/vnd.github+json",
+                 "X-GitHub-Api-Version": "2022-11-28"}
+        runs_response=trader.requests.get(
+            f"https://api.github.com/repos/{repository}/actions/workflows/real-accounting-readonly.yml/runs",
+            params={"branch":"main","per_page":20},
+            headers=headers,
+            timeout=(3, 10),
+        )
+        if int(runs_response.status_code)!=200:
+            raise RuntimeError(f"workflow status HTTP {runs_response.status_code}")
+        runs_payload=runs_response.json()
+        workflow_runs=(runs_payload.get("workflow_runs")
+                       if isinstance(runs_payload,dict) else None)
+        if not isinstance(workflow_runs,list):
+            raise RuntimeError("workflow status response missing workflow_runs")
+        active_run=next((run for run in workflow_runs if isinstance(run,dict)
+            and run.get("path")==".github/workflows/real-accounting-readonly.yml"
+            and run.get("head_branch")=="main"
+            and run.get("status") in {"queued","in_progress","pending","waiting","requested"}),None)
+        if active_run:
+            state["accounting_refresh_active_run_id"]=active_run.get("id")
+            state["accounting_refresh_active_run_status"]=active_run.get("status")
+            state.pop("accounting_refresh_last_error",None)
+            trader.save_state(state)
+            return "THROTTLED"
+        state.pop("accounting_refresh_active_run_id",None)
+        state.pop("accounting_refresh_active_run_status",None)
         response = trader.requests.post(
             f"https://api.github.com/repos/{repository}/actions/workflows/real-accounting-readonly.yml/dispatches",
             json={"ref": "main"},
-            headers={"Authorization": f"Bearer {token}",
-                     "Accept": "application/vnd.github+json",
-                     "X-GitHub-Api-Version": "2022-11-28"},
+            headers=headers,
             timeout=(3, 10),
         )
         if int(response.status_code) not in (200, 201, 204):
