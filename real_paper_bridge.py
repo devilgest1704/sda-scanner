@@ -45,7 +45,12 @@ def sell_health(actions):
         health = "SELL_PENDING"
     else:
         health = "SELL_HOLD"
-    return {"health": health, "evaluated": len(rows), "status_counts": counts,
+    evaluated_tokens = {
+        str(a.get("token")).lower()
+        for a in rows
+        if a.get("token")
+    }
+    return {"health": health, "evaluated": len(evaluated_tokens), "status_counts": counts,
             "errors": [{"token": a.get("token"), "symbol": a.get("symbol"),
                         "status": a.get("status"), "error": a.get("error") or a.get("failure_code")}
                        for a in errors][:20],
