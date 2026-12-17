@@ -146,6 +146,9 @@ def isolated_views(monkeypatch):
 
     monkeypatch.setattr(requests.Session, "request", unexpected_http)
     monkeypatch.setattr(rb, "_remote_json", lambda _dashboard, _path: {})
+    monkeypatch.setattr(views, "_fetch_wallet_snapshot", lambda: {
+        "native_sda": None, "holdings": [], "token_balances_loaded": False,
+        "token_balance_parse_errors": 0, "errors": ["test snapshot unavailable"]})
     views.clear_cache()
     yield
     views.clear_cache()
@@ -271,6 +274,7 @@ def test_cached_telegram_values_are_labeled_stale_when_sync_degrades(portfolio_d
 
 def test_live_full_wallet_remains_visible_when_bot_accounting_is_stale(portfolio_dashboard, monkeypatch):
     state=portfolio_dashboard.load("real_accounting_state.json",{})
+    state["generated_at"]=(datetime.now(timezone.utc)-timedelta(hours=1)).isoformat()
     health={"schema_version":1,"status":"DEGRADED",
         "updated_at":state["generated_at"],
         "snapshot_generated_at":state["generated_at"],
