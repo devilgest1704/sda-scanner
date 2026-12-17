@@ -55,7 +55,9 @@ def _use_last_verified_values(data, accounting_current=False):
     data["accounting_full_wallet_reconciliation_status"]=_ACCOUNTING_HEALTH.get(
         "full_wallet_reconciliation_status","UNKNOWN")
     data["accounting_wallet_value_complete"]=_ACCOUNTING_HEALTH.get("wallet_value_complete")
-    data["realized_pnl"]=rb._finite_number(accounting.get("realized_pnl_sda"))
+    data["realized_pnl"]=rb._finite_number(accounting.get("bot_realized_pnl_sda"))
+    if data["realized_pnl"] is None:
+        data["realized_pnl"]=rb._finite_number(accounting.get("realized_pnl_sda"))
     method=accounting.get("wallet_value_method") or (accounting.get("wallet_valuation") or {}).get("valuation_method")
     if method!="FULL_BALANCE_SELL_QUOTE":
         data["full_wallet_value"]=None
@@ -421,7 +423,7 @@ def _build_dashboard_data(dashboard):
         full_wallet_total_count=1+int(accounting_valuation.get("total_assets_count") or 0)
         full_wallet_valued_count=1+int(accounting_valuation.get("valued_assets_count") or 0)
     else:
-        native=rb._finite_number(snapshot.get("native_sda"))
+        native=None
         full_wallet_value=None; full_wallet_complete=False
         portfolio=None; portfolio_complete=False; portfolio_token_value=None
         portfolio_total_count=len(accounting_positions)+1; portfolio_valued_count=0
@@ -498,8 +500,8 @@ def _build_dashboard_data(dashboard):
         "valuation_status":("STALE" if not accounting_current else
             "UNVERIFIED" if not valuation_method_verified else
             "FRESH" if full_wallet_complete else "PARTIAL"),
-        "wsda_balance_sda":next((x.get("quantity") for x in wallet_assets
-            if isinstance(x,dict) and x.get("category")=="WSDA"),"0"),
+        "wsda_balance_sda":(next((x.get("quantity") for x in wallet_assets
+            if isinstance(x,dict) and x.get("category")=="WSDA"),"0") if accounting_current else None),
         "native_sda":native,"holdings":holdings,
         "bot_reconciliation_status":accounting.get("bot_reconciliation_status"),
         "bot_unresolved_transactions":unresolved,"pnl_model":pnl_model,
@@ -630,7 +632,8 @@ def _main_text(data):
         f"🪙 WSDA: {_fmt(data.get('wsda_balance_sda'))} SDA",
         f"📈 BOT PnL: {total}" if data.get("total_pnl") is not None else "📈 BOT PnL: N/A",
         f"   Realized: {realized} • Unrealized: {open_pnl}",
-        f"📦 REAL positions: {len(data.get('positions') or [])}/{int(data.get('max_positions') or 10)}",
+        f"📦 REAL positions: {len(data.get('positions') or [])}/{int(data.get('max_positions') or 10)} "
+        f"({'verified' if data.get('real_positions_verified') else 'unverified'})",
         f"🚫 REAL capacity: {data.get('capacity_status') or 'UNVERIFIED'}",
         f"🔴 REAL SELL: {data.get('real_sell_status') or 'UNVERIFIED'}",
         f"🔗 FULL WALLET reconciliation: {data.get('accounting_full_wallet_reconciliation_status') or 'UNKNOWN'}",

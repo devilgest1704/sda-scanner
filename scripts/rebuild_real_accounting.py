@@ -1393,6 +1393,8 @@ def main():
             "bot_portfolio_value":"native SDA + WSDA + pro-rata full-balance SELL quotes for verified BOT open positions"}}
     report["bot_reconciliation_status"]=bot_state["bot_reconciliation_status"]
     report["bot_unresolved_transactions"]=bot_blockers
+    report["bot_buy_transactions"]=bot_buy_records
+    report["bot_realized_pnl_sda"]=bot_state["realized_pnl_sda"]
     report["bot_realized_pnl_net_sda"]=bot_state["realized_pnl_sda"]
     report["bot_open_pnl_sda"]=bot_state["open_pnl_sda"]
     report["bot_total_pnl_sda"]=bot_state["total_pnl_sda"]

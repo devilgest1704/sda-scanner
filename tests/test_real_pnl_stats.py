@@ -17,7 +17,7 @@ BOT_BUYS = [{"tx": f"0xbuy{i}", "at": "2026-08-01T00:00:00Z", "symbol": "T", "co
              "invested_sda": "20", "quantity": "1"} for i in range(10)]
 
 
-def sell(tx, at, net, symbol="JSFT", contract="0x" + "1" * 40, buy_tx=("0xbuy1",), **extra):
+def sell(tx, at, net, symbol="JSFT", contract=BOT_BUYS[1]["contract"], buy_tx=("0xbuy1",), **extra):
     return {"tx": tx, "at": at, "symbol": symbol, "contract": contract, "net_pnl_sda": str(net),
             "proceeds_sda": str(20 + float(net)), "cost_basis_sda": "20", "quantity": "1",
             "buy_tx": list(buy_tx), **extra}
@@ -25,10 +25,23 @@ def sell(tx, at, net, symbol="JSFT", contract="0x" + "1" * 40, buy_tx=("0xbuy1",
 
 def accounting(sells, **extra):
     total = sum((Decimal(str(s["net_pnl_sda"])) for s in sells), Decimal(0))
+    bot_buy_map={str(x["tx"]).lower():str(x["contract"]).lower() for x in BOT_BUYS}
+    seen_bot_sells=set()
+    bot_realized=Decimal(0)
+    for row in sells:
+        tx=str(row.get("tx") or "").lower()
+        contract=str(row.get("contract") or "").lower()
+        if tx in seen_bot_sells or contract not in set(bot_buy_map.values()):
+            continue
+        if any(str(buy_tx).lower() in bot_buy_map and bot_buy_map[str(buy_tx).lower()]==contract
+               for buy_tx in (row.get("buy_tx") or [])):
+            seen_bot_sells.add(tx)
+            bot_realized+=Decimal(str(row["net_pnl_sda"]))
     state = {"schema_version": 1,
              "validation": {"router_evidence_verified": True, "open_positions_valued": True},
              "bot_reconciliation_status": "COMPLETE",
              "bot_unresolved_transactions": [], "realized_pnl_sda": str(total),
+             "bot_realized_pnl_sda":str(bot_realized),
              "buy_transactions": BOT_BUYS, "sell_transactions": sells,
              "excluded_external_activity": {"unmatched_sells": [], "unknown_basis_assets": []},
              "open_positions": [], "statistics": {}}
@@ -141,7 +154,8 @@ def test_non_bot_activity_is_excluded(row):
     external = {"unmatched_sells": [{"sell_tx": "0xwithdrawal", "token": "X"}],
                 "unknown_basis_assets": [{"symbol": "AIR", "contract": "0x" + "9" * 40}]}
     m = pnl.build_pnl_model(accounting([sell("0xbot", "2026-11-10T07:00:00Z", 1), row],
-                                       excluded_external_activity=external), {}, None, True, now=NOW)
+                                       excluded_external_activity=external,
+                                       bot_realized_pnl_sda="1"), {}, None, True, now=NOW)
     assert [e["tx"] for e in m["events"]] == ["0xbot"]
     assert m["realized"] == Decimal("1")
 
@@ -159,6 +173,22 @@ def test_verified_bot_owned_pine_sell_is_counted_but_external_pine_is_excluded()
     assert {row["tx"] for row in m["excluded"]} == {"0xpine-airdrop-sell", "0xpine-wrong-contract"}
     assert all(row["reason"] == "EXTERNAL_ASSET" for row in m["excluded"])
 
+
+
+def test_bot_realized_pnl_uses_bot_buy_ledger_not_manual_wallet_buys():
+    bot_contract=BOT_BUYS[1]["contract"]
+    manual_contract="0x"+"9"*40
+    bot_sell=sell("0xbot-sell","2026-11-10T08:00:00Z",1,contract=bot_contract,buy_tx=("0xbuy1",))
+    manual_sell=sell("0xmanual-sell","2026-11-10T09:00:00Z",80,
+                     contract=manual_contract,buy_tx=("0xmanual-buy",))
+    state=accounting([bot_sell,manual_sell],
+        buy_transactions=BOT_BUYS+[{"tx":"0xmanual-buy","contract":manual_contract}],
+        bot_buy_transactions=[BOT_BUYS[1]],
+        bot_realized_pnl_sda="1")
+    model_result=pnl.build_pnl_model(state,{},None,True,now=NOW)
+    assert [event["tx"] for event in model_result["events"]]==["0xbot-sell"]
+    assert model_result["realized"]==Decimal("1")
+    assert model_result["realized_partial"] is False
 
 def test_unresolved_bot_trade_marks_only_its_period_partial():
     runtime = {"trades": [{"action": "BUY", "tx": "0xunresolved", "at": "2026-11-09T10:00:00+00:00"}]}
@@ -195,6 +225,18 @@ def _built(monkeypatch, sells, open_rows=((10.0, 1.5),)):
                   "value_sda": str(v), "cost_basis_sda": str(v - p), "open_pnl_sda": str(p)}
                  for i, (v, p) in enumerate(open_rows)]
     state["open_positions"] = positions
+    wallet_assets=[{"contract":p["token"],"token":p["symbol"],"quantity":"1","decimals":18,
+        "category":"BOT","valuation_status":"VERIFIED","balance_verified":True,
+        "decimals_verified":True,"value_sda":p["value_sda"]} for p in positions]
+    wallet_assets.append({"contract":views._WSDA,"token":"WSDA","quantity":"0","decimals":18,
+        "category":"WSDA","valuation_status":"VERIFIED","balance_verified":True,
+        "decimals_verified":True,"value_sda":"0"})
+    total_value=Decimal("100")+sum((Decimal(p["value_sda"]) for p in positions),Decimal(0))
+    state.update({"wallet_value_method":"FULL_BALANCE_SELL_QUOTE","wallet_value_sda":str(total_value),
+        "wallet_value_complete":True,"native_balance_sda":"100",
+        "bot_portfolio_value_sda":str(total_value),"bot_portfolio_value_complete":True,
+        "wallet_valuation":{"valuation_method":"FULL_BALANCE_SELL_QUOTE","wallet_assets":wallet_assets,
+            "valued_assets_count":len(wallet_assets),"total_assets_count":len(wallet_assets),"unpriced_assets":[]}})
     dashboard = SimpleNamespace(load=lambda path, default: state if path == "real_accounting_state.json" else default)
     monkeypatch.setattr(rb, "_load_worker_status", lambda _d: {"enabled": True, "dry_run": False})
     monkeypatch.setattr(rb, "_status", lambda _w: "🟢 LIVE")
@@ -218,9 +260,9 @@ def test_main_menu_pnl_statistics_and_sell_history_reconcile(monkeypatch):
     assert sum(r["pnl_sda"] for r in data["sell_records"]) == pytest.approx(data["realized_pnl"])
     main = views._main_text(data)
     stats = views._pnl_text(data)
-    assert "Realized +2.93 SDA" in main and "Realized      +2.93 SDA" in stats
-    assert "Open PnL +1.50 SDA" in main and "Open          +1.50 SDA" in stats
-    assert "Bot PnL +4.43 SDA" in main and "Total         +4.43 SDA" in stats
+    assert "Realized: +2.93 SDA" in main and "Realized      +2.93 SDA" in stats
+    assert "Unrealized: +1.50 SDA" in main and "Open          +1.50 SDA" in stats
+    assert "BOT PnL: +4.43 SDA" in main and "Total         +4.43 SDA" in stats
     assert "Dnes Δ" in stats and "Tento týden Δ" in stats and "Tento měsíc Δ" in stats
     assert "Realized: +2.93 SDA" in views._sell_text(data) or "Realized PnL: +2.93 SDA" in views._sell_text(data)
 
