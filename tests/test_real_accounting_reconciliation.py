@@ -1,4 +1,5 @@
 from collections import deque
+import inspect
 from decimal import Decimal
 from pathlib import Path
 import json
@@ -10,6 +11,8 @@ from scripts import rebuild_real_accounting as accounting
 from scripts.rebuild_real_accounting import (
     allocate_open_lot_value,
     active_open_contracts_from_lots,
+    bot_open_contracts_from_lots,
+    bot_owned_quantities_from_open_lots,
     open_lot_ledger_diagnostics,
     consume_fifo_lots,
     router_buy_calldata_matches,
@@ -28,6 +31,25 @@ def test_active_open_contracts_are_defined_for_ledger_reconciliation():
         {"contract":dust,"quantity":str(accounting.DUST_TOKEN_QUANTITY/Decimal("2"))},
     ]
     assert active_open_contracts_from_lots(lots)=={meaningful.lower()}
+
+
+def test_bot_open_contracts_require_confirmed_bot_buy_evidence():
+    bot="0x"+"A"*40
+    manual="0x"+"B"*40
+    dust="0x"+"C"*40
+    lots=[
+        {"contract":bot,"quantity":"2"},
+        {"contract":manual,"quantity":"3"},
+        {"contract":dust,"quantity":str(accounting.DUST_TOKEN_QUANTITY/Decimal("2"))},
+    ]
+    assert bot_open_contracts_from_lots(lots,{bot})=={bot.lower()}
+
+
+def test_wallet_assets_are_initialized_before_full_report_serialization():
+    source=inspect.getsource(accounting.main)
+    assert source.index("wallet_assets=wallet_asset_valuations(") < source.index(
+        '"wallet_asset_valuations":wallet_assets'
+    )
 
 
 def test_open_lot_ledger_diagnostics_preserve_both_sides_of_reconciliation():
@@ -148,6 +170,30 @@ def test_token_balance_and_decimals_are_verified_against_rpc(monkeypatch, onchai
     assert len(calls)==2
     assert calls[0][1][0]["data"]=="0x313ce567"
     assert calls[1][1][0]["data"]=="0x70a08231"+"0"*24+"2"*40
+
+
+def test_wallet_asset_valuation_splits_bot_lots_from_external_surplus_quantity():
+    token="0x"+"a"*40
+    lots=[
+        {"contract":token,"quantity":"1.0"},
+        {"contract":token,"quantity":"0.5"},
+    ]
+    bot_quantities=bot_owned_quantities_from_open_lots(lots,{token})
+    assert bot_quantities=={token:Decimal("1.5")}
+    asset=accounting.wallet_asset_valuations([{
+        "contract":token,"symbol":"MIXED","quantity":"2","decimals":18,
+        "balance_verified":True,"decimals_verified":True,"exit_quote_sda":"5.5",
+    }],{token},set(),"0x"+"9"*40,"2026-12-17T08:00:00+00:00",
+        bot_quantities,{token:Decimal("4.0")})[0]
+    assert asset["category"]=="MIXED"
+    assert asset["bot_owned_quantity"]=="1.5"
+    assert asset["non_bot_quantity"]=="0.5"
+    assert asset["non_bot_category"]=="EXTERNAL"
+    assert Decimal(asset["bot_owned_value_sda"])==Decimal("4.125")
+    assert Decimal(asset["non_bot_value_sda"])==Decimal("1.375")
+    assert asset["bot_cost_basis_sda"]=="4.0"
+    assert asset["non_bot_cost_basis_sda"] is None
+    assert asset["value_sda"]=="5.5"
 
 
 def test_wallet_value_does_not_fall_back_to_buy_mark_when_sell_quote_is_missing():
