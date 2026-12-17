@@ -478,18 +478,32 @@ def home_text(dashboard):
         else:
             lines.append(f"🔴 REAL Trading {status.split(' ', 1)[-1] if status else 'UNKNOWN'}")
         lines.append("")
-        portfolio = data.get("portfolio_value")
-        if portfolio is None:
-            portfolio_text = "N/A"
-        else:
-            portfolio_text = ("" if data.get("portfolio_complete") else "≥") + f"{portfolio:.2f} SDA"
+        def scoped_value(value, complete, lower_bound):
+            if value is None:
+                return "PARTIAL / UNVERIFIED"
+            if complete:
+                return f"{value:.2f} SDA"
+            if lower_bound:
+                return f"≥{value:.2f} SDA (partial)"
+            return "PARTIAL / UNVERIFIED"
+        full_wallet_text=scoped_value(data.get("full_wallet_value"),data.get("full_wallet_complete"),
+                                      data.get("full_wallet_lower_bound"))
+        bot_portfolio_text=scoped_value(data.get("portfolio_value"),data.get("portfolio_complete"),
+                                        data.get("bot_portfolio_lower_bound"))
         partial = " ⚠" if data.get("total_partial") else ""
+        positions_verified="verified" if data.get("real_positions_verified") else "unverified"
         lines += [
-            _line("💰 Portfolio", portfolio_text),
-            _line("📈 Bot PnL", real_bot_views._signed_sda(data.get("total_pnl")) + partial),
-            _line("📊 Open PnL", real_bot_views._signed_sda(data.get("open_pnl"))),
-            _line("💵 Realized", real_bot_views._signed_sda(data.get("realized_pnl"))),
-            _line("📦 Positions", f"{len(data.get('positions') or [])}/{int(data.get('max_positions') or 10)}"),
+            _line("🌐 FULL WALLET", full_wallet_text, 18),
+            _line("🤖 BOT PORTFOLIO", bot_portfolio_text, 18),
+            _line("📈 BOT PnL", real_bot_views._signed_sda(data.get("total_pnl")) + partial, 18),
+            _line("   Unrealized", real_bot_views._signed_sda(data.get("open_pnl")), 18),
+            _line("💵 Realized", real_bot_views._signed_sda(data.get("realized_pnl")), 18),
+            _line("💵 Native SDA", real_bot_views._fmt(data.get("native_sda")) + " SDA", 18),
+            _line("🪙 WSDA", real_bot_views._fmt(data.get("wsda_balance_sda")) + " SDA", 18),
+            _line("📦 REAL positions",
+                  f"{len(data.get('positions') or [])}/{int(data.get('max_positions') or 10)} ({positions_verified})",18),
+            _line("🚫 REAL capacity", data.get("capacity_status") or "UNVERIFIED",18),
+            _line("🔴 REAL SELL", data.get("real_sell_status") or "UNVERIFIED",18),
         ]
         lines += [""] + real_bot_views.accounting_status_lines(data)
     try:

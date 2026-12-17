@@ -354,6 +354,7 @@ def test_telegram_portfolio_excludes_dust_only_bot_position(monkeypatch):
                   "validation": {"router_evidence_verified": True, "open_positions_valued": True},
                   "bot_reconciliation_status": "COMPLETE",
                   "bot_unresolved_transactions": [], "realized_pnl_sda": "2.0678",
+                  "bot_realized_pnl_sda": "2.0678",
                   "open_positions": [{"token": jsft, "symbol": "JSFT", "quantity": "60",
                                       "cost_basis_sda": "20"}],
                   "buy_transactions": [{"tx": "0xbot-buy"}],
@@ -392,5 +393,5 @@ def test_telegram_portfolio_excludes_dust_only_bot_position(monkeypatch):
     assert "XEN" not in text and "DBN" not in text
     assert "JSFT" in text
     assert data["open_cost"] == pytest.approx(20)
-    assert data["realized_pnl"] == pytest.approx(2.4616875220363945)
+    assert data["realized_pnl"] == pytest.approx(2.0678)
     assert sum(record["tx"] == "0xmanual-dbn" for record in data["sell_records"]) == 1

@@ -96,8 +96,11 @@ def build_pnl_model(accounting, runtime_state=None, open_pnl=None, open_complete
                           if isinstance(x, dict) and x.get("contract")}
     excluded_txs = {str(x.get("sell_tx") or "").lower()
                     for x in external.get("unmatched_sells") or [] if isinstance(x, dict)}
+    bot_buy_rows=accounting.get("bot_buy_transactions")
+    if not isinstance(bot_buy_rows,list):
+        bot_buy_rows=accounting.get("buy_transactions") or []
     bot_buys = {str(x.get("tx") or "").lower():str(x.get("contract") or "").lower()
-                for x in accounting.get("buy_transactions") or []
+                for x in bot_buy_rows
                 if isinstance(x, dict) and x.get("tx") and x.get("contract")}
 
     events, excluded, seen = [], [], set()
@@ -181,9 +184,12 @@ def build_pnl_model(accounting, runtime_state=None, open_pnl=None, open_complete
             item["cumulative_sum"] = cumulative
             item["cumulative"] = cumulative
 
-    realized = sum((e["pnl"] for e in events), Decimal(0))
-    accounting_realized = _dec(accounting.get("realized_pnl_sda"))
-    mismatch = accounting_realized is not None and abs(accounting_realized - realized) > Decimal("0.00000001")
+    realized_events = sum((e["pnl"] for e in events), Decimal(0))
+    accounting_realized = _dec(accounting.get("bot_realized_pnl_sda"))
+    if accounting_realized is None:
+        accounting_realized = _dec(accounting.get("realized_pnl_sda"))
+    mismatch = accounting_realized is not None and abs(accounting_realized - realized_events) > Decimal("0.00000001")
+    realized = accounting_realized if accounting_realized is not None else realized_events
     open_value = _dec(open_pnl) if open_pnl is not None else None
     local_now = to_prague(now)
     today, this_week, this_month = _period_keys(local_now)

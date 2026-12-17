@@ -156,9 +156,11 @@ def test_interactive_home_is_concise(ui):
     text = screen["text"]
     assert text.startswith("🤖 SDA TRADING BOT")
     assert "🟢 REAL Trading LIVE" in text
-    for expected in ("💰 Portfolio", "📈 Bot PnL", "+5.75 SDA", "📊 Open PnL", "+1.50 SDA",
-                     "💵 Realized", "+4.25 SDA", "📦 Positions", "🔥 REAL BUY SCANNER",
-                     "🟢 BUY-ready   0", "🟡 WATCH       2", "📦 Positions   1/10",
+    for expected in ("🌐 FULL WALLET", "🤖 BOT PORTFOLIO", "📈 BOT PnL", "PARTIAL / UNVERIFIED",
+                     "Unrealized", "💵 Realized", "+4.25 SDA", "💵 Native SDA", "🪙 WSDA",
+                     "REAL positions", "1/10 (unverified)", "REAL capacity",
+                     "🔴 REAL SELL", "🔥 REAL BUY SCANNER",
+                     "🟢 BUY-ready   0", "🟡 WATCH       2",
                      "💰 Available   140 SDA", "💵 Next BUY    30 SDA", "🟡 REAL BUY: NO SIGNAL"):
         assert expected in text
     assert "🧪 PAPER" not in text
@@ -184,7 +186,7 @@ def test_real_trading_menu_and_all_submenus_with_back(ui):
     assert real["text"].startswith("🤖 REAL TRADING 🟢")
     assert callbacks(real) == ["REAL_BOT_PORTFOLIO", "REAL_BOT_SELL_V2", "REAL_BOT_BUY", "REAL_BOT_SELL",
                                "REAL_BOT_STATS", "REAL_BOT_PNL", "REAL_BOT_REFRESH", "MAIN"]
-    checks = {"REAL_BOT_PORTFOLIO": "📊 PORTFOLIO", "REAL_BOT_BUY": "🟢 CONFIRMED REAL BUY HISTORY",
+    checks = {"REAL_BOT_PORTFOLIO": "📊 REAL PORTFOLIO", "REAL_BOT_BUY": "🟢 CONFIRMED REAL BUY HISTORY",
               "REAL_BOT_SELL": "🔴 MATCHED REAL SELL HISTORY", "REAL_BOT_STATS": "📈 REAL STATISTICS",
               "REAL_BOT_PNL": "📈 REAL PNL", "REAL_BOT_PNL_DAILY": "📅 DAILY PNL",
               "REAL_BOT_PNL_WEEKLY": "📆 WEEKLY PNL", "REAL_BOT_PNL_MONTHLY": "🗓 MONTHLY PNL"}
