@@ -67,7 +67,8 @@ def snapshot(at=None):
         "bot_portfolio_value_lower_bound": True,
         "wallet_value_complete": True,
         "validation": {"all_pagination_exhausted": True, "detail_fetch_errors": {},
-                       "router_evidence_verified": True,
+                       "router_evidence_verified": True, "log_fetch_errors": {},
+                       "unmatched_sell_count": 0,
                        "cash_reconciliation_zero": True, "ledger_loaded": True,
                        "native_balance_verified": True,
                        "open_positions_valued": True,
@@ -575,6 +576,36 @@ def test_unverified_bot_balance_lower_bound_still_fails_closed(tmp_path, monkeyp
     assert result["ok"] is False
     assert result["syncStatus"] == "FAILED"
     assert "verified BOT wallet-balance lower bound missing" in result["syncError"]
+    assert trader.state["positions"] == {}
+    assert trader.saved == 0
+
+
+def test_missing_router_logs_block_bot_snapshot_consumption(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    source = snapshot()
+    source["validation"]["log_fetch_errors"] = {"0x" + "1" * 64: "HTTP 429"}
+    path = tmp_path / "real_accounting_state.json"
+    path.write_text(json.dumps(source), encoding="utf-8")
+    trader = FakeTrader()
+    result = reconciliation.reconcile_manual_buys(trader, snapshot_path=path)
+    assert result["ok"] is False
+    assert result["syncStatus"] == "FAILED"
+    assert "blockchain transaction log evidence incomplete" in result["syncError"]
+    assert trader.state["positions"] == {}
+    assert trader.saved == 0
+
+
+def test_unmatched_bot_sell_blocks_bot_snapshot_consumption(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    source = snapshot()
+    source["validation"]["unmatched_sell_count"] = 1
+    path = tmp_path / "real_accounting_state.json"
+    path.write_text(json.dumps(source), encoding="utf-8")
+    trader = FakeTrader()
+    result = reconciliation.reconcile_manual_buys(trader, snapshot_path=path)
+    assert result["ok"] is False
+    assert result["syncStatus"] == "FAILED"
+    assert "unmatched SELL transactions" in result["syncError"]
     assert trader.state["positions"] == {}
     assert trader.saved == 0
 
