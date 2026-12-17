@@ -56,7 +56,7 @@ def _fixture(monkeypatch, positions=None, holdings=None, native=100.0, realized=
 def test_compact_dashboard_portfolio_includes_native_wsda_and_residual_assets(monkeypatch):
     _fixture(monkeypatch)
     report = real_bot_menu.bot_report(Dashboard(), refresh=True)
-    assert "Portfolio  155.00 SDA" in report
+    assert "FULL WALLET: 155.00 SDA (live market estimate; accounting unverified)" in report
     assert "Total PnL  +5.00 SDA" in report
     assert "Open PnL  +0.00 SDA" in report
     assert "Realized  +5.00 SDA" in report
@@ -83,7 +83,7 @@ def test_unavailable_token_price_does_not_break_dashboard(monkeypatch):
     assert "AAA 22.00 SDA +2.00" in report
     assert "BBB value unavailable" in report
     assert "rpc error" not in report
-    assert "Portfolio  ≥122.00 SDA (1/2)" in report
+    assert "FULL WALLET: ≥122.00 SDA (partial lower bound; priced 1/2; accounting unverified)" in report
     assert "Total PnL  unavailable" in report
 
 
@@ -138,7 +138,7 @@ def test_ledger_failure_still_renders_navigation_safe_dashboard(monkeypatch):
     real_bot_menu._DASHBOARD_CACHE.update({"at": 0, "value": None})
     report = real_bot_menu.bot_report(Dashboard(), refresh=True)
     assert "REAL TRADING" in report
-    assert "Portfolio  unavailable" in report
+    assert "FULL WALLET: PARTIAL / UNVERIFIED" in report
     assert "OPEN POSITIONS" in report
 
 
