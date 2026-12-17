@@ -98,6 +98,7 @@ def test_stale_live_wallet_mark_is_excluded_from_partial_lower_bound(monkeypatch
     report=real_bot_menu.bot_report(Dashboard(),refresh=True)
     assert "FULL WALLET: ≥118.00 SDA (partial lower bound; priced 1/2; accounting unverified)" in report
     assert "BOT PORTFOLIO: PARTIAL / UNVERIFIED" in report
+    assert "Unpriced assets: AAA" in report
 
 
 def test_daily_and_partial_trade_history_are_not_mislabeled_as_wallet_realized_pnl():
