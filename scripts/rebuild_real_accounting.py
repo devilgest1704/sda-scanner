@@ -1381,6 +1381,16 @@ def main():
         "worst_trade":({"symbol":worst.get("token"),"net_pnl_sda":worst.get("net_pnl_sda"),
                         "sell_tx":worst.get("sell_tx"),"timestamp":worst.get("timestamp")} if worst else None)}
     excluded_external_sells=[x for x in unmatched if x not in bot_unmatched]
+    bot_wallet_balances_verified=all(
+        isinstance(holdmap.get(contract),dict)
+        and holdmap[contract].get("balance_verified") is True
+        and holdmap[contract].get("decimals_verified") is True
+        and Decimal(str(holdmap[contract].get("quantity") or "0")) >= sum(
+            (Decimal(str(p.get("quantity") or "0")) for p in bot_open_positions
+             if str(p.get("token") or "").lower()==contract),Decimal(0))
+        for contract in bot_active_contracts)
+    bot_portfolio_lower_bound=bool(wsda_balance_verified and bot_wallet_balances_verified
+                                   and not bot_blockers)
     bot_state={"schema_version":1,"generated_at":evidence["meta"]["retrieved_at"],
         "wallet":WALLET,"chain_id":CHAIN,"source":"blockchain_raw.json / confirmed router transactions / FIFO",
         "raw_evidence_sha256":raw_sha,"blockchain_range":report["blockchain_range"],
@@ -1401,6 +1411,7 @@ def main():
         "wallet_value_method":"FULL_BALANCE_SELL_QUOTE",
         "bot_portfolio_value_sda":str(bot_portfolio_value),
         "bot_portfolio_value_complete":bot_portfolio_complete,
+        "bot_portfolio_value_lower_bound":bot_portfolio_lower_bound,
         "native_balance_sda":str(native_sda),
         "wallet_valuation":{"valuation_method":"FULL_BALANCE_SELL_QUOTE",
             "valued_assets_count":max(0,len(priced)-len(unpriced)),
