@@ -169,7 +169,10 @@ def portfolio_dashboard(monkeypatch):
         "bot_reconciliation_status":"COMPLETE","full_wallet_reconciliation_status":"INCOMPLETE",
         "wallet_value_complete":False}
     monkeypatch.setattr(rb,"_remote_json",lambda _d,_path:health)
-    monkeypatch.setattr(rb, "_load_worker_status", lambda _d: {"enabled": True, "dry_run": False})
+    worker_status = {"enabled": True, "dry_run": False, "real_sell_protection": "ACTIVE",
+                     "real_positions_evaluated": len(state["open_positions"]),
+                     "real_positions_total": len(state["open_positions"])}
+    monkeypatch.setattr(rb, "_load_worker_status", lambda _d: dict(worker_status))
     monkeypatch.setattr(rb, "_status", lambda _w: "🟢 LIVE")
     tracked_snapshot = {
         "native_sda": 120.499217823303884285,
@@ -566,6 +569,10 @@ def test_real_capacity_reports_position_limit_only_with_matching_verified_10_of_
     state["bot_portfolio_value_sda"]=str(Decimal(state["bot_portfolio_value_sda"])+Decimal("10"))
     runtime["positions"][token]={"remaining_quantity":str(100*10**18),"source":"BOT","sellManagementEnabled":True}
     runtime["trades"].append({"action":"BUY","tx":"buy-NEW","token":token})
+    monkeypatch.setattr(rb, "_load_worker_status", lambda _d: {
+        "enabled": True, "dry_run": False, "real_sell_protection": "ACTIVE",
+        "real_positions_evaluated": 10, "real_positions_total": 10,
+    })
     runtime["sell_strategy_version"]="swing_v2"
     runtime["sell_strategy_migration_complete"]=True
     generated=datetime.now(timezone.utc).isoformat()
@@ -585,6 +592,10 @@ def test_real_sell_status_is_independent_of_unverified_buy_capacity(portfolio_da
     state=portfolio_dashboard.load("real_accounting_state.json",{})
     runtime=portfolio_dashboard.load("real_trade_state.json",{})
     runtime["positions"].pop(next(iter(runtime["positions"])))
+    monkeypatch.setattr(rb, "_load_worker_status", lambda _d: {
+        "enabled": True, "dry_run": False, "real_sell_protection": "ACTIVE",
+        "real_positions_evaluated": 10, "real_positions_total": 10,
+    })
     runtime["sell_strategy_version"]="swing_v2"
     runtime["sell_strategy_migration_complete"]=True
     generated=datetime.now(timezone.utc).isoformat()
@@ -595,6 +606,19 @@ def test_real_sell_status_is_independent_of_unverified_buy_capacity(portfolio_da
     data=views._build_dashboard_data(portfolio_dashboard)
     assert data["capacity_status"]=="UNVERIFIED"
     assert data["real_sell_status"]=="ACTIVE"
+
+def test_real_sell_status_reflects_worker_degradation_in_main_menu(portfolio_dashboard, monkeypatch):
+    runtime=portfolio_dashboard.load("real_trade_state.json",{})
+    runtime["sell_strategy_version"]="swing_v2"
+    runtime["sell_strategy_migration_complete"]=True
+    monkeypatch.setattr(rb,"_load_worker_status",lambda _d:{
+        "enabled":True,"dry_run":False,"real_sell_protection":"FAILING",
+        "real_positions_evaluated":10,"real_positions_total":10,
+    })
+    data=views._build_dashboard_data(portfolio_dashboard)
+    assert data["real_sell_status"]=="DEGRADED"
+    assert "REAL SELL: DEGRADED" in views._main_text(data)
+
 
 def test_expired_cache_only_portfolio_does_not_show_stale_manual_sell(monkeypatch):
     monkeypatch.setitem(views._CACHE, "at", 1.0)
