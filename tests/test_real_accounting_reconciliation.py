@@ -801,7 +801,11 @@ def test_accounting_publisher_has_bounded_timeout_and_watchdog():
     assert 'workflow_id: "real-accounting-readonly.yml"' in watchdog
     assert 'item.name === "Publish accounting sync result"' in watchdog
     assert 'item.name === "Wait for approved fail-closed worker"' in watchdog
-    assert "run.head_sha !== mainSha" in watchdog
+    assert "async function codeChangedSince(runSha)" in watchdog
+    assert "github.rest.repos.compareCommits" in watchdog
+    assert "if (!codeOutdated) continue;" in watchdog
+    assert "const cancelStaleGate = codeOutdated" in watchdog
+    assert "if (runSha === mainSha) return false;" in watchdog
     assert "cancelStaleGate" in watchdog
     assert "cancelStuckPublisher" in watchdog
     assert 'status: "queued"' in watchdog
@@ -810,10 +814,22 @@ def test_accounting_publisher_has_bounded_timeout_and_watchdog():
     assert "publisherAge > 7 * 60 * 1000" in watchdog
 
 
+def test_accounting_watchdog_ignores_state_only_sha_drift():
+    watchdog = Path(".github/workflows/real-accounting-publisher-watchdog.yml").read_text(
+        encoding="utf-8"
+    )
+    assert "github.rest.repos.compareCommits" in watchdog
+    assert r"/\.(py|sh|ya?ml)$/.test(filename)" in watchdog
+    assert '["requirements.txt", "pyproject.toml", "package.json", "vercel.json"]' in watchdog
+    assert "if (!codeOutdated) continue;" in watchdog
+
+
 def test_accounting_publisher_watchdog_has_immediate_recovery_triggers():
     watchdog = Path(".github/workflows/real-accounting-publisher-watchdog.yml").read_text(encoding="utf-8")
     assert "async function cancelWorkflowRunSafely" in watchdog
     assert "[404, 409, 422].includes(error.status)" in watchdog
+    assert "github.rest.actions.forceCancelWorkflowRun" in watchdog
+    assert 'before.status === "queued"' in watchdog
     assert "github.rest.actions.getWorkflowRun" in watchdog
     assert "async function readRunSafely(runId)" in watchdog
     assert "cancellable.has(before.status)" in watchdog

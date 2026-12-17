@@ -66,6 +66,33 @@ jobs:
                 return null;
               }
             }
+            const codeOutdatedCache = new Map();
+            async function codeChangedSince(runSha) {
+              if (runSha === mainSha) return false;
+              if (codeOutdatedCache.has(runSha)) return codeOutdatedCache.get(runSha);
+              try {
+                const { data: comparison } = await github.rest.repos.compareCommits({
+                  owner, repo, base: runSha, head: mainSha,
+                });
+                const codeChanged = (comparison.files || []).some(({ filename }) =>
+                  /\.(py|sh|ya?ml)$/.test(filename) ||
+                  ["requirements.txt", "pyproject.toml", "package.json", "vercel.json"].includes(filename)
+                );
+                codeOutdatedCache.set(runSha, codeChanged);
+                core.info(
+                  `Accounting run SHA ${runSha}: executable code changed since queued snapshot = ${codeChanged}.`
+                );
+                return codeChanged;
+              } catch (error) {
+                // A failed compare is not evidence that a queued run is stale.
+                // Keep it queued and let the next watchdog tick retry.
+                core.warning(
+                  `Could not compare accounting run SHA ${runSha} with main; preserving it: ${error.message}`
+                );
+                codeOutdatedCache.set(runSha, false);
+                return false;
+              }
+            }
             async function cancelWorkflowRunSafely(runId, reason) {
               const cancellable = new Set(["queued", "in_progress"]);
               for (let attempt = 1; attempt <= 3; attempt++) {
@@ -80,9 +107,14 @@ jobs:
                   return false;
                 }
                 try {
-                  await github.rest.actions.cancelWorkflowRun({
-                    owner, repo, run_id: runId,
-                  });
+                  // GitHub's normal cancel endpoint can return 409 for queued
+                  // runs that have not acquired a runner. Force-cancel only
+                  // those stale queued runs; active publishers still use the
+                  // ordinary cancel endpoint after the state preflight above.
+                  const cancelRun = before.status === "queued"
+                    ? github.rest.actions.forceCancelWorkflowRun
+                    : github.rest.actions.cancelWorkflowRun;
+                  await cancelRun({ owner, repo, run_id: runId });
                   core.info(`Cancellation accepted for accounting run ${runId}: ${reason}.`);
                   return true;
                 } catch (error) {
@@ -130,12 +162,14 @@ jobs:
             });
             for (const run of queuedData.workflow_runs || []) {
               const ageMs = now - Date.parse(run.created_at);
-              if (run.head_sha === mainSha || ageMs <= 5 * 60 * 1000) continue;
+              if (ageMs <= 5 * 60 * 1000) continue;
+              const codeOutdated = await codeChangedSince(run.head_sha);
+              if (!codeOutdated) continue;
               core.warning(
-                `Canceling stale queued accounting run ${run.id}: ${run.head_sha} is not current main ${mainSha}.`
+                `Canceling stale queued accounting run ${run.id}: executable code at ${run.head_sha} differs from main ${mainSha}.`
               );
               await cancelWorkflowRunSafely(
-                run.id, `stale queued SHA ${run.head_sha}; main is ${mainSha}`
+                run.id, `stale queued executable code at ${run.head_sha}; main is ${mainSha}`
               );
             }
             for (const run of data.workflow_runs || []) {
@@ -161,7 +195,8 @@ jobs:
                 // worker heartbeat and retains its full 25-minute timeout.
                 const staleGateAge = staleGate ? now - Date.parse(staleGate.started_at) : 0;
                 const publisherAge = publisher ? now - Date.parse(publisher.started_at) : 0;
-                const cancelStaleGate = run.head_sha !== mainSha &&
+                const codeOutdated = await codeChangedSince(run.head_sha);
+                const cancelStaleGate = codeOutdated &&
                   staleGate && staleGateAge > 5 * 60 * 1000;
                 const cancelStuckPublisher = publisher && publisherAge > 7 * 60 * 1000;
                 if (!cancelStaleGate && !cancelStuckPublisher) continue;
