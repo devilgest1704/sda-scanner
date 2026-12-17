@@ -1,4 +1,5 @@
 from collections import deque
+import inspect
 from decimal import Decimal
 from pathlib import Path
 import json
@@ -10,6 +11,7 @@ from scripts import rebuild_real_accounting as accounting
 from scripts.rebuild_real_accounting import (
     allocate_open_lot_value,
     active_open_contracts_from_lots,
+    bot_open_contracts_from_lots,
     open_lot_ledger_diagnostics,
     consume_fifo_lots,
     router_buy_calldata_matches,
@@ -28,6 +30,25 @@ def test_active_open_contracts_are_defined_for_ledger_reconciliation():
         {"contract":dust,"quantity":str(accounting.DUST_TOKEN_QUANTITY/Decimal("2"))},
     ]
     assert active_open_contracts_from_lots(lots)=={meaningful.lower()}
+
+
+def test_bot_open_contracts_require_confirmed_bot_buy_evidence():
+    bot="0x"+"A"*40
+    manual="0x"+"B"*40
+    dust="0x"+"C"*40
+    lots=[
+        {"contract":bot,"quantity":"2"},
+        {"contract":manual,"quantity":"3"},
+        {"contract":dust,"quantity":str(accounting.DUST_TOKEN_QUANTITY/Decimal("2"))},
+    ]
+    assert bot_open_contracts_from_lots(lots,{bot})=={bot.lower()}
+
+
+def test_wallet_assets_are_initialized_before_full_report_serialization():
+    source=inspect.getsource(accounting.main)
+    assert source.index("wallet_assets=wallet_asset_valuations(") < source.index(
+        '"wallet_asset_valuations":wallet_assets'
+    )
 
 
 def test_open_lot_ledger_diagnostics_preserve_both_sides_of_reconciliation():
