@@ -231,6 +231,7 @@ def test_telegram_does_not_claim_lower_bound_without_snapshot_evidence(built_dat
     data=dict(built_data)
     data["full_wallet_lower_bound"]=False
     data["bot_portfolio_lower_bound"]=False
+    data["portfolio_complete"]=False
     text=views._main_text(data)
     assert "FULL WALLET: PARTIAL / UNVERIFIED" in text
     assert "BOT PORTFOLIO: PARTIAL / UNVERIFIED" in text
