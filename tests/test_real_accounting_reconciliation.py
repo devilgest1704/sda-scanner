@@ -769,7 +769,11 @@ def test_accounting_publisher_has_bounded_timeout_and_watchdog():
     publish_index = workflow.index("- name: Publish accounting sync result")
     next_step = workflow.find("\n      - name:", publish_index + 1)
     publish_block = workflow[publish_index:next_step]
-    assert "timeout-minutes: 5" in publish_block
+    assert "timeout-minutes: 8" in publish_block
+    assert "timeout --kill-after=5s 30s git fetch origin main" in publish_block
+    assert "timeout --kill-after=5s 30s git rebase origin/main" in publish_block
+    assert "timeout --kill-after=5s 30s git push origin HEAD:main" in publish_block
+    assert 'GIT_TERMINAL_PROMPT: "0"' in publish_block
     watchdog = Path(".github/workflows/real-accounting-publisher-watchdog.yml").read_text(encoding="utf-8")
     assert 'workflow_id: "real-accounting-readonly.yml"' in watchdog
     assert 'item.name === "Publish accounting sync result"' in watchdog
@@ -780,14 +784,18 @@ def test_accounting_publisher_has_bounded_timeout_and_watchdog():
     assert 'status: "queued"' in watchdog
     assert "queuedData.workflow_runs" in watchdog
     assert "5 * 60 * 1000" in watchdog
+    assert "publisherAge > 7 * 60 * 1000" in watchdog
 
 
 def test_accounting_publisher_watchdog_has_immediate_recovery_triggers():
     watchdog = Path(".github/workflows/real-accounting-publisher-watchdog.yml").read_text(encoding="utf-8")
     assert "async function cancelWorkflowRunSafely" in watchdog
-    assert "error.status === 409 || error.status === 404" in watchdog
+    assert "error.status === 404" in watchdog
+    assert "error.status === 409" in watchdog
     assert "github.rest.actions.getWorkflowRun" in watchdog
-    assert "leaving it to GitHub concurrency and the next watchdog tick" in watchdog
+    assert "latestRun.status !== \"queued\"" in watchdog
+    assert "for (let attempt = 1; attempt <= 3; attempt++)" in watchdog
+    assert "await new Promise(resolve => setTimeout(resolve, 1000 * attempt))" in watchdog
     assert watchdog.count("cancelWorkflowRunSafely(") >= 3
     assert 'workflow_run:' in watchdog
     assert 'workflows: ["Real bridge unit tests"]' in watchdog
