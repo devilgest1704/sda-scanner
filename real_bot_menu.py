@@ -842,8 +842,11 @@ def _accounting_scope_lines(accounting, current, health=None, live_wallet=None):
         else:
             full_wallet="PARTIAL / UNVERIFIED"
         bot_value=_finite_number(accounting.get("bot_portfolio_value_sda"))
-        bot_complete=accounting.get("bot_portfolio_value_complete") is True
-        bot_lower_bound=accounting.get("bot_portfolio_value_lower_bound") is True
+        bot_status=health.get("bot_reconciliation_status",accounting.get("bot_reconciliation_status"))
+        bot_complete=(accounting.get("bot_portfolio_value_complete") is True
+            and bot_status=="COMPLETE")
+        bot_lower_bound=(accounting.get("bot_portfolio_value_lower_bound") is True
+            and bot_status=="COMPLETE")
         if bot_value is None:
             bot_portfolio="PARTIAL / UNVERIFIED"
         elif bot_complete:
@@ -858,7 +861,6 @@ def _accounting_scope_lines(accounting, current, health=None, live_wallet=None):
             if isinstance(x,dict) and str(x.get("category") or "").upper()=="WSDA"),None)
         wsda_value=_finite_number(wsda_asset.get("quantity")) if isinstance(wsda_asset,dict) and wsda_asset.get("balance_verified") is True and wsda_asset.get("decimals_verified") is True else None
         wsda=f"{wsda_value:.4f} SDA" if wsda_value is not None else "N/A"
-        bot_status=health.get("bot_reconciliation_status",accounting.get("bot_reconciliation_status"))
         accounting_status="CURRENT VERIFIED" if bot_status=="COMPLETE" else "INCOMPLETE"
         valuation_status="FRESH" if full_complete else "PARTIAL" if full_wallet_lower_bound else "UNVERIFIED"
     full_wallet+=f" • {len(unpriced)} unpriced" if current and unpriced else ""
