@@ -85,6 +85,7 @@ def active_open_contracts_from_lots(open_lots):
 
 
 def open_lot_ledger_diagnostics(ledger_contracts, open_lots):
+    ledger_contracts={str(x).lower() for x in ledger_contracts}
     active_open_contracts=active_open_contracts_from_lots(open_lots)
     return {
         "ledger_positions_without_meaningful_open_lot":sorted(ledger_contracts-active_open_contracts),
