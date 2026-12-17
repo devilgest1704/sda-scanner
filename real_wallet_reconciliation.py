@@ -60,7 +60,11 @@ def snapshot_health(snapshot, now=None, max_age=MAX_SNAPSHOT_AGE_SECONDS):
         return False, "blockchain history pagination incomplete"
     if validation.get("detail_fetch_errors"):
         return False, "blockchain transaction detail fetch errors"
-    if validation.get("log_fetch_errors") or validation.get("router_evidence_verified") is not True:
+    if validation.get("log_fetch_errors") != {}:
+        return False, "blockchain transaction log evidence incomplete"
+    if validation.get("unmatched_sell_count") != 0:
+        return False, "BOT accounting has unmatched SELL transactions"
+    if validation.get("router_evidence_verified") is not True:
         return False, "blockchain transaction evidence unverified"
     if validation.get("cash_reconciliation_zero") is not True:
         return False, "wallet cash reconciliation mismatch"
