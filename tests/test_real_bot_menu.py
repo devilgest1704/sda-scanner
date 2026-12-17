@@ -71,3 +71,20 @@ def test_telegram_hides_all_accounting_values_when_snapshot_is_stale():
     assert "BOT PORTFOLIO: PARTIAL / UNVERIFIED" in rendered
     assert "Native SDA: N/A" in rendered
     assert "LAST VERIFIED / STALE" in rendered
+
+
+def test_telegram_bot_portfolio_partial_value_requires_explicit_verified_lower_bound():
+    accounting={
+        "bot_reconciliation_status":"COMPLETE",
+        "wallet_value_method":"FULL_BALANCE_SELL_QUOTE",
+        "wallet_value_sda":"523.40","wallet_value_complete":False,
+        "bot_portfolio_value_sda":"500.10","bot_portfolio_value_complete":False,
+        "bot_portfolio_value_lower_bound":True,
+        "native_balance_sda":"247.47",
+        "validation":{"native_balance_verified":True},
+        "wallet_valuation":{"total_assets_count":1,"balance_verified_count":1,
+            "decimals_verified_count":1,"unpriced_assets":[],"wallet_assets":[]},
+    }
+    lines=real_bot_menu._accounting_scope_lines(accounting,True,{})
+    rendered="\\n".join(lines)
+    assert "BOT PORTFOLIO: ≥500.10 SDA (partial lower bound)" in rendered
