@@ -1468,9 +1468,6 @@ def main():
     bot_executable_sell_value=native_sda+wsda_value_for_portfolio+sum(
         (Decimal(str(x["executable_sell_value_sda"])) for x in bot_open_positions
          if x.get("executable_sell_value_sda") is not None),Decimal(0))
-    bot_executable_sell_value_lower_bound=bool(
-        wsda_balance_verified and bot_wallet_balances_verified if "bot_wallet_balances_verified" in locals() else wsda_balance_verified
-    )
     bot_unmatched=[x for x in unmatched if str(x.get("contract") or "").lower() in bot_buy_contracts
                    and (str(x.get("token") or "").upper()!="PINE"
                         or verified_bot_sell_contracts.get(str(x.get("sell_tx") or "").lower()) == str(x.get("contract") or "").lower())]
@@ -1505,6 +1502,8 @@ def main():
         for contract in bot_active_contracts)
     bot_portfolio_lower_bound=bool(wsda_balance_verified and bot_wallet_balances_verified
                                    and not bot_blockers)
+    bot_executable_sell_value_lower_bound=bool(wsda_balance_verified and bot_wallet_balances_verified
+                                               and not bot_blockers)
     bot_state={"schema_version":1,"generated_at":evidence["meta"]["retrieved_at"],
         "wallet":WALLET,"chain_id":CHAIN,"source":"blockchain_raw.json / confirmed router transactions / FIFO",
         "raw_evidence_sha256":raw_sha,"blockchain_range":report["blockchain_range"],
