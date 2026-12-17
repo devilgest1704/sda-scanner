@@ -813,6 +813,8 @@ def _accounting_scope_lines(accounting, current, health=None, live_wallet=None):
         and native_verified and balances_verified and bool(unpriced))
     if not current:
         live_wallet=live_wallet if isinstance(live_wallet,dict) else {}
+        live_unpriced=[str(x) for x in (live_wallet.get("unpriced_tokens") or []) if str(x).strip()]
+        unpriced_label=", ".join(live_unpriced) if live_wallet.get("balances_complete") is True and live_unpriced else ("none" if live_wallet.get("balances_complete") is True else "UNVERIFIED")
         live_value=_finite_number(live_wallet.get("value_sda"))
         if live_value is not None and live_wallet.get("complete") is True:
             full_wallet=f"{live_value:.2f} SDA (live market estimate; accounting unverified)"
@@ -831,6 +833,8 @@ def _accounting_scope_lines(accounting, current, health=None, live_wallet=None):
             if accounting.get("bot_reconciliation_status")=="COMPLETE" else "UNVERIFIED")
         valuation_status="UNVERIFIED"
     else:
+        unpriced_names=[str(x.get("token") or x.get("symbol") or "UNKNOWN") for x in unpriced]
+        unpriced_label=", ".join(unpriced_names) if unpriced_names else "none"
         full_value=_finite_number(accounting.get("wallet_value_sda"))
         full_complete=accounting.get("wallet_value_complete") is True
         if full_value is None or method!="FULL_BALANCE_SELL_QUOTE":
@@ -872,6 +876,7 @@ def _accounting_scope_lines(accounting, current, health=None, live_wallet=None):
         f"💵 Native SDA: {native}",
         f"🪙 WSDA: {wsda}",
         f"🔗 FULL WALLET reconciliation: {full_reconciliation}",
+        f"⚠ Unpriced assets: {unpriced_label}",
         f"💠 Valuation: {valuation_status}",
     ]
 
@@ -895,6 +900,14 @@ def _live_wallet_scope(snapshot):
         and native is not None and priced_count==token_count)
     lower_bound=(snapshot.get("token_balances_loaded") is True
         and native is not None and priced_count>0)
+    unpriced_tokens=[]
+    for item in holdings:
+        value=_finite_number(item.get("market_value_sda"))
+        age=_finite_number(item.get("price_age_seconds"))
+        fresh=(item.get("price_stale") is False and age is not None
+            and age<=MARKET_PRICE_STALE_SECONDS)
+        if value is None or value<0 or not fresh:
+            unpriced_tokens.append(str(item.get("symbol") or item.get("address") or "UNKNOWN"))
     wsda_item=next((x for x in holdings if str(x.get("symbol") or "").upper()=="WSDA"),None)
     wsda=_finite_number(wsda_item.get("amount")) if isinstance(wsda_item,dict) else None
     return {
@@ -902,6 +915,7 @@ def _live_wallet_scope(snapshot):
         "complete":complete,"lower_bound":lower_bound,
         "priced_count":priced_count,"token_count":token_count,
         "native_sda":native,"wsda":wsda,
+        "unpriced_tokens":unpriced_tokens,"balances_complete":snapshot.get("token_balances_loaded") is True,
     }
 
 
