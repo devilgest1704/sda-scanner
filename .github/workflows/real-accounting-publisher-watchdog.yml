@@ -44,7 +44,25 @@ jobs:
               status: "in_progress",
               per_page: 30,
             });
+            const { data: mainBranch } = await github.rest.repos.getBranch({
+              owner, repo, branch: "main",
+            });
+            const mainSha = mainBranch.commit.sha;
             const now = Date.now();
+            const { data: queuedData } = await github.rest.actions.listWorkflowRuns({
+              owner, repo, workflow_id: "real-accounting-readonly.yml",
+              status: "queued", per_page: 30,
+            });
+            for (const run of queuedData.workflow_runs || []) {
+              const ageMs = now - Date.parse(run.created_at);
+              if (run.head_sha === mainSha || ageMs <= 5 * 60 * 1000) continue;
+              core.warning(
+                `Canceling stale queued accounting run ${run.id}: ${run.head_sha} is not current main ${mainSha}.`
+              );
+              await github.rest.actions.cancelWorkflowRun({
+                owner, repo, run_id: run.id,
+              });
+            }
             for (const run of data.workflow_runs || []) {
               const { data: jobsData } = await github.rest.actions.listJobsForWorkflowRun({
                 owner,
@@ -53,21 +71,31 @@ jobs:
                 per_page: 100,
               });
               for (const job of jobsData.jobs || []) {
-                const step = (job.steps || []).find((item) =>
+                const staleGate = (job.steps || []).find((item) =>
+                  item.name === "Wait for approved fail-closed worker" &&
+                  item.status === "in_progress" &&
+                  item.started_at
+                );
+                const publisher = (job.steps || []).find((item) =>
                   item.name === "Publish accounting sync result" &&
                   item.status === "in_progress" &&
                   item.started_at
                 );
-                if (!step) continue;
-                const ageMs = now - Date.parse(step.started_at);
-                if (ageMs <= 5 * 60 * 1000) continue;
-                core.warning(
-                  `Canceling stuck accounting run ${run.id}: publisher step has run for ${Math.round(ageMs / 60000)} minutes.`
-                );
+                // Only cancel a pre-collection gate when its run targets an
+                // obsolete main SHA. A current-main gate may be waiting for a
+                // worker heartbeat and retains its full 25-minute timeout.
+                const staleGateAge = staleGate ? now - Date.parse(staleGate.started_at) : 0;
+                const publisherAge = publisher ? now - Date.parse(publisher.started_at) : 0;
+                const cancelStaleGate = run.head_sha !== mainSha &&
+                  staleGate && staleGateAge > 5 * 60 * 1000;
+                const cancelStuckPublisher = publisher && publisherAge > 5 * 60 * 1000;
+                if (!cancelStaleGate && !cancelStuckPublisher) continue;
+                const reason = cancelStaleGate
+                  ? `stale pre-collection gate on ${run.head_sha}; main is ${mainSha}`
+                  : `publisher step has run for ${Math.round(publisherAge / 60000)} minutes`;
+                core.warning(`Canceling stale accounting run ${run.id}: ${reason}.`);
                 await github.rest.actions.cancelWorkflowRun({
-                  owner,
-                  repo,
-                  run_id: run.id,
+                  owner, repo, run_id: run.id,
                 });
                 break;
               }
