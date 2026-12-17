@@ -63,6 +63,18 @@ def test_missing_wsda_balance_is_reported_once_not_duplicated():
     assert source.count("if wsda_asset_for_value is None:") == 1
 
 
+def test_accounting_watchdog_treats_cancellation_state_races_as_safe():
+    workflow = Path(".github/workflows/real-accounting-publisher-watchdog.yml").read_text(
+        encoding="utf-8"
+    )
+    assert "async function readRunSafely(runId)" in workflow
+    assert 'new Set(["queued", "in_progress"])' in workflow
+    assert "[404, 409, 422].includes(error.status)" in workflow
+    assert "latest.status" in workflow
+    assert "core.info(" in workflow
+    assert "cancel-in-progress: false" in workflow
+
+
 def test_open_lot_ledger_diagnostics_preserve_both_sides_of_reconciliation():
     ledger={"0x"+"A"*40,"0x"+"B"*40}
     lots=[
