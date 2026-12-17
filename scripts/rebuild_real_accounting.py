@@ -93,6 +93,14 @@ def open_lot_ledger_diagnostics(ledger_contracts, open_lots):
     }
 
 
+def bot_open_contracts_from_lots(open_lots, bot_buy_contracts):
+    """Return only meaningful open contracts with confirmed BOT-owned BUY evidence."""
+    confirmed={str(x).lower() for x in bot_buy_contracts}
+    return {str(x["contract"]).lower() for x in open_lots
+            if str(x.get("contract") or "").lower() in confirmed
+            and Decimal(str(x.get("quantity") or "0"))>DUST_TOKEN_QUANTITY}
+
+
 def wallet_asset_valuations(priced, open_contracts, ledger_contracts, wsda, retrieved_at):
     """Value assets from verified balances and full-balance executable SELL quotes."""
     assets=[]
@@ -1179,6 +1187,15 @@ def main():
         else: manual_unmatched.append(m)
     matched_manual_hashes={x["matched_sell_tx"] for x in manual_matches}
     ledger_contracts={str(k).lower() for k in ledger_positions}
+    # Build BOT ownership classification before the full report consumes
+    # wallet_assets. Only confirmed BOT BUY evidence and meaningful open FIFO
+    # lots are included; manual/external wallet balances remain separate.
+    bot_buy_records=bot_buy_records_from_classifications(classifications,ledger_trades,WSDA)
+    bot_buy_contracts={str(x["contract"]).lower() for x in bot_buy_records}
+    bot_active_contracts=bot_open_contracts_from_lots(open_lots,bot_buy_contracts)
+    valuation_retrieved_at=datetime.now(timezone.utc).isoformat()
+    wallet_assets=wallet_asset_valuations(
+        priced,bot_active_contracts,ledger_contracts,WSDA,valuation_retrieved_at)
     open_lot_diagnostics=open_lot_ledger_diagnostics(ledger_contracts,open_lots)
     historical_buys=sorted(r["hash"] for r in records if r["action"]=="BUY" and ledger_start and str(r["timestamp"])<ledger_start)
     historical_sells=sorted(r["hash"] for r in records if r["action"]=="SELL" and ledger_start and str(r["timestamp"])<ledger_start)
@@ -1306,8 +1323,6 @@ def main():
     # wallet-funded router BUYs and FIFO-matched SELLs have verified bot basis.
     # Only verified on-chain router BUYs enter BOT accounting. PINE additionally
     # requires exact ownership evidence from the existing REAL transaction ledger.
-    bot_buy_records=bot_buy_records_from_classifications(classifications,ledger_trades,WSDA)
-    bot_buy_contracts={x["contract"] for x in bot_buy_records}
     verified_bot_sell_contracts=bot_sell_contracts_from_ledger(ledger_trades)
     bot_closed_trades=bot_closed_trade_records(closed,bot_buy_contracts,ledger_trades)
     bot_open_positions=[]
@@ -1330,10 +1345,6 @@ def main():
     bot_wins=[x for x in bot_net_values if x>0]
     bot_losses=[x for x in bot_net_values if x<0]
     bot_realized=sum(bot_net_values,Decimal(0))
-    bot_active_contracts={str(x["token"]).lower() for x in bot_open_positions}
-    valuation_retrieved_at=datetime.now(timezone.utc).isoformat()
-    wallet_assets=wallet_asset_valuations(
-        priced,bot_active_contracts,ledger_contracts,WSDA,valuation_retrieved_at)
     bot_open_complete=all(x["value_sda"] is not None and x["open_pnl_sda"] is not None for x in bot_open_positions)
     bot_open_pnl=(sum((Decimal(x["open_pnl_sda"]) for x in bot_open_positions),Decimal(0))
                   if bot_open_complete else None)
@@ -1370,6 +1381,16 @@ def main():
         "worst_trade":({"symbol":worst.get("token"),"net_pnl_sda":worst.get("net_pnl_sda"),
                         "sell_tx":worst.get("sell_tx"),"timestamp":worst.get("timestamp")} if worst else None)}
     excluded_external_sells=[x for x in unmatched if x not in bot_unmatched]
+    bot_wallet_balances_verified=all(
+        isinstance(holdmap.get(contract),dict)
+        and holdmap[contract].get("balance_verified") is True
+        and holdmap[contract].get("decimals_verified") is True
+        and Decimal(str(holdmap[contract].get("quantity") or "0")) >= sum(
+            (Decimal(str(p.get("quantity") or "0")) for p in bot_open_positions
+             if str(p.get("token") or "").lower()==contract),Decimal(0))
+        for contract in bot_active_contracts)
+    bot_portfolio_lower_bound=bool(wsda_balance_verified and bot_wallet_balances_verified
+                                   and not bot_blockers)
     bot_state={"schema_version":1,"generated_at":evidence["meta"]["retrieved_at"],
         "wallet":WALLET,"chain_id":CHAIN,"source":"blockchain_raw.json / confirmed router transactions / FIFO",
         "raw_evidence_sha256":raw_sha,"blockchain_range":report["blockchain_range"],
@@ -1390,6 +1411,7 @@ def main():
         "wallet_value_method":"FULL_BALANCE_SELL_QUOTE",
         "bot_portfolio_value_sda":str(bot_portfolio_value),
         "bot_portfolio_value_complete":bot_portfolio_complete,
+        "bot_portfolio_value_lower_bound":bot_portfolio_lower_bound,
         "native_balance_sda":str(native_sda),
         "wallet_valuation":{"valuation_method":"FULL_BALANCE_SELL_QUOTE",
             "valued_assets_count":max(0,len(priced)-len(unpriced)),
