@@ -19,6 +19,19 @@ WSDA=os.getenv("SIDRA_WSDA_ADDRESS","0xE4095a910209D7BE03B55D02F40d4554B1666182"
 ROUTER=os.getenv("SIDRA_ROUTER_ADDRESS","0x35cAC72Db00e8dAC0e4f7F8A0F53D339E0cC23fb").lower()
 CHAIN=97453
 ZERO="0x"+"0"*40
+# The wallet owner explicitly classified these currently held non-BOT assets
+# as having no value on 2026-12-17. This exact contract allowlist is scoped to
+# the current wallet snapshot; it never overrides balance/decimal integrity.
+USER_CONFIRMED_ZERO_VALUE_CONTRACTS=frozenset({
+    "0x67618a56c3f2be4dcc0965c9fb76ee586892b7c1",  # zilostart.com
+    "0xd9b072ede7c0118d813592fa29ba083165539168",  # DevSidraChain airdrop
+    "0x9a2db33f8797a7fccd043019495487a66318cbad",  # JOINIT
+    "0x1f2f1d5b91adfdd67c7b34b312d170d37e1797dd",  # NXS
+    "0x93449d7504772c59c426297bb6bffe0de6803cc1",  # PI
+    "0x4b306c1a642210b43cdd26ebcf549da7e2a4a7e2",  # ETH
+    "0x686bf2c7df6cba57fbebdd6bd73b1cfae1c61787",  # ZEC
+    "0xe120e3493adfe902b00d49eddc7993592c2b9fbc",  # SCT dust
+})
 OUT=Path("accounting_evidence"); OUT.mkdir(exist_ok=True)
 THREAD_STATE=local(); REQ_LOCK=Lock(); REQ=0; RETRIES=0
 EXPLORER_HTTP_MAX_ATTEMPTS=8
@@ -116,6 +129,14 @@ def bot_owned_quantities_from_open_lots(open_lots, bot_buy_contracts):
     return dict(quantities)
 
 
+def is_user_confirmed_zero_value(holding):
+    """Only trust the user's exact, integrity-verified zero-value contract list."""
+    contract=str(holding.get("contract") or "").lower()
+    return (contract in USER_CONFIRMED_ZERO_VALUE_CONTRACTS
+            and holding.get("balance_verified") is True
+            and holding.get("decimals_verified") is True)
+
+
 def wallet_asset_valuations(priced, open_contracts, ledger_contracts, wsda, retrieved_at, bot_quantities_by_contract=None, bot_cost_basis_by_contract=None):
     """Value assets from verified balances and full-balance executable SELL quotes."""
     assets=[]
@@ -151,6 +172,10 @@ def wallet_asset_valuations(priced, open_contracts, ledger_contracts, wsda, retr
         if contract==wsda and integrity_verified:
             status="VERIFIED"; value=quantity; price=Decimal(1); failure=None
             source="WSDA 1:1 SDA cash-equivalent"
+        elif (integrity_verified and contract in USER_CONFIRMED_ZERO_VALUE_CONTRACTS
+              and category in {"EXTERNAL","DUST"}):
+            status="ZERO_VALUE_USER_CLASSIFIED"; value=Decimal(0); price=None
+            failure=None; source="USER_CONFIRMED_ZERO_VALUE_CLASSIFICATION"
         elif integrity_verified and holding.get("exit_quote_sda") is not None:
             status="VERIFIED"; value=Decimal(str(holding["exit_quote_sda"]))
             price=value/quantity if quantity>0 else None; failure=None
@@ -172,6 +197,9 @@ def wallet_asset_valuations(priced, open_contracts, ledger_contracts, wsda, retr
             "price_sda":str(price) if price is not None else None,
             "price_timestamp":retrieved_at if status=="VERIFIED" else None,
             "price_source":source,
+            "user_zero_value_classified":status=="ZERO_VALUE_USER_CLASSIFIED",
+            "classification_note":"User confirmed no value on 2026-12-17"
+                if status=="ZERO_VALUE_USER_CLASSIFIED" else None,
             "spot_mark_price_sda":str(holding.get("spot_price_sda")) if holding.get("spot_price_sda") is not None else None,
             "spot_mark_value_sda":str(holding.get("spot_value_sda")) if holding.get("spot_value_sda") is not None else None,
             "spot_mark_source":"PinetSwap 1 SDA BUY-side reference eth_call" if holding.get("spot_value_sda") is not None else None,
@@ -187,7 +215,9 @@ def wallet_asset_valuations(priced, open_contracts, ledger_contracts, wsda, retr
                 if value is not None and non_bot_quantity is not None and quantity>0 else None,
             "bot_cost_basis_sda":str(bot_costs[contract]) if contract in bot_costs else None,
             "non_bot_cost_basis_sda":None,
-            "value_method":"FULL_BALANCE_SELL_QUOTE" if value is not None and contract!=wsda else ("WSDA_PARITY" if value is not None else None),
+            "value_method":("USER_CONFIRMED_ZERO_VALUE" if status=="ZERO_VALUE_USER_CLASSIFIED"
+                else "FULL_BALANCE_SELL_QUOTE" if value is not None and contract!=wsda
+                else "WSDA_PARITY" if value is not None else None),
             "failure_reason":failure,
         })
     return assets
@@ -1070,7 +1100,8 @@ def main():
         "price_sda":None,"price_timestamp":None,"price_source":None,"fee_tier":h.get("exit_quote_fee"),
         "failure_reason":(h.get("integrity_error") or h.get("exit_quote_error") or "no verified full-balance SELL quote"),
         "buy_mark_value_sda":str(h.get("spot_value_sda")) if h.get("spot_value_sda") is not None else None}
-        for h in priced if not (h.get("balance_verified") is True and h.get("decimals_verified") is True
+        for h in priced if not is_user_confirmed_zero_value(h)
+            and not (h.get("balance_verified") is True and h.get("decimals_verified") is True
             and (h["contract"]==WSDA or h.get("exit_quote_sda") is not None))]
     wsda_asset_for_value=next((h for h in priced if h["contract"]==WSDA),None)
     wsda_balance_verified_for_value=bool(wsda_asset_for_value
@@ -1461,7 +1492,11 @@ def main():
         "bot_portfolio_value_lower_bound":bot_portfolio_lower_bound,
         "native_balance_sda":str(native_sda),
         "wallet_valuation":{"valuation_method":"FULL_BALANCE_SELL_QUOTE",
-            "valued_assets_count":max(0,len(priced)-len(unpriced)),
+            "valued_assets_count":sum(x.get("valuation_status")=="VERIFIED" for x in wallet_assets),
+            "zero_value_user_classified_count":sum(
+                x.get("valuation_status")=="ZERO_VALUE_USER_CLASSIFIED" for x in wallet_assets),
+            "zero_value_user_classified_assets":[x for x in wallet_assets
+                if x.get("valuation_status")=="ZERO_VALUE_USER_CLASSIFIED"],
             "total_assets_count":len(priced),"unpriced_assets":unpriced,
             "balance_verified_count":sum(x.get("balance_verified") is True for x in priced),
             "decimals_verified_count":sum(x.get("decimals_verified") is True for x in priced),
