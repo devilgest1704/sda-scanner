@@ -91,7 +91,7 @@ def test_unavailable_token_price_does_not_break_dashboard(monkeypatch):
     assert "BBB value unavailable" in report
     assert "rpc error" not in report
     assert "WALLET VALUE: ≥122.00 SDA (partial valuation; 1/2 tokens priced)" in report
-    assert "Total PnL  unavailable" in report
+    assert "BOT PnL: unavailable" in report
 
 
 def test_stale_live_wallet_mark_is_excluded_from_partial_lower_bound(monkeypatch):
@@ -182,3 +182,25 @@ def test_stale_ledger_does_not_produce_current_open_or_realized_pnl(monkeypatch)
     assert "Realized: unavailable" in report
     assert "BOT PnL: unavailable" in report
     assert "AAA 22.00 SDA PnL unavailable" in report
+
+
+def test_all_token_prices_missing_still_reports_native_as_partial_lower_bound(monkeypatch):
+    holdings = [
+        {"address": "0x" + "a" * 40, "symbol": "AAA", "amount_raw": 10**18,
+         "amount": Decimal(1), "price_stale": False, "price_age_seconds": None,
+         "market_value_sda": None},
+    ]
+    _fixture(monkeypatch, holdings=holdings, native=100.0)
+    report = real_bot_menu.bot_report(Dashboard(), refresh=True)
+    assert "WALLET VALUE: ≥100.00 SDA (partial valuation; 0/1 tokens priced)" in report
+    assert "Native SDA: 100.00" in report
+    assert "Tokeny: 0.00 SDA (priced subtotal)" in report
+
+
+def test_unparsed_token_balance_prevents_claiming_total_wallet_value(monkeypatch):
+    _state, snapshot = _fixture(monkeypatch, native=100.0)
+    snapshot["token_balance_parse_errors"] = 1
+    report = real_bot_menu.bot_report(Dashboard(), refresh=True)
+    assert "WALLET VALUE: N/A — current valuation unavailable" in report
+    assert "Native SDA: 100.00" in report
+    assert "Token balance parse errors: 1" in report
