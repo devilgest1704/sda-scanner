@@ -9,6 +9,7 @@ import requests
 from scripts import rebuild_real_accounting as accounting
 from scripts.rebuild_real_accounting import (
     allocate_open_lot_value,
+    active_open_contracts_from_lots,
     consume_fifo_lots,
     router_buy_calldata_matches,
     native_cash_expected,
@@ -16,6 +17,16 @@ from scripts.rebuild_real_accounting import (
     wsda_external_in_for_transaction,
 )
 
+
+
+def test_active_open_contracts_are_defined_for_ledger_reconciliation():
+    meaningful="0x"+"A"*40
+    dust="0x"+"B"*40
+    lots=[
+        {"contract":meaningful,"quantity":"1"},
+        {"contract":dust,"quantity":str(accounting.DUST_TOKEN_QUANTITY/Decimal("2"))},
+    ]
+    assert active_open_contracts_from_lots(lots)=={meaningful.lower()}
 
 def test_router_log_null_is_unresolved_after_bounded_retries(monkeypatch):
     calls = []

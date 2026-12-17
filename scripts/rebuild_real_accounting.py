@@ -78,6 +78,12 @@ def verify_token_balance(contract, wallet, explorer_raw, explorer_decimals):
     }
 
 
+def active_open_contracts_from_lots(open_lots):
+    """Contracts with a meaningful blockchain open lot, used for ledger reconciliation."""
+    return {str(x["contract"]).lower() for x in open_lots
+            if Decimal(str(x["quantity"]))>DUST_TOKEN_QUANTITY}
+
+
 def wallet_asset_valuations(priced, open_contracts, ledger_contracts, wsda, retrieved_at):
     """Value assets from verified balances and full-balance executable SELL quotes."""
     assets=[]
@@ -1164,6 +1170,7 @@ def main():
         else: manual_unmatched.append(m)
     matched_manual_hashes={x["matched_sell_tx"] for x in manual_matches}
     ledger_contracts={str(k).lower() for k in ledger_positions}
+    active_open_contracts=active_open_contracts_from_lots(open_lots)
     historical_buys=sorted(r["hash"] for r in records if r["action"]=="BUY" and ledger_start and str(r["timestamp"])<ledger_start)
     historical_sells=sorted(r["hash"] for r in records if r["action"]=="SELL" and ledger_start and str(r["timestamp"])<ledger_start)
     discrepancies={
