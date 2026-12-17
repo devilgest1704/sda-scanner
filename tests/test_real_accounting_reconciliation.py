@@ -814,6 +814,8 @@ def test_accounting_publisher_watchdog_has_immediate_recovery_triggers():
     watchdog = Path(".github/workflows/real-accounting-publisher-watchdog.yml").read_text(encoding="utf-8")
     assert "async function cancelWorkflowRunSafely" in watchdog
     assert "[404, 409, 422].includes(error.status)" in watchdog
+    assert "github.rest.actions.forceCancelWorkflowRun" in watchdog
+    assert 'before.status === "queued"' in watchdog
     assert "github.rest.actions.getWorkflowRun" in watchdog
     assert "async function readRunSafely(runId)" in watchdog
     assert "cancellable.has(before.status)" in watchdog
