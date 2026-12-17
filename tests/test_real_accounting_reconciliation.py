@@ -52,6 +52,17 @@ def test_wallet_assets_are_initialized_before_full_report_serialization():
     )
 
 
+def test_explorer_reads_are_serialized_to_avoid_concurrent_429_bursts():
+    assert accounting.EXPLORER_HTTP_WORKERS == 1
+    source = inspect.getsource(accounting.main)
+    assert source.count("ThreadPoolExecutor(max_workers=EXPLORER_HTTP_WORKERS)") == 2
+
+
+def test_missing_wsda_balance_is_reported_once_not_duplicated():
+    source = inspect.getsource(accounting.main)
+    assert source.count("if wsda_asset_for_value is None:") == 1
+
+
 def test_open_lot_ledger_diagnostics_preserve_both_sides_of_reconciliation():
     ledger={"0x"+"A"*40,"0x"+"B"*40}
     lots=[
