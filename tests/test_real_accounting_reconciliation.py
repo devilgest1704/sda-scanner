@@ -819,8 +819,7 @@ def test_accounting_watchdog_ignores_state_only_sha_drift():
         encoding="utf-8"
     )
     assert "github.rest.repos.compareCommits" in watchdog
-    assert r"/\\.(py|sh|ya?ml)$/.test(filename)" not in watchdog
-    assert r"/\\.(py|sh|ya?ml)$/.test(filename)" not in watchdog
+    assert r"/\.(py|sh|ya?ml)$/.test(filename)" in watchdog
     assert '["requirements.txt", "pyproject.toml", "package.json", "vercel.json"]' in watchdog
     assert "if (!codeOutdated) continue;" in watchdog
 
