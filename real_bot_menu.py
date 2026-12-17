@@ -882,40 +882,72 @@ def _accounting_scope_lines(accounting, current, health=None, live_wallet=None):
 
 
 def _live_wallet_scope(snapshot):
-    """Build a clearly unverified live FULL WALLET market estimate, never a BOT value."""
-    snapshot=snapshot if isinstance(snapshot,dict) else {}
-    holdings=[x for x in (snapshot.get("holdings") or []) if isinstance(x,dict)]
-    native=_finite_number(snapshot.get("native_sda"))
-    priced=[]
+    """Build a read-only wallet market estimate with an explicit partial lower bound."""
+    snapshot = snapshot if isinstance(snapshot, dict) else {}
+    holdings = [x for x in (snapshot.get("holdings") or []) if isinstance(x, dict)]
+    native = _finite_number(snapshot.get("native_sda"))
+    balances_loaded = snapshot.get("token_balances_loaded") is True
+    parse_errors = int(snapshot.get("token_balance_parse_errors") or 0)
+    wsda_address = str(getattr(cfg, "WSDA_ADDRESS", "") or "").lower()
+
+    wsda = None
+    token_value = 0.0
+    priced_count = 0
+    unpriced_tokens = []
     for item in holdings:
-        value=_finite_number(item.get("market_value_sda"))
-        age=_finite_number(item.get("price_age_seconds"))
-        fresh=(item.get("price_stale") is False and age is not None
-            and age<=MARKET_PRICE_STALE_SECONDS)
-        if value is not None and value>=0 and fresh:
-            priced.append(value)
-    token_count=len(holdings)
-    priced_count=len(priced)
-    complete=(snapshot.get("token_balances_loaded") is True
-        and native is not None and priced_count==token_count)
-    lower_bound=(snapshot.get("token_balances_loaded") is True
-        and native is not None and priced_count>0)
-    unpriced_tokens=[]
-    for item in holdings:
-        value=_finite_number(item.get("market_value_sda"))
-        age=_finite_number(item.get("price_age_seconds"))
-        fresh=(item.get("price_stale") is False and age is not None
-            and age<=MARKET_PRICE_STALE_SECONDS)
-        if value is None or value<0 or not fresh:
+        is_wsda = (
+            (wsda_address and str(item.get("address") or "").lower() == wsda_address)
+            or str(item.get("symbol") or "").strip().upper() == "WSDA"
+        )
+        value = _finite_number(item.get("market_value_sda"))
+        age = _finite_number(item.get("price_age_seconds"))
+        fresh = (
+            item.get("price_stale") is False
+            and age is not None
+            and 0 <= age <= MARKET_PRICE_STALE_SECONDS
+        )
+        if is_wsda:
+            amount = _finite_number(item.get("amount"))
+            if amount is not None and amount >= 0:
+                wsda = amount
+                # WSDA is pegged 1:1 to SDA; use its verified wallet quantity.
+                value = amount
+                fresh = True
+        if value is not None and value >= 0 and fresh:
+            priced_count += 1
+            if not is_wsda:
+                token_value += value
+        else:
             unpriced_tokens.append(str(item.get("symbol") or item.get("address") or "UNKNOWN"))
-    wsda_item=next((x for x in holdings if str(x.get("symbol") or "").upper()=="WSDA"),None)
-    wsda=_finite_number(wsda_item.get("amount")) if isinstance(wsda_item,dict) else None
+
+    token_count = len(holdings)
+    balances_complete = balances_loaded and parse_errors == 0
+    complete = balances_complete and native is not None and priced_count == token_count
+    # Native balance itself is a valid minimum even when every token is unpriced.
+    lower_bound = balances_complete and native is not None
+    wsda_known = wsda is not None or not any(
+        (wsda_address and str(x.get("address") or "").lower() == wsda_address)
+        or str(x.get("symbol") or "").strip().upper() == "WSDA"
+        for x in holdings
+    )
+    wsda_value = wsda if wsda is not None else (0.0 if wsda_known else None)
+    value_sda = (
+        native + (wsda_value or 0.0) + token_value
+        if native is not None and lower_bound and wsda_value is not None
+        else None
+    )
     return {
-        "value_sda":native+sum(priced) if native is not None and lower_bound else None,
-        "complete":complete,"lower_bound":lower_bound,
-        "priced_count":priced_count,"token_count":token_count,
-        "native_sda":native,"wsda":wsda,
-        "unpriced_tokens":unpriced_tokens,"balances_complete":snapshot.get("token_balances_loaded") is True,
+        "value_sda": value_sda,
+        "complete": complete and wsda_value is not None,
+        "lower_bound": lower_bound and wsda_value is not None,
+        "priced_count": priced_count,
+        "token_count": token_count,
+        "native_sda": native,
+        "wsda": wsda_value,
+        "token_value_sda": token_value,
+        "unpriced_tokens": unpriced_tokens,
+        "balances_complete": balances_complete,
+        "parse_errors": parse_errors,
     }
 
 
@@ -960,9 +992,34 @@ def _build_bot_report(dashboard):
         accounting = {}
     accounting = accounting if isinstance(accounting, dict) else {}
     accounting_current,accounting_health=_accounting_snapshot_health(dashboard,accounting)
-    live_wallet_scope=_live_wallet_scope(snapshot)
-    portfolio_scope_lines=_accounting_scope_lines(
-        accounting,accounting_current,accounting_health,live_wallet_scope)
+    live_wallet_scope = _live_wallet_scope(snapshot)
+    wallet_value = _finite_number(live_wallet_scope.get("value_sda"))
+    wallet_complete = live_wallet_scope.get("complete") is True
+    wallet_lower_bound = live_wallet_scope.get("lower_bound") is True
+    if wallet_value is None:
+        wallet_lines = [
+            "💰 WALLET VALUE: N/A — current valuation unavailable",
+            f"💵 Native SDA: {live_wallet_scope.get('native_sda'):.2f}" if live_wallet_scope.get("native_sda") is not None else "💵 Native SDA: N/A",
+            f"🪙 WSDA: {live_wallet_scope.get('wsda'):.2f}" if live_wallet_scope.get("wsda") is not None else "🪙 WSDA: N/A",
+            f"📦 Tokeny: {live_wallet_scope.get('token_value_sda', 0.0):.2f} SDA (priced subtotal)",
+        ]
+    else:
+        if wallet_complete:
+            wallet_label = f"{wallet_value:.2f} SDA"
+        elif wallet_lower_bound:
+            wallet_label = (
+                f"≥{wallet_value:.2f} SDA (partial valuation; "
+                f"{int(live_wallet_scope.get('priced_count') or 0)}/"
+                f"{int(live_wallet_scope.get('token_count') or 0)} tokens priced)"
+            )
+        else:
+            wallet_label = "N/A — incomplete wallet balances"
+        wallet_lines = [
+            f"💰 WALLET VALUE: {wallet_label}",
+            f"💵 Native SDA: {live_wallet_scope['native_sda']:.2f}" if live_wallet_scope.get("native_sda") is not None else "💵 Native SDA: N/A",
+            f"🪙 WSDA: {live_wallet_scope['wsda']:.2f}" if live_wallet_scope.get("wsda") is not None else "🪙 WSDA: N/A",
+            f"📦 Tokeny: {live_wallet_scope.get('token_value_sda', 0.0):.2f} SDA" + (" (priced subtotal)" if not wallet_complete else ""),
+        ]
     marks, snapshot = _position_marks(dashboard, positions, snapshot) if source != "unavailable" else ([], snapshot)
     ledger_fresh = source == "authoritative" and not _ledger_freshness_warning(state, worker_state)
     if not ledger_fresh:
@@ -980,11 +1037,19 @@ def _build_bot_report(dashboard):
     lines = ["🤖 REAL TRADING " + ("🟢" if _status(worker_state) == "🟢 LIVE" else
                                   "🟡" if _status(worker_state) == "🟡 DRY RUN" else
                                   "🔴" if "DISABLED" in _status(worker_state) else "⚪")]
-    lines += ["", *portfolio_scope_lines,
-              f"📈 Total PnL  {total_pnl:+.2f} SDA" if total_pnl is not None else "📈 Total PnL  unavailable",
-              f"Open PnL  {open_pnl:+.2f} SDA" if open_pnl is not None else "Open PnL  unavailable",
-              f"Realized  {realized_pnl:+.2f} SDA" if realized_pnl is not None else "Realized  unavailable",
-              f"Positions  {len(marks)}"]
+    status_text = _status(worker_state)
+    sell_active = status_text == "🟢 LIVE" or "BUY DATA DEGRADED" in status_text
+    lines += ["", *wallet_lines, "",
+              f"📈 BOT PnL: {total_pnl:+.2f} SDA" if total_pnl is not None else "📈 BOT PnL: unavailable",
+              f"   Open PnL: {open_pnl:+.2f} SDA" if open_pnl is not None else "   Open PnL: unavailable",
+              f"   Realized: {realized_pnl:+.2f} SDA" if realized_pnl is not None else "   Realized: unavailable",
+              "",
+              f"📦 REAL positions: {len(marks)}/{cfg.MAX_OPEN_POSITIONS}",
+              f"{'🟢' if sell_active else '⚪'} REAL SELL: {'ACTIVE' if sell_active else 'STATUS UNKNOWN'}"]
+    if not wallet_complete and live_wallet_scope.get("unpriced_tokens"):
+        lines.append("⚠ Unpriced/stale tokens: " + ", ".join(live_wallet_scope["unpriced_tokens"][:12]))
+    if live_wallet_scope.get("parse_errors"):
+        lines.append(f"⚠ Token balance parse errors: {live_wallet_scope['parse_errors']}")
     if source != "authoritative":
         lines += ["", "⚠ Current REAL ledger unavailable" if source == "unavailable"
                   else "⚠ Showing last-known ledger; not current"]
@@ -1009,7 +1074,7 @@ def bot_report(dashboard, refresh=False):
         value = _build_bot_report(dashboard)
     except Exception as exc:
         print(f"REAL dashboard render isolated error: {type(exc).__name__}")
-        value = "🤖 REAL TRADING ⚪\n\n💰 Portfolio unavailable\n📈 Total PnL unavailable\nOpen PnL unavailable\nRealized unavailable\nPositions unavailable\n\n📊 OPEN POSITIONS\n⚪ Valuation unavailable"
+        value = "🤖 REAL TRADING ⚪\n\n💰 WALLET VALUE: N/A\n💵 Native SDA: N/A\n🪙 WSDA: N/A\n📦 Tokeny: N/A\n\n📈 BOT PnL: unavailable\n   Open PnL: unavailable\n   Realized: unavailable\n\n📦 REAL positions: N/A\n⚪ REAL SELL: STATUS UNKNOWN\n\n📊 OPEN POSITIONS\n⚪ Valuation unavailable"
     _DASHBOARD_CACHE.update({"at": time.monotonic(), "value": value})
     return value
 
