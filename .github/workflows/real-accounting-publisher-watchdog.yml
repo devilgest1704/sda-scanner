@@ -45,6 +45,20 @@ jobs:
               per_page: 30,
             });
             const now = Date.now();
+            const { data: queuedData } = await github.rest.actions.listWorkflowRuns({
+              owner, repo, workflow_id: "real-accounting-readonly.yml",
+              status: "queued", per_page: 30,
+            });
+            for (const run of queuedData.workflow_runs || []) {
+              const ageMs = now - Date.parse(run.created_at);
+              if (run.head_sha === mainSha || ageMs <= 5 * 60 * 1000) continue;
+              core.warning(
+                `Canceling stale queued accounting run ${run.id}: ${run.head_sha} is not current main ${mainSha}.`
+              );
+              await github.rest.actions.cancelWorkflowRun({
+                owner, repo, run_id: run.id,
+              });
+            }
             for (const run of data.workflow_runs || []) {
               const { data: jobsData } = await github.rest.actions.listJobsForWorkflowRun({
                 owner,
