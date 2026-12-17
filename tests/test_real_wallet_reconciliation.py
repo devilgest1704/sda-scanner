@@ -361,15 +361,22 @@ def test_restart_reloads_manual_buy_without_duplicate(tmp_path, monkeypatch):
 
 
 
-def test_missing_open_position_price_data_fails_closed(tmp_path, monkeypatch):
+def test_missing_open_position_price_data_keeps_buy_degraded_without_rejecting_bot_accounting(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     data = snapshot()
     data["validation"]["open_positions_valued"] = False
+    data["bot_portfolio_value_complete"] = False
+    data["bot_portfolio_value_lower_bound"] = True
     path = tmp_path / "real_accounting_state.json"
     path.write_text(json.dumps(data))
-    result = reconciliation.reconcile_manual_buys(FakeTrader(), snapshot_path=path)
+    trader = FakeTrader()
+    result = reconciliation.reconcile_manual_buys(trader, snapshot_path=path)
     assert result["ok"] is False
-    assert "lack safe price data" in result["syncError"]
+    assert result["syncStatus"] == "DEGRADED"
+    assert "BOT valuation partial" in result["syncError"]
+    assert result["lastSuccessfulWalletSync"] == result["lastSyncAttemptAt"]
+    assert trader.state["lastBlockchainSnapshotSha256"] == real_accounting_health.snapshot_digest(data)
+    assert trader.state["positions"][TOKEN]["source"] == "MANUAL"
 
 
 
