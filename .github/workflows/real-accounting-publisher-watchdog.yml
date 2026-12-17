@@ -80,9 +80,14 @@ jobs:
                   return false;
                 }
                 try {
-                  await github.rest.actions.cancelWorkflowRun({
-                    owner, repo, run_id: runId,
-                  });
+                  // GitHub's normal cancel endpoint can return 409 for queued
+                  // runs that have not acquired a runner. Force-cancel only
+                  // those stale queued runs; active publishers still use the
+                  // ordinary cancel endpoint after the state preflight above.
+                  const cancelRun = before.status === "queued"
+                    ? github.rest.actions.forceCancelWorkflowRun
+                    : github.rest.actions.cancelWorkflowRun;
+                  await cancelRun({ owner, repo, run_id: runId });
                   core.info(`Cancellation accepted for accounting run ${runId}: ${reason}.`);
                   return true;
                 } catch (error) {
