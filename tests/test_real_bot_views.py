@@ -97,8 +97,10 @@ def _accounting_state():
         "bot_unresolved_transactions": [],
         "wallet_value_sda": "351.3082603369996777960878570",
         "wallet_value_complete": False,
+        "wallet_value_lower_bound": True,
         "bot_portfolio_value_sda":str(bot_portfolio_value),
         "bot_portfolio_value_complete":True,
+        "bot_portfolio_value_lower_bound":True,
         "native_balance_sda": "120.499217823303884285",
         "wallet_valuation": {
             "valuation_method":"FULL_BALANCE_SELL_QUOTE",
@@ -223,6 +225,15 @@ def test_main_menu_uses_bot_pnl_and_wallet_total_separately(built_data):
     assert "Realized: +32.56 SDA" in text
     assert "REAL positions: 9/10" in text
     assert "BOT PnL: +28.35 SDA" in text
+
+
+def test_telegram_does_not_claim_lower_bound_without_snapshot_evidence(built_data):
+    data=dict(built_data)
+    data["full_wallet_lower_bound"]=False
+    data["bot_portfolio_lower_bound"]=False
+    text=views._main_text(data)
+    assert "FULL WALLET: PARTIAL / UNVERIFIED" in text
+    assert "BOT PORTFOLIO: PARTIAL / UNVERIFIED" in text
 
 
 def test_bot_portfolio_scope_excludes_manual_external_and_dust_wallet_assets(portfolio_dashboard, monkeypatch):
@@ -479,9 +490,9 @@ def test_jsft_is_current_bot_position_when_runtime_ledger_and_wallet_balance_mat
                     "quantity": str(bot_quantity_decimal),"value_sda":str(bot_value),
                     "open_pnl_sda":str(bot_value-Decimal("20")),
                     "cost_basis_sda": "20"}],
-        "wallet_value_sda":str(full_wallet_value),"wallet_value_complete":True,
+        "wallet_value_sda":str(full_wallet_value),"wallet_value_complete":True,"wallet_value_lower_bound":True,
         "bot_portfolio_value_sda":str(Decimal("100")+full_wallet_value),
-        "bot_portfolio_value_complete":True,"native_balance_sda":"100",
+        "bot_portfolio_value_complete":True,"bot_portfolio_value_lower_bound":True,"native_balance_sda":"100",
         "wallet_valuation":{"valuation_method":"FULL_BALANCE_SELL_QUOTE",
             "valued_assets_count":2,"total_assets_count":2,"unpriced_assets":[],
             "wallet_assets":[{"contract":token,"token":"JSFT","quantity":str(wallet_amount_decimal),
