@@ -24,6 +24,9 @@ THREAD_STATE=local(); REQ_LOCK=Lock(); REQ=0; RETRIES=0
 EXPLORER_HTTP_MAX_ATTEMPTS=8
 EXPLORER_MAX_RETRY_DELAY_SECONDS=180
 LOG_FETCH_ATTEMPTS=3
+# The explorer currently rate-limits concurrent detail/log reads. Keep those
+# requests serialized; get() still applies bounded per-request exponential backoff.
+EXPLORER_HTTP_WORKERS=1
 TRANSFER_TOPIC="0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef"
 CACHE_DIR=OUT / "verified_cache"
 RESTORED_CACHE_DIR=OUT / "restored_cache"
@@ -757,7 +760,7 @@ def main():
     # Address-level token transfers and internal transactions are already fully
     # paginated. Fetch transaction details concurrently, then fetch event logs
     # only for router transactions, where WSDA mint/proceeds events are needed.
-    with ThreadPoolExecutor(max_workers=4) as pool:
+    with ThreadPoolExecutor(max_workers=EXPLORER_HTTP_WORKERS) as pool:
         futures=[pool.submit(fetch_transaction_detail,h) for h in hashes]
         for i,future in enumerate(as_completed(futures),1):
             h,detail,detail_error=future.result()
@@ -778,7 +781,7 @@ def main():
                 raise LogEvidenceError("LOG_FETCH_INCOMPLETE: transaction gas unavailable")
             return h,verified_router_logs(h,status=="ok" and result=="success",fee["value"]),None
         except Exception as exc: return h,{"fetch_error":str(exc)},str(exc)
-    with ThreadPoolExecutor(max_workers=3) as pool:
+    with ThreadPoolExecutor(max_workers=EXPLORER_HTTP_WORKERS) as pool:
         futures=[pool.submit(collect_router_logs,h) for h in router_hashes]
         for i,future in enumerate(as_completed(futures),1):
             h,event_logs,log_error=future.result()
@@ -1075,11 +1078,6 @@ def main():
         and wsda_asset_for_value.get("decimals_verified") is True)
     wsda_value_for_portfolio=(Decimal(str(wsda_asset_for_value["quantity"]))
         if wsda_balance_verified_for_value else Decimal(0))
-    if wsda_asset_for_value is None:
-        unpriced.append({"token":"WSDA","contract":WSDA,"quantity":None,"decimals":18,
-            "balance_verified":False,"decimals_verified":False,"valuation_status":"UNVERIFIED",
-            "price_sda":None,"price_timestamp":None,"price_source":None,"fee_tier":None,
-            "failure_reason":"WSDA balance row missing from explorer response"})
     if wsda_asset_for_value is None:
         unpriced.append({"token":"WSDA","contract":WSDA,"quantity":None,"decimals":18,
             "balance_verified":False,"decimals_verified":False,"valuation_status":"UNVERIFIED",
