@@ -1567,8 +1567,9 @@ def main():
             "bot_sell_rule":"successful SELL fully matched to confirmed bot BUY FIFO basis",
             "dust_threshold_token_quantity":str(DUST_TOKEN_QUANTITY),
             "external_receipts":"excluded from BOT performance without verified router BUY cost basis",
-            "wallet_value":"native SDA + WSDA + full-balance executable SELL quotes for all verified token balances; external assets included separately",
-            "bot_portfolio_value":"native SDA + WSDA + pro-rata full-balance SELL quotes for verified BOT open positions"}}
+            "wallet_value":"native SDA + WSDA + one-SDA PinetSwap BUY-side spot marks; FULL WALLET includes manual/external assets separately",
+            "bot_portfolio_value":"native SDA + WSDA + pro-rata one-SDA PinetSwap BUY-side spot marks for verified BOT open positions",
+            "executable_sell_value":"full-balance PinetSwap SELL eth_call recorded separately; missing quotes are never replaced with spot marks"}}
     report["bot_reconciliation_status"]=bot_state["bot_reconciliation_status"]
     report["bot_unresolved_transactions"]=bot_blockers
     report["bot_buy_transactions"]=bot_buy_records
