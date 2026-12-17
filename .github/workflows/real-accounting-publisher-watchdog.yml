@@ -47,7 +47,7 @@ jobs:
             const { data: mainBranch } = await github.rest.repos.getBranch({
               owner, repo, branch: "main",
             });
-            const mainSha = mainBranch.commit.sha;
+            let mainSha = mainBranch.commit.sha;
             const now = Date.now();
             async function readRunSafely(runId) {
               try {
@@ -95,67 +95,111 @@ jobs:
                 return false;
               }
             }
-            async function cancelWorkflowRunSafely(runId, reason) {
-              const cancellable = new Set(["queued", "in_progress"]);
+            async function cancelWorkflowRunSafely(runId, reason, expectedStatus) {
+              if (!["queued", "in_progress"].includes(expectedStatus)) {
+                core.warning(`Refusing cancellation for run ${runId}: unsupported expected state ${expectedStatus}.`);
+                return false;
+              }
               for (let attempt = 1; attempt <= 3; attempt++) {
-                // Check state immediately before cancellation. Runs can complete
-                // between listWorkflowRuns/listJobs and this API request.
+                // Re-fetch immediately before every cancellation attempt.
                 const before = await readRunSafely(runId);
-                if (!before) return false;
-                if (!cancellable.has(before.status)) {
-                  core.info(
-                    `Accounting run ${runId} is already ${before.status}; no cancellation needed.`
-                  );
+                if (!before || before.id !== runId ||
+                    before.path !== ".github/workflows/real-accounting-readonly.yml" ||
+                    before.head_branch !== "main" || before.status !== expectedStatus) {
+                  core.info(`Accounting run ${runId} is missing, changed state/ownership, or is not the expected ${expectedStatus} run; preserving it.`);
                   return false;
                 }
+
+                // Re-read main and compare executable revisions at the last
+                // responsible moment. JSON-only checkpoint changes are not
+                // evidence that a queued collector is obsolete.
+                const { data: latestMain } = await github.rest.repos.getBranch({
+                  owner, repo, branch: "main",
+                });
+                mainSha = latestMain.commit.sha;
+                codeOutdatedCache.delete(before.head_sha);
+                if (!await codeChangedSince(before.head_sha)) {
+                  core.info(`Accounting run ${runId} is not provably obsolete; preserving it.`);
+                  return false;
+                }
+
+                if (expectedStatus === "in_progress") {
+                  // Running cancellation is limited to the stale pre-collection
+                  // worker gate. Never cancel a collector or publisher.
+                  const { data: latestJobs } = await github.rest.actions.listJobsForWorkflowRun({
+                    owner, repo, run_id: runId, per_page: 100,
+                  });
+                  const rebuild = (latestJobs.jobs || []).find(job => job.name === "rebuild");
+                  const steps = rebuild?.steps || [];
+                  const gate = steps.find(step =>
+                    step.name === "Wait for approved fail-closed worker" &&
+                    step.status === "in_progress" && step.started_at
+                  );
+                  const collector = steps.find(step =>
+                    step.name === "Collect complete wallet history and build conservative report"
+                  );
+                  const publisher = steps.find(step =>
+                    step.name === "Publish accounting sync result"
+                  );
+                  const staleGate = gate && Date.now() - Date.parse(gate.started_at) > 5 * 60 * 1000;
+                  if (!staleGate || collector?.status !== "pending" || publisher?.status !== "pending") {
+                    core.info(`Accounting run ${runId} has entered collection/publication or its gate is not provably stale; preserving it.`);
+                    return false;
+                  }
+                }
+
                 try {
-                  // GitHub's normal cancel endpoint can return 409 for queued
-                  // runs that have not acquired a runner. Force-cancel only
-                  // those stale queued runs; active publishers still use the
-                  // ordinary cancel endpoint after the state preflight above.
-                  if (before.status === "queued") {
+                  if (expectedStatus === "queued") {
+                    // Force-cancel is reserved exclusively for a verified,
+                    // obsolete queued run that has not acquired a runner.
                     await github.request(
                       "POST /repos/{owner}/{repo}/actions/runs/{run_id}/force-cancel",
                       { owner, repo, run_id: runId }
                     );
                   } else {
-                    await github.rest.actions.cancelWorkflowRun({
-                      owner, repo, run_id: runId,
-                    });
+                    await github.rest.actions.cancelWorkflowRun({ owner, repo, run_id: runId });
                   }
-                  core.info(`Cancellation accepted for accounting run ${runId}: ${reason}.`);
-                  return true;
+                  const final = await readRunSafely(runId);
+                  if (final && final.status === "completed" && final.conclusion === "cancelled") {
+                    core.info(`Verified cancellation of accounting run ${runId}: ${reason}.`);
+                    return true;
+                  }
+                  if (final && final.status === "cancelled") {
+                    core.info(`Verified cancelled state for accounting run ${runId}: ${reason}.`);
+                    return true;
+                  }
+                  if (!final || final.status !== expectedStatus) {
+                    core.info(`Accounting run ${runId} transitioned to ${final?.status || "missing"}; no further cancellation attempted.`);
+                    return false;
+                  }
+                  if (attempt < 3) {
+                    core.warning(`Cancellation was accepted but run ${runId} remains ${final.status}; rechecking before retry ${attempt + 1}.`);
+                    await new Promise(resolve => setTimeout(resolve, 1000 * attempt));
+                    continue;
+                  }
+                  core.warning(`Accounting run ${runId} remains ${final.status} after three bounded cancellation attempts; next watchdog tick will re-evaluate it.`);
+                  return false;
                 } catch (error) {
-                  // 404/409/422 are expected when GitHub transitions a run to
-                  // completed/cancelled while the watchdog is issuing cancel.
-                  // Re-read and classify the new state instead of failing the
-                  // watchdog or attempting to bypass workflow concurrency.
                   if ([404, 409, 422].includes(error.status)) {
                     const latest = await readRunSafely(runId);
-                    if (!latest || !cancellable.has(latest.status)) {
-                      core.info(
-                        `Accounting run ${runId} transitioned to ${latest?.status || "missing"} during cancellation; safely skipped.`
-                      );
+                    if (latest && latest.status === "completed" && latest.conclusion === "cancelled") {
+                      core.info(`Accounting run ${runId} completed as cancelled during HTTP ${error.status} race.`);
+                      return true;
+                    }
+                    if (!latest || latest.status !== expectedStatus) {
+                      core.info(`Accounting run ${runId} transitioned to ${latest?.status || "missing"} during HTTP ${error.status}; safely skipped.`);
                       return false;
                     }
                     if (attempt < 3) {
-                      core.warning(
-                        `Accounting run ${runId} remains ${latest.status} after cancellation conflict (HTTP ${error.status}); retrying attempt ${attempt + 1}.`
-                      );
+                      core.warning(`Accounting run ${runId} remains ${latest.status} after HTTP ${error.status}; retrying with a fresh preflight.`);
                       await new Promise(resolve => setTimeout(resolve, 1000 * attempt));
                       continue;
                     }
-                    core.warning(
-                      `Accounting run ${runId} is still ${latest.status} after three cancellation attempts; next watchdog tick will re-evaluate it.`
-                    );
+                    core.warning(`Accounting run ${runId} remains ${latest.status} after three bounded HTTP ${error.status} retries; next watchdog tick will re-evaluate it.`);
                     return false;
                   }
-                  // Transient API/network errors are bounded retries. Permission
-                  // and other deterministic errors remain visible as failures.
                   if ((!error.status || error.status === 429 || error.status >= 500) && attempt < 3) {
-                    core.warning(
-                      `Transient cancellation API error for accounting run ${runId}: ${error.message}; retrying.`
-                    );
+                    core.warning(`Transient cancellation API error for accounting run ${runId}: ${error.message}; retrying after fresh preflight.`);
                     await new Promise(resolve => setTimeout(resolve, 1000 * attempt));
                     continue;
                   }
@@ -177,42 +221,44 @@ jobs:
                 `Canceling stale queued accounting run ${run.id}: executable code at ${run.head_sha} differs from main ${mainSha}.`
               );
               await cancelWorkflowRunSafely(
-                run.id, `stale queued executable code at ${run.head_sha}; main is ${mainSha}`
+                run.id, `stale queued executable code at ${run.head_sha}; main is ${mainSha}`, "queued"
               );
             }
             for (const run of data.workflow_runs || []) {
+              const latestRun = await readRunSafely(run.id);
+              if (!latestRun || latestRun.status !== "in_progress" ||
+                  latestRun.path !== ".github/workflows/real-accounting-readonly.yml" ||
+                  latestRun.head_branch !== "main") continue;
               const { data: jobsData } = await github.rest.actions.listJobsForWorkflowRun({
-                owner,
-                repo,
-                run_id: run.id,
-                per_page: 100,
+                owner, repo, run_id: run.id, per_page: 100,
               });
               for (const job of jobsData.jobs || []) {
-                const staleGate = (job.steps || []).find((item) =>
-                  item.name === "Wait for approved fail-closed worker" &&
-                  item.status === "in_progress" &&
-                  item.started_at
+                const gate = (job.steps || []).find(step =>
+                  step.name === "Wait for approved fail-closed worker" &&
+                  step.status === "in_progress" && step.started_at
                 );
-                const publisher = (job.steps || []).find((item) =>
-                  item.name === "Publish accounting sync result" &&
-                  item.status === "in_progress" &&
-                  item.started_at
+                const collector = (job.steps || []).find(step =>
+                  step.name === "Collect complete wallet history and build conservative report"
                 );
-                // Only cancel a pre-collection gate when its run targets an
-                // obsolete main SHA. A current-main gate may be waiting for a
-                // worker heartbeat and retains its full 25-minute timeout.
-                const staleGateAge = staleGate ? now - Date.parse(staleGate.started_at) : 0;
-                const publisherAge = publisher ? now - Date.parse(publisher.started_at) : 0;
-                const codeOutdated = await codeChangedSince(run.head_sha);
-                const cancelStaleGate = codeOutdated &&
-                  staleGate && staleGateAge > 5 * 60 * 1000;
-                const cancelStuckPublisher = publisher && publisherAge > 7 * 60 * 1000;
-                if (!cancelStaleGate && !cancelStuckPublisher) continue;
-                const reason = cancelStaleGate
-                  ? `stale pre-collection gate on ${run.head_sha}; main is ${mainSha}`
-                  : `publisher step has run for ${Math.round(publisherAge / 60000)} minutes`;
-                core.warning(`Canceling stale accounting run ${run.id}: ${reason}.`);
-                await cancelWorkflowRunSafely(run.id, reason);
+                const publisher = (job.steps || []).find(step =>
+                  step.name === "Publish accounting sync result"
+                );
+                const collectorNotStarted = collector?.status === "pending";
+                const publisherNotStarted = publisher?.status === "pending";
+                if (publisher?.status === "in_progress") {
+                  core.info(`Protecting active authoritative accounting publisher run ${run.id}; no cancellation permitted.`);
+                }
+                // A running workflow is cancellable only while it is stuck in
+                // the pre-collection gate, with collection and publication
+                // both still pending and executable code proven obsolete.
+                if (!gate || !collectorNotStarted || !publisherNotStarted) continue;
+                const gateAge = now - Date.parse(gate.started_at);
+                if (gateAge <= 5 * 60 * 1000) continue;
+                const codeOutdated = await codeChangedSince(latestRun.head_sha);
+                if (!codeOutdated) continue;
+                const reason = `stale pre-collection gate on ${latestRun.head_sha}; main is ${mainSha}`;
+                core.warning(`Canceling obsolete pre-collection accounting run ${run.id}: ${reason}.`);
+                await cancelWorkflowRunSafely(run.id, reason, "in_progress");
                 break;
               }
             }
