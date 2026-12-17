@@ -114,7 +114,7 @@ jobs:
                 const publisherAge = publisher ? now - Date.parse(publisher.started_at) : 0;
                 const cancelStaleGate = run.head_sha !== mainSha &&
                   staleGate && staleGateAge > 5 * 60 * 1000;
-                const cancelStuckPublisher = publisher && publisherAge > 5 * 60 * 1000;
+                const cancelStuckPublisher = publisher && publisherAge > 7 * 60 * 1000;
                 if (!cancelStaleGate && !cancelStuckPublisher) continue;
                 const reason = cancelStaleGate
                   ? `stale pre-collection gate on ${run.head_sha}; main is ${mainSha}`
