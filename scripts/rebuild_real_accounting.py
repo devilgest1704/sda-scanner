@@ -1435,8 +1435,15 @@ def main():
         cost=Decimal(str(p.get("total_cost_basis_sda") or "0"))
         bot_open_positions.append({"token":contract,"symbol":p.get("token") or "UNKNOWN","quantity":str(quantity),
             "decimals":int(token_meta.get(contract,{}).get("decimals") or 0),
-            "value_sda":str(value) if value is not None else None,"cost_basis_sda":str(cost),
+            "value_sda":str(value) if value is not None else None,
+            "market_price_sda":p.get("market_price_sda"),
+            "market_price_timestamp":p.get("market_price_timestamp"),
+            "cost_basis_sda":str(cost),
             "open_pnl_sda":str(pnl) if pnl is not None else None,"pnl_pct":str(pnl/cost*100) if pnl is not None and cost>0 else None,
+            "executable_sell_value_sda":p.get("executable_sell_value_sda"),
+            "executable_sell_quote_status":p.get("executable_sell_quote_status"),
+            "executable_sell_quote_timestamp":p.get("executable_sell_quote_timestamp"),
+            "executable_sell_quote_error":p.get("executable_sell_quote_error"),
             "buy_tx":p.get("buy_tx"),"at":p.get("timestamp")})
     bot_open_positions.sort(key=lambda x:x["symbol"])
     bot_closed_trades.sort(key=lambda x:(str(x.get("timestamp") or ""),str(x.get("sell_tx") or "")),reverse=True)
@@ -1456,6 +1463,14 @@ def main():
                         if x.get("value_sda") is not None),Decimal(0))
     bot_portfolio_value=native_sda+wsda_value_for_portfolio+bot_open_value
     bot_portfolio_complete=bot_open_complete and wsda_balance_verified
+    bot_sell_quote_coverage_count=sum(x.get("executable_sell_quote_status")=="VERIFIED" for x in bot_open_positions)
+    bot_sell_quote_total_count=len(bot_open_positions)
+    bot_executable_sell_value=native_sda+wsda_value_for_portfolio+sum(
+        (Decimal(str(x["executable_sell_value_sda"])) for x in bot_open_positions
+         if x.get("executable_sell_value_sda") is not None),Decimal(0))
+    bot_executable_sell_value_lower_bound=bool(
+        wsda_balance_verified and bot_wallet_balances_verified if "bot_wallet_balances_verified" in locals() else wsda_balance_verified
+    )
     bot_unmatched=[x for x in unmatched if str(x.get("contract") or "").lower() in bot_buy_contracts
                    and (str(x.get("token") or "").upper()!="PINE"
                         or verified_bot_sell_contracts.get(str(x.get("sell_tx") or "").lower()) == str(x.get("contract") or "").lower())]
