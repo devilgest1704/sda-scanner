@@ -130,13 +130,20 @@ jobs:
           mkdir -p accounting_evidence
           python scripts/rebuild_real_accounting.py 2>&1 | tee accounting_evidence/collector.log
       - name: Publish accounting sync result
-        timeout-minutes: 5
+        timeout-minutes: 8
         if: always() && steps.mark_start.outcome == 'success'
         env:
           COLLECT_OUTCOME: ${{ steps.collect.outcome }}
+          GIT_TERMINAL_PROMPT: "0"
+          GIT_EDITOR: "true"
+          GIT_SEQUENCE_EDITOR: "true"
         run: |
           set -euo pipefail
-          git fetch origin main
+          echo "PUBLISH: fetch latest main before deciding snapshot publication"
+          if ! timeout --kill-after=5s 30s git fetch origin main; then
+            echo "::error::Timed out fetching main before accounting publication."
+            exit 1
+          fi
           if [ -n "$(git diff --name-only HEAD origin/main -- '*.py' '*.sh' requirements.txt)" ]; then
             echo "::warning::Executable main changed during collection; preserving the previous snapshot."
             COLLECT_OUTCOME=failure
@@ -147,12 +154,36 @@ jobs:
             python scripts/publish_real_accounting.py failure
           fi
           git add real_accounting_state.json real_accounting_sync_health.json
-          git commit -m "Update REAL blockchain accounting sync result"
+          if git diff --cached --quiet; then
+            echo "PUBLISH: no accounting state changes to commit."
+            exit 0
+          fi
+          echo "PUBLISH: create bounded accounting state commit"
+          if ! timeout --kill-after=5s 30s git -c commit.gpgsign=false commit -m "Update REAL blockchain accounting sync result"; then
+            echo "::error::Accounting state commit did not complete within 30 seconds."
+            exit 1
+          fi
           for attempt in 1 2 3; do
-            git pull --rebase origin main
-            if git push origin HEAD:main; then exit 0; fi
+            echo "PUBLISH: attempt $attempt to rebase and publish accounting state"
+            if ! timeout --kill-after=5s 30s git fetch origin main; then
+              echo "::warning::Git fetch timed out on publication attempt $attempt."
+              sleep "$attempt"
+              continue
+            fi
+            if ! timeout --kill-after=5s 30s git rebase origin/main; then
+              echo "::warning::Git rebase failed or timed out on publication attempt $attempt; aborting rebase safely."
+              git rebase --abort || true
+              sleep "$attempt"
+              continue
+            fi
+            if timeout --kill-after=5s 30s git push origin HEAD:main; then
+              echo "PUBLISH: accounting state published successfully."
+              exit 0
+            fi
+            echo "::warning::Git push failed or timed out on publication attempt $attempt."
             sleep "$attempt"
           done
+          echo "::error::Accounting publication failed after three bounded attempts."
           exit 1
       - name: Upload failed rebuild diagnostics
         if: always() && hashFiles('accounting_evidence/failed_rebuild_diagnostics.json') != ''
