@@ -14,6 +14,8 @@ import real_trading_config as cfg
 _CACHE={"at":0.0,"data":None}
 _ACCOUNTING_HEALTH={}
 _CACHE_TTL=60.0
+WALLET_SYNC_MAX_AGE_SECONDS=20*60
+SELL_HEALTH_MAX_AGE_SECONDS=15*60
 _ORIGINAL_FETCH_WALLET_SNAPSHOT=rb._fetch_wallet_snapshot
 _WSDA=str(cfg.WSDA_ADDRESS).lower()
 
@@ -23,6 +25,14 @@ def clear_cache():
 
 def _log(message):
     print(f"[REAL_TELEGRAM] {message}")
+
+
+def _worker_timestamp_fresh(value, max_age_seconds):
+    stamp = real_accounting_health.timestamp(value)
+    if stamp is None:
+        return False
+    age = (datetime.now(timezone.utc) - stamp).total_seconds()
+    return 0 <= age <= max_age_seconds
 
 
 def _accounting_is_current(dashboard, accounting):
@@ -470,6 +480,27 @@ def _build_dashboard_data(dashboard):
     realized_pnl=float(pnl_model["realized"])
     best=stats.get("best_trade") if isinstance(stats.get("best_trade"),dict) else {}
     worst=stats.get("worst_trade") if isinstance(stats.get("worst_trade"),dict) else {}
+    worker_sell_flag=str((worker or {}).get("real_sell_protection") or "UNKNOWN").upper()
+    try:
+        worker_sell_evaluated=int((worker or {}).get("real_positions_evaluated"))
+        worker_sell_total=int((worker or {}).get("real_positions_total"))
+    except (TypeError, ValueError, OverflowError):
+        worker_sell_evaluated=worker_sell_total=0
+    sell_strategy_ready=(isinstance(runtime_state,dict)
+        and runtime_state.get("sell_strategy_version")=="swing_v2"
+        and runtime_state.get("sell_strategy_migration_complete") is True)
+    sell_health_fresh=(
+        _worker_timestamp_fresh((worker or {}).get("last_real_sell_evaluation_at"), SELL_HEALTH_MAX_AGE_SECONDS)
+        and _worker_timestamp_fresh((worker or {}).get("lastWorkerHeartbeat"), SELL_HEALTH_MAX_AGE_SECONDS)
+    )
+    if not sell_strategy_ready or not sell_health_fresh:
+        real_sell_status="UNVERIFIED"
+    elif worker_sell_flag in {"FAILING","DEGRADED"}:
+        real_sell_status="DEGRADED"
+    elif worker_sell_flag=="ACTIVE" and worker_sell_total>0 and worker_sell_evaluated==worker_sell_total:
+        real_sell_status="ACTIVE"
+    else:
+        real_sell_status="UNVERIFIED"
     data={"source":"blockchain_fifo","load_error":None,"worker":worker,
         "worker_status":rb._status(worker),"state":accounting,"snapshot":snapshot,
         "positions":positions,"buy_records":buy_records,"sell_records":sell_records,
@@ -518,9 +549,7 @@ def _build_dashboard_data(dashboard):
         "real_positions_verified":real_positions_verified,
         "capacity_status":("POSITION LIMIT" if real_positions_verified
             and len(positions)>=int((worker or {}).get("real_max_open_positions") or 10) else "UNVERIFIED"),
-        "real_sell_status":("ACTIVE" if isinstance(runtime_state,dict)
-            and runtime_state.get("sell_strategy_version")=="swing_v2"
-            and runtime_state.get("sell_strategy_migration_complete") is True else "UNVERIFIED"),
+        "real_sell_status":real_sell_status,
         "accounting_verified":verified,"accounting_current":accounting_current,
         "accounting_generated_at":accounting.get("generated_at"),
         "accounting_last_verified_generated_at":accounting_health.get("last_verified_generated_at"),
@@ -884,12 +913,26 @@ def accounting_status_lines(data):
     rebuild=data.get("accounting_latest_rebuild_status") or ("COMPLETE" if data.get("accounting_current") else "UNKNOWN")
     attempt_at=data.get("accounting_latest_rebuild_attempt_at")
     health=data.get("accounting_health_status") or ("COMPLETE" if data.get("accounting_current") else "DEGRADED")
-    sync="COMPLETE" if data.get("accounting_current") else "RECONCILIATION INCOMPLETE"
+    snapshot_sync=("FRESH" if data.get("accounting_current") and data.get("accounting_verified") else
+                   "STALE" if data.get("accounting_verified") else "INCOMPLETE")
+    worker_sync=str((data.get("worker") or {}).get("syncStatus") or "").upper()
+    if worker_sync == "FRESH":
+        sync = ("FRESH" if _worker_timestamp_fresh(
+            (data.get("worker") or {}).get("lastSuccessfulWalletSync"), WALLET_SYNC_MAX_AGE_SECONDS
+        ) else "STALE")
+    elif worker_sync == "STALE":
+        sync = "STALE"
+    elif worker_sync == "DEGRADED":
+        sync = "DEGRADED"
+    elif worker_sync in {"FAILED", "INCOMPLETE"}:
+        sync = "INCOMPLETE"
+    else:
+        sync = snapshot_sync
     bot_status=data.get("accounting_bot_reconciliation_status") or data.get("bot_reconciliation_status") or "UNKNOWN"
     wallet_status=data.get("accounting_full_wallet_reconciliation_status") or "UNKNOWN"
     lines=[f"BOT accounting: {label}",f"Last verified: {stamp}",
            f"Latest rebuild: {rebuild}" + (f" ({attempt_at})" if attempt_at else ""),
-           f"Rebuild health: {health}",f"Blockchain sync: {sync}",
+           f"Rebuild health: {health}",f"Blockchain sync: {sync}",f"Accounting snapshot: {snapshot_sync}",
            f"BOT reconciliation: {bot_status}",f"FULL WALLET reconciliation: {wallet_status}",
            f"Valuation: {data.get('valuation_status') or 'UNVERIFIED'}"]
     failure=data.get("accounting_latest_rebuild_failure_reason")

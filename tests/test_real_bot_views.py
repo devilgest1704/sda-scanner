@@ -1,6 +1,6 @@
 from types import SimpleNamespace
 from decimal import Decimal
-from datetime import datetime, timezone
+from datetime import datetime, timezone, timedelta
 
 import pytest
 import requests
@@ -169,7 +169,15 @@ def portfolio_dashboard(monkeypatch):
         "bot_reconciliation_status":"COMPLETE","full_wallet_reconciliation_status":"INCOMPLETE",
         "wallet_value_complete":False}
     monkeypatch.setattr(rb,"_remote_json",lambda _d,_path:health)
-    monkeypatch.setattr(rb, "_load_worker_status", lambda _d: {"enabled": True, "dry_run": False})
+    fresh_stamp = datetime.now(timezone.utc).isoformat()
+    worker_status = {"enabled": True, "dry_run": False, "syncStatus": "FRESH",
+                     "lastSuccessfulWalletSync": fresh_stamp,
+                     "last_real_sell_evaluation_at": fresh_stamp,
+                     "lastWorkerHeartbeat": fresh_stamp,
+                     "real_sell_protection": "ACTIVE",
+                     "real_positions_evaluated": len(state["open_positions"]),
+                     "real_positions_total": len(state["open_positions"])}
+    monkeypatch.setattr(rb, "_load_worker_status", lambda _d: dict(worker_status))
     monkeypatch.setattr(rb, "_status", lambda _w: "🟢 LIVE")
     tracked_snapshot = {
         "native_sda": 120.499217823303884285,
@@ -566,6 +574,14 @@ def test_real_capacity_reports_position_limit_only_with_matching_verified_10_of_
     state["bot_portfolio_value_sda"]=str(Decimal(state["bot_portfolio_value_sda"])+Decimal("10"))
     runtime["positions"][token]={"remaining_quantity":str(100*10**18),"source":"BOT","sellManagementEnabled":True}
     runtime["trades"].append({"action":"BUY","tx":"buy-NEW","token":token})
+    monkeypatch.setattr(rb, "_load_worker_status", lambda _d: {
+        "enabled": True, "dry_run": False, "syncStatus": "FRESH",
+        "lastSuccessfulWalletSync": datetime.now(timezone.utc).isoformat(),
+        "last_real_sell_evaluation_at": datetime.now(timezone.utc).isoformat(),
+        "lastWorkerHeartbeat": datetime.now(timezone.utc).isoformat(),
+        "real_sell_protection": "ACTIVE",
+        "real_positions_evaluated": 10, "real_positions_total": 10,
+    })
     runtime["sell_strategy_version"]="swing_v2"
     runtime["sell_strategy_migration_complete"]=True
     generated=datetime.now(timezone.utc).isoformat()
@@ -585,6 +601,14 @@ def test_real_sell_status_is_independent_of_unverified_buy_capacity(portfolio_da
     state=portfolio_dashboard.load("real_accounting_state.json",{})
     runtime=portfolio_dashboard.load("real_trade_state.json",{})
     runtime["positions"].pop(next(iter(runtime["positions"])))
+    monkeypatch.setattr(rb, "_load_worker_status", lambda _d: {
+        "enabled": True, "dry_run": False, "syncStatus": "FRESH",
+        "lastSuccessfulWalletSync": datetime.now(timezone.utc).isoformat(),
+        "last_real_sell_evaluation_at": datetime.now(timezone.utc).isoformat(),
+        "lastWorkerHeartbeat": datetime.now(timezone.utc).isoformat(),
+        "real_sell_protection": "ACTIVE",
+        "real_positions_evaluated": 10, "real_positions_total": 10,
+    })
     runtime["sell_strategy_version"]="swing_v2"
     runtime["sell_strategy_migration_complete"]=True
     generated=datetime.now(timezone.utc).isoformat()
@@ -595,6 +619,22 @@ def test_real_sell_status_is_independent_of_unverified_buy_capacity(portfolio_da
     data=views._build_dashboard_data(portfolio_dashboard)
     assert data["capacity_status"]=="UNVERIFIED"
     assert data["real_sell_status"]=="ACTIVE"
+
+def test_real_sell_status_reflects_worker_degradation_in_main_menu(portfolio_dashboard, monkeypatch):
+    runtime=portfolio_dashboard.load("real_trade_state.json",{})
+    runtime["sell_strategy_version"]="swing_v2"
+    runtime["sell_strategy_migration_complete"]=True
+    monkeypatch.setattr(rb,"_load_worker_status",lambda _d:{
+        "enabled":True,"dry_run":False,
+        "last_real_sell_evaluation_at":datetime.now(timezone.utc).isoformat(),
+        "lastWorkerHeartbeat":datetime.now(timezone.utc).isoformat(),
+        "real_sell_protection":"FAILING",
+        "real_positions_evaluated":10,"real_positions_total":10,
+    })
+    data=views._build_dashboard_data(portfolio_dashboard)
+    assert data["real_sell_status"]=="DEGRADED"
+    assert "REAL SELL: DEGRADED" in views._main_text(data)
+
 
 def test_expired_cache_only_portfolio_does_not_show_stale_manual_sell(monkeypatch):
     monkeypatch.setitem(views._CACHE, "at", 1.0)
@@ -756,7 +796,7 @@ def test_accounting_status_reports_bot_and_full_wallet_separately():
         "accounting_full_wallet_reconciliation_status": "INCOMPLETE",
     })
     assert "BOT accounting: CURRENT VERIFIED" in lines
-    assert "Blockchain sync: COMPLETE" in lines
+    assert "Blockchain sync: FRESH" in lines
     assert "BOT reconciliation: COMPLETE" in lines
     assert "FULL WALLET reconciliation: INCOMPLETE" in lines
 
@@ -777,6 +817,85 @@ def test_current_verified_snapshot_is_not_labeled_stale_during_rebuild():
     assert "Latest rebuild: IN_PROGRESS" in lines
     assert "BOT reconciliation: COMPLETE" in lines
     assert "FULL WALLET reconciliation: INCOMPLETE" in lines
+    assert "Blockchain sync: FRESH" in lines
+
+
+def test_accounting_status_distinguishes_stale_and_unverified_blockchain_sync():
+    stale = views.accounting_status_lines({
+        "accounting_current": False,
+        "accounting_verified": True,
+        "accounting_latest_rebuild_status": "FAILED",
+        "accounting_health_status": "DEGRADED",
+    })
+    unverified = views.accounting_status_lines({
+        "accounting_current": False,
+        "accounting_verified": False,
+        "accounting_latest_rebuild_status": "INCOMPLETE",
+        "accounting_health_status": "DEGRADED",
+    })
+    assert "Blockchain sync: STALE" in stale
+    assert "Blockchain sync: INCOMPLETE" in unverified
+
+
+def test_blockchain_sync_uses_worker_freshness_and_shows_accounting_snapshot_separately():
+    lines = views.accounting_status_lines({
+        "accounting_current": True,
+        "accounting_verified": True,
+        "accounting_last_verified_generated_at": "2026-12-17T15:00:00+00:00",
+        "worker": {"syncStatus": "FAILED"},
+    })
+    assert "Blockchain sync: INCOMPLETE" in lines
+    assert "Accounting snapshot: FRESH" in lines
+
+
+def test_blockchain_sync_preserves_degraded_worker_status_and_keeps_buy_fail_closed():
+    lines = views.accounting_status_lines({
+        "accounting_current": True,
+        "accounting_verified": True,
+        "accounting_bot_reconciliation_status": "COMPLETE",
+        "accounting_full_wallet_reconciliation_status": "INCOMPLETE",
+        "worker": {"syncStatus": "DEGRADED"},
+    })
+    assert "Blockchain sync: DEGRADED" in lines
+    assert "Accounting snapshot: FRESH" in lines
+    assert "BOT reconciliation: COMPLETE" in lines
+    assert "FULL WALLET reconciliation: INCOMPLETE" in lines
+
+
+def test_blockchain_sync_marks_stale_worker_wallet_sync_stale_even_when_snapshot_is_fresh():
+    stale = (datetime.now(timezone.utc) - timedelta(hours=1)).isoformat()
+    lines = views.accounting_status_lines({
+        "accounting_current": True,
+        "accounting_verified": True,
+        "worker": {"syncStatus": "FRESH", "lastSuccessfulWalletSync": stale},
+    })
+    assert "Blockchain sync: STALE" in lines
+    assert "Accounting snapshot: FRESH" in lines
+
+
+def test_worker_fresh_flag_without_wallet_sync_timestamp_is_not_trusted():
+    lines = views.accounting_status_lines({
+        "accounting_current": True,
+        "accounting_verified": True,
+        "worker": {"syncStatus": "FRESH"},
+    })
+    assert "Blockchain sync: STALE" in lines
+    assert "Accounting snapshot: FRESH" in lines
+
+
+def test_real_sell_status_is_unverified_when_worker_sell_evaluation_is_stale(portfolio_dashboard, monkeypatch):
+    runtime=portfolio_dashboard.load("real_trade_state.json",{})
+    runtime["sell_strategy_version"]="swing_v2"
+    runtime["sell_strategy_migration_complete"]=True
+    stale=(datetime.now(timezone.utc)-timedelta(hours=1)).isoformat()
+    monkeypatch.setattr(rb,"_load_worker_status",lambda _d:{
+        "enabled":True,"dry_run":False,"real_sell_protection":"ACTIVE",
+        "real_positions_evaluated":10,"real_positions_total":10,
+        "last_real_sell_evaluation_at":stale,
+        "lastWorkerHeartbeat":datetime.now(timezone.utc).isoformat(),
+    })
+    data=views._build_dashboard_data(portfolio_dashboard)
+    assert data["real_sell_status"]=="UNVERIFIED"
 
 
 def test_stale_snapshot_does_not_relabel_last_verified_open_pnl_as_current_when_a_position_mark_is_missing():

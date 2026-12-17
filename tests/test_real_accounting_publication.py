@@ -101,6 +101,88 @@ def test_complete_rebuild_publishes_matched_snapshot_and_health(paths):
     assert not real_accounting_health.sync_health(snapshot, health, datetime.now(timezone.utc), 1200)[0]
 
 
+def test_publication_rejects_candidate_with_older_timestamp_even_if_block_is_newer(paths):
+    now = datetime.now(timezone.utc)
+    previous = _candidate()
+    previous["generated_at"] = (now - timedelta(minutes=1)).isoformat()
+    previous["blockchain_range"] = {"latest_block": 100}
+    publication.SNAPSHOT.write_text(json.dumps(previous), encoding="utf-8")
+    digest = real_accounting_health.snapshot_digest(previous)
+    publication.HEALTH.write_text(json.dumps({
+        "schema_version": 1, "status": "COMPLETE",
+        "snapshot_sha256": digest, "snapshot_generated_at": previous["generated_at"],
+        "last_verified_generated_at": previous["generated_at"], "last_verified_block": 100,
+    }), encoding="utf-8")
+
+    candidate = _candidate()
+    candidate["generated_at"] = (now - timedelta(minutes=2)).isoformat()
+    candidate["blockchain_range"] = {"latest_block": 101}
+    (paths / "candidate_accounting_state.json").write_text(json.dumps(candidate), encoding="utf-8")
+    (paths / "real_accounting_report.json").write_text(
+        json.dumps({"reconciliation_status": "COMPLETE"}), encoding="utf-8"
+    )
+    original = publication.SNAPSHOT.read_bytes()
+    assert not publication.publish("success")
+    assert publication.SNAPSHOT.read_bytes() == original
+    health = json.loads(publication.HEALTH.read_text(encoding="utf-8"))
+    assert health["latest_rebuild_failure_reason"] == "SNAPSHOT_NOT_NEWER"
+    assert health["last_verified_generated_at"] == previous["generated_at"]
+
+
+def test_publication_rejects_candidate_with_older_block_even_if_timestamp_is_newer(paths):
+    now = datetime.now(timezone.utc)
+    previous = _candidate()
+    previous["generated_at"] = (now - timedelta(minutes=2)).isoformat()
+    previous["blockchain_range"] = {"latest_block": 100}
+    publication.SNAPSHOT.write_text(json.dumps(previous), encoding="utf-8")
+    digest = real_accounting_health.snapshot_digest(previous)
+    publication.HEALTH.write_text(json.dumps({
+        "schema_version": 1, "status": "COMPLETE",
+        "snapshot_sha256": digest, "snapshot_generated_at": previous["generated_at"],
+        "last_verified_generated_at": previous["generated_at"], "last_verified_block": 100,
+    }), encoding="utf-8")
+
+    candidate = _candidate()
+    candidate["generated_at"] = (now - timedelta(minutes=1)).isoformat()
+    candidate["blockchain_range"] = {"latest_block": 99}
+    (paths / "candidate_accounting_state.json").write_text(json.dumps(candidate), encoding="utf-8")
+    (paths / "real_accounting_report.json").write_text(
+        json.dumps({"reconciliation_status": "COMPLETE"}), encoding="utf-8"
+    )
+    original = publication.SNAPSHOT.read_bytes()
+    assert not publication.publish("success")
+    assert publication.SNAPSHOT.read_bytes() == original
+    health = json.loads(publication.HEALTH.read_text(encoding="utf-8"))
+    assert health["latest_rebuild_failure_reason"] == "SNAPSHOT_NOT_NEWER"
+    assert health["last_verified_block"] == 100
+
+
+def test_publication_accepts_newer_snapshot_at_same_chain_block(paths):
+    now = datetime.now(timezone.utc)
+    previous = _candidate()
+    previous["generated_at"] = (now - timedelta(minutes=2)).isoformat()
+    previous["blockchain_range"] = {"latest_block": 100}
+    publication.SNAPSHOT.write_text(json.dumps(previous), encoding="utf-8")
+    digest = real_accounting_health.snapshot_digest(previous)
+    publication.HEALTH.write_text(json.dumps({
+        "schema_version": 1, "status": "COMPLETE",
+        "snapshot_sha256": digest, "snapshot_generated_at": previous["generated_at"],
+        "last_verified_generated_at": previous["generated_at"], "last_verified_block": 100,
+    }), encoding="utf-8")
+
+    candidate = _candidate()
+    candidate["generated_at"] = (now - timedelta(minutes=1)).isoformat()
+    candidate["blockchain_range"] = {"latest_block": 100}
+    (paths / "candidate_accounting_state.json").write_text(json.dumps(candidate), encoding="utf-8")
+    (paths / "real_accounting_report.json").write_text(
+        json.dumps({"reconciliation_status": "COMPLETE"}), encoding="utf-8"
+    )
+    assert publication.publish("success")
+    snapshot = json.loads(publication.SNAPSHOT.read_text(encoding="utf-8"))
+    assert snapshot["generated_at"] == candidate["generated_at"]
+    assert snapshot["blockchain_range"]["latest_block"] == 100
+
+
 def test_rollout_waits_for_a_fresh_approved_fail_closed_worker():
     now = datetime.now(timezone.utc)
     worker = {"accounting_sync_health_version": 1, "enabled": True, "dry_run": False,

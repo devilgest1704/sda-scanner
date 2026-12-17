@@ -96,6 +96,41 @@ def _existing_verified_state(now):
     }
 
 
+def _snapshot_block(snapshot):
+    value = (snapshot.get("blockchain_range") or {}).get("latest_block")
+    if isinstance(value, bool) or value is None:
+        return None
+    try:
+        return int(value, 0) if isinstance(value, str) else int(value)
+    except (TypeError, ValueError):
+        return None
+
+
+def _candidate_is_newer(candidate, verified):
+    """Reject a complete-looking candidate that would move verified accounting backwards."""
+    if not verified:
+        return True, None
+    digest = snapshot_digest(candidate)
+    if digest == verified.get("snapshot_sha256"):
+        # Exact same verified identity is idempotent; keep the existing bytes.
+        return True, None
+    candidate_at = timestamp(candidate.get("generated_at"))
+    previous_at = timestamp(verified.get("last_verified_generated_at"))
+    if candidate_at is None or previous_at is None:
+        return False, "candidate or previous verified snapshot timestamp is unavailable"
+    if candidate_at <= previous_at:
+        return False, "candidate snapshot timestamp is not newer than the last verified snapshot"
+    candidate_block = _snapshot_block(candidate)
+    previous_block = _snapshot_block({"blockchain_range": {"latest_block": verified.get("last_verified_block")}})
+    if candidate_block is None:
+        return False, "candidate snapshot has no valid latest block identity"
+    if verified.get("last_verified_block") is not None and previous_block is None:
+        return False, "previous verified snapshot block identity is invalid"
+    if previous_block is not None and candidate_block < previous_block:
+        return False, "candidate snapshot block is older than the last verified snapshot"
+    return True, None
+
+
 def _collector_failure():
     """Extract a bounded, credential-safe failure summary from the collector log."""
     try:
@@ -287,20 +322,26 @@ def publish(outcome, now=None):
                 "current_wallet_value_complete", candidate.get("wallet_value_complete")
             )
             if eligible(candidate, report, now):
-                _write(SNAPSHOT, candidate)
-                digest = snapshot_digest(candidate)
-                health.update(
-                    status="COMPLETE",
-                    snapshot_sha256=digest,
-                    snapshot_generated_at=candidate["generated_at"],
-                    last_verified_generated_at=candidate["generated_at"],
-                    last_verified_block=(candidate.get("blockchain_range") or {}).get("latest_block"),
-                    latest_rebuild_status="COMPLETE",
-                    latest_rebuild_failure_reason=None,
-                    latest_rebuild_unresolved_transactions=[],
-                    reason=None,
-                )
-                complete = True
+                monotonic, monotonic_reason = _candidate_is_newer(candidate, verified)
+                if not monotonic:
+                    health["reason"] = monotonic_reason
+                    health["latest_rebuild_failure_reason"] = "SNAPSHOT_NOT_NEWER"
+                else:
+                    digest = snapshot_digest(candidate)
+                    if not verified or digest != verified.get("snapshot_sha256"):
+                        _write(SNAPSHOT, candidate)
+                    health.update(
+                        status="COMPLETE",
+                        snapshot_sha256=digest,
+                        snapshot_generated_at=candidate["generated_at"],
+                        last_verified_generated_at=candidate["generated_at"],
+                        last_verified_block=(candidate.get("blockchain_range") or {}).get("latest_block"),
+                        latest_rebuild_status="COMPLETE",
+                        latest_rebuild_failure_reason=None,
+                        latest_rebuild_unresolved_transactions=[],
+                        reason=None,
+                    )
+                    complete = True
             else:
                 health["reason"] = "candidate accounting snapshot failed completeness validation"
                 if candidate.get("bot_reconciliation_status") != "COMPLETE":

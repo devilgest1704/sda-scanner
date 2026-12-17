@@ -68,11 +68,15 @@ def test_accounting_watchdog_treats_cancellation_state_races_as_safe():
         encoding="utf-8"
     )
     assert "async function readRunSafely(runId)" in workflow
-    assert 'new Set(["queued", "in_progress"])' in workflow
+    assert '["queued", "in_progress"].includes(expectedStatus)' in workflow
+    assert 'before.status !== expectedStatus' in workflow
+    assert 'before.path !== ".github/workflows/real-accounting-readonly.yml"' in workflow
     assert "[404, 409, 422].includes(error.status)" in workflow
+    assert 'final.status === "completed" && final.conclusion === "cancelled"' in workflow
     assert "latest.status" in workflow
     assert "core.info(" in workflow
     assert "cancel-in-progress: false" in workflow
+    assert 'expectedStatus === "queued"' in workflow
 
 
 def test_open_lot_ledger_diagnostics_preserve_both_sides_of_reconciliation():
@@ -779,12 +783,32 @@ def test_explorer_retry_after_http_date_is_supported():
 
 def test_accounting_code_guard_ignores_unrelated_deployment_workflow_changes():
     workflow = Path(".github/workflows/real-accounting-readonly.yml").read_text(encoding="utf-8")
-    guard = next(line for line in workflow.splitlines() if "git diff --name-only HEAD origin/main" in line)
-    assert "'*.py'" in guard
-    assert "'*.sh'" in guard
-    assert "requirements.txt" in guard
-    assert "'*.yml'" not in guard
-    assert "'*.yaml'" not in guard
+    assert 'BASE_SHA="$(git rev-parse HEAD)"' in workflow
+    assert 'git diff --name-only "$BASE_SHA" origin/main -- real_accounting_state.json real_accounting_sync_health.json' in workflow
+    assert 'git diff --name-only "$BASE_SHA" origin/main --' in workflow
+    assert "'*.py'" in workflow
+    assert "'*.sh'" in workflow
+    assert "requirements.txt" in workflow
+    assert ".github/workflows/real-accounting-readonly.yml" in workflow
+    assert "'*.yml'" not in workflow
+    assert "'*.yaml'" not in workflow
+
+
+def test_wallet_assets_is_initialized_before_report_construction():
+    source = inspect.getsource(accounting.main)
+    assert source.index("wallet_assets=wallet_asset_valuations(") < source.index('report={"schema_version":2')
+    assert source.index("bot_active_contracts=") < source.index("wallet_assets=wallet_asset_valuations(")
+
+
+def test_accounting_publication_fails_closed_on_concurrent_checkpoint_changes():
+    workflow = Path(".github/workflows/real-accounting-readonly.yml").read_text(encoding="utf-8")
+    publish_index = workflow.index("- name: Publish accounting sync result")
+    next_step = workflow.find("\\n      - name:", publish_index + 1)
+    publish_block = workflow[publish_index:next_step]
+    assert 'ACCOUNTING_CONFLICTS="$(git diff --name-only "$BASE_SHA" origin/main -- real_accounting_state.json real_accounting_sync_health.json)"' in publish_block
+    assert "refusing to overwrite newer financial state" in publish_block
+    assert "refusing to publish a candidate collected under an older revision" in publish_block
+    assert "for attempt in 1 2 3" in publish_block
 
 
 def test_accounting_publisher_has_bounded_timeout_and_watchdog():
@@ -799,19 +823,25 @@ def test_accounting_publisher_has_bounded_timeout_and_watchdog():
     assert 'GIT_TERMINAL_PROMPT: "0"' in publish_block
     watchdog = Path(".github/workflows/real-accounting-publisher-watchdog.yml").read_text(encoding="utf-8")
     assert 'workflow_id: "real-accounting-readonly.yml"' in watchdog
-    assert 'item.name === "Publish accounting sync result"' in watchdog
-    assert 'item.name === "Wait for approved fail-closed worker"' in watchdog
+    assert 'step.name === "Publish accounting sync result"' in watchdog
+    assert 'step.name === "Wait for approved fail-closed worker"' in watchdog
     assert "async function codeChangedSince(runSha)" in watchdog
     assert "github.rest.repos.compareCommits" in watchdog
     assert "if (!codeOutdated) continue;" in watchdog
-    assert "const cancelStaleGate = codeOutdated" in watchdog
+    assert 'const collectorNotStarted = collector?.status === "pending";' in watchdog
+    assert 'const publisherNotStarted = publisher?.status === "pending";' in watchdog
+    assert "Protecting active authoritative accounting publisher" in watchdog
     assert "if (runSha === mainSha) return false;" in watchdog
-    assert "cancelStaleGate" in watchdog
-    assert "cancelStuckPublisher" in watchdog
+    assert "cancelStuckPublisher" not in watchdog
+    assert "publisherAge > 7 * 60 * 1000" not in watchdog
+    assert 'const collectorNotStarted = collector?.status === "pending";' in watchdog
+    assert 'const publisherNotStarted = publisher?.status === "pending";' in watchdog
+    assert "Protecting active authoritative accounting publisher" in watchdog
+    assert 'cancelWorkflowRunSafely(run.id, reason, "in_progress")' in watchdog
     assert 'status: "queued"' in watchdog
     assert "queuedData.workflow_runs" in watchdog
     assert "5 * 60 * 1000" in watchdog
-    assert "publisherAge > 7 * 60 * 1000" in watchdog
+    assert "publisherAge > 7 * 60 * 1000" not in watchdog
 
 
 def test_accounting_watchdog_ignores_state_only_sha_drift():
@@ -832,14 +862,17 @@ def test_accounting_publisher_watchdog_has_immediate_recovery_triggers():
     assert "[404, 409, 422].includes(error.status)" in watchdog
     assert '"POST /repos/{owner}/{repo}/actions/runs/{run_id}/force-cancel"' in watchdog
     assert "github.request(" in watchdog
-    assert 'before.status === "queued"' in watchdog
+    assert 'expectedStatus === "queued"' in watchdog
     assert "github.rest.actions.getWorkflowRun" in watchdog
     assert "async function readRunSafely(runId)" in watchdog
-    assert "cancellable.has(before.status)" in watchdog
-    assert "cancellable.has(latest.status)" in watchdog
+    assert "before.status !== expectedStatus" in watchdog
+    assert 'final.status === "completed" && final.conclusion === "cancelled"' in watchdog
+    assert 'collector?.status !== "pending" || publisher?.status !== "pending"' in watchdog
     assert "for (let attempt = 1; attempt <= 3; attempt++)" in watchdog
     assert "await new Promise(resolve => setTimeout(resolve, 1000 * attempt))" in watchdog
     assert watchdog.count("cancelWorkflowRunSafely(") >= 3
+    assert "Protecting active authoritative accounting publisher" in watchdog
+    assert "publisherAge" not in watchdog
     assert 'workflow_run:' in watchdog
     assert 'workflows: ["Real bridge unit tests"]' in watchdog
     assert "github.event.workflow_run.event == 'push'" in watchdog

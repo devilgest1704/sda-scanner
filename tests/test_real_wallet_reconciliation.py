@@ -63,10 +63,16 @@ def snapshot(at=None):
         "pagination_exhausted": True,
         "bot_reconciliation_status": "COMPLETE",
         "bot_unresolved_transactions": [],
+        "bot_portfolio_value_complete": True,
+        "bot_portfolio_value_lower_bound": True,
+        "wallet_value_complete": True,
         "validation": {"all_pagination_exhausted": True, "detail_fetch_errors": {},
-                       "router_evidence_verified": True,
+                       "router_evidence_verified": True, "log_fetch_errors": {},
+                       "unmatched_sell_count": 0,
                        "cash_reconciliation_zero": True, "ledger_loaded": True,
-                       "open_positions_valued": True},
+                       "native_balance_verified": True,
+                       "open_positions_valued": True,
+                       "wallet_balances_verified": True},
         "blockchain_range": {"latest_timestamp": at.isoformat()},
         "buy_transactions": [{
             "tx": TX, "contract": TOKEN, "symbol": "RIDE",
@@ -356,15 +362,22 @@ def test_restart_reloads_manual_buy_without_duplicate(tmp_path, monkeypatch):
 
 
 
-def test_missing_open_position_price_data_fails_closed(tmp_path, monkeypatch):
+def test_missing_open_position_price_data_keeps_buy_degraded_without_rejecting_bot_accounting(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     data = snapshot()
     data["validation"]["open_positions_valued"] = False
+    data["bot_portfolio_value_complete"] = False
+    data["bot_portfolio_value_lower_bound"] = True
     path = tmp_path / "real_accounting_state.json"
     path.write_text(json.dumps(data))
-    result = reconciliation.reconcile_manual_buys(FakeTrader(), snapshot_path=path)
+    trader = FakeTrader()
+    result = reconciliation.reconcile_manual_buys(trader, snapshot_path=path)
     assert result["ok"] is False
-    assert "lack safe price data" in result["syncError"]
+    assert result["syncStatus"] == "DEGRADED"
+    assert "BOT valuation partial" in result["syncError"]
+    assert result["lastSuccessfulWalletSync"] == result["lastSyncAttemptAt"]
+    assert trader.state["lastBlockchainSnapshotSha256"] == real_accounting_health.snapshot_digest(data)
+    assert trader.state["positions"][TOKEN]["source"] == "MANUAL"
 
 
 
@@ -511,3 +524,89 @@ def test_worker_accepts_last_verified_snapshot_while_rebuild_is_in_progress(tmp_
     assert result["syncStatus"] == "FRESH"
     assert len(result["imported"]) == 1
     assert trader.state["positions"][TOKEN]["sellManagementEnabled"] is True
+
+
+def test_full_wallet_valuation_incomplete_does_not_block_complete_bot_sync(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    source = snapshot()
+    source["wallet_value_complete"] = False
+    source["full_wallet_reconciliation_status"] = "INCOMPLETE"
+    source["validation"]["wallet_balances_verified"] = False
+    path = tmp_path / "real_accounting_state.json"
+    path.write_text(json.dumps(source), encoding="utf-8")
+    trader = FakeTrader()
+    result = reconciliation.reconcile_manual_buys(trader, snapshot_path=path)
+    assert result["ok"] is True
+    assert result["syncStatus"] == "FRESH"
+    assert len(result["imported"]) == 1
+    assert trader.state["lastBlockchainSnapshotSha256"] == real_accounting_health.snapshot_digest(source)
+
+
+def test_partial_bot_valuation_consumes_verified_snapshot_but_keeps_buy_degraded(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    source = snapshot()
+    source["bot_portfolio_value_complete"] = False
+    source["bot_portfolio_value_lower_bound"] = True
+    source["wallet_value_complete"] = False
+    source["full_wallet_reconciliation_status"] = "INCOMPLETE"
+    source["validation"]["open_positions_valued"] = False
+    source["validation"]["wallet_balances_verified"] = False
+    path = tmp_path / "real_accounting_state.json"
+    path.write_text(json.dumps(source), encoding="utf-8")
+    trader = FakeTrader()
+    result = reconciliation.reconcile_manual_buys(trader, snapshot_path=path)
+    assert result["ok"] is False
+    assert result["syncStatus"] == "DEGRADED"
+    assert "BOT valuation partial" in result["syncError"]
+    assert result["lastSuccessfulWalletSync"] == result["lastSyncAttemptAt"]
+    assert trader.state["lastBlockchainSnapshotGeneratedAt"] == source["generated_at"]
+    assert trader.state["lastBlockchainSnapshotSha256"] == real_accounting_health.snapshot_digest(source)
+    assert trader.state["positions"][TOKEN]["source"] == "MANUAL"
+    assert trader.saved == 1
+
+
+def test_unverified_bot_balance_lower_bound_still_fails_closed(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    source = snapshot()
+    source["bot_portfolio_value_lower_bound"] = False
+    path = tmp_path / "real_accounting_state.json"
+    path.write_text(json.dumps(source), encoding="utf-8")
+    trader = FakeTrader()
+    result = reconciliation.reconcile_manual_buys(trader, snapshot_path=path)
+    assert result["ok"] is False
+    assert result["syncStatus"] == "FAILED"
+    assert "verified BOT wallet-balance lower bound missing" in result["syncError"]
+    assert trader.state["positions"] == {}
+    assert trader.saved == 0
+
+
+def test_missing_router_logs_block_bot_snapshot_consumption(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    source = snapshot()
+    source["validation"]["log_fetch_errors"] = {"0x" + "1" * 64: "HTTP 429"}
+    path = tmp_path / "real_accounting_state.json"
+    path.write_text(json.dumps(source), encoding="utf-8")
+    trader = FakeTrader()
+    result = reconciliation.reconcile_manual_buys(trader, snapshot_path=path)
+    assert result["ok"] is False
+    assert result["syncStatus"] == "FAILED"
+    assert "blockchain transaction log evidence incomplete" in result["syncError"]
+    assert trader.state["positions"] == {}
+    assert trader.saved == 0
+
+
+def test_unmatched_bot_sell_blocks_bot_snapshot_consumption(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    source = snapshot()
+    source["validation"]["unmatched_sell_count"] = 1
+    path = tmp_path / "real_accounting_state.json"
+    path.write_text(json.dumps(source), encoding="utf-8")
+    trader = FakeTrader()
+    result = reconciliation.reconcile_manual_buys(trader, snapshot_path=path)
+    assert result["ok"] is False
+    assert result["syncStatus"] == "FAILED"
+    assert "unmatched SELL transactions" in result["syncError"]
+    assert trader.state["positions"] == {}
+    assert trader.saved == 0
+
+
