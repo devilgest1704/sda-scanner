@@ -146,6 +146,9 @@ def isolated_views(monkeypatch):
 
     monkeypatch.setattr(requests.Session, "request", unexpected_http)
     monkeypatch.setattr(rb, "_remote_json", lambda _dashboard, _path: {})
+    monkeypatch.setattr(views, "_fetch_wallet_snapshot", lambda: {
+        "native_sda": None, "holdings": [], "token_balances_loaded": False,
+        "token_balance_parse_errors": 0, "errors": ["test snapshot unavailable"]})
     views.clear_cache()
     yield
     views.clear_cache()
@@ -267,6 +270,46 @@ def test_cached_telegram_values_are_labeled_stale_when_sync_degrades(portfolio_d
     assert "REAL capacity: UNVERIFIED" in text
     assert "REAL positions: 9/10 (unverified)" in text
     assert state["generated_at"] in text
+
+
+def test_live_full_wallet_remains_visible_when_bot_accounting_is_stale(portfolio_dashboard, monkeypatch):
+    state=portfolio_dashboard.load("real_accounting_state.json",{})
+    state["generated_at"]=(datetime.now(timezone.utc)-timedelta(hours=1)).isoformat()
+    health={"schema_version":1,"status":"DEGRADED",
+        "updated_at":state["generated_at"],
+        "snapshot_generated_at":state["generated_at"],
+        "snapshot_sha256":real_accounting_health.snapshot_digest(state),
+        "bot_reconciliation_status":"COMPLETE",
+        "full_wallet_reconciliation_status":"INCOMPLETE",
+        "latest_rebuild_status":"IN_PROGRESS"}
+    monkeypatch.setattr(rb,"_remote_json",lambda _dashboard,_path:health)
+    values=[("GLNS",29.66),("DBI",29.64),("AIR",29.57),("BINV",29.32),
+            ("VPA",29.07),("IX",25.63),("TKWF",25.01),("PINE",24.27),
+            ("IDM",16.67),("VLCP",14.80)]
+    holdings=[{"address":"0x"+f"{i+100:040x}","symbol":symbol,"amount":1,
+        "market_value_sda":value,"price_stale":False,"price_age_seconds":0}
+        for i,(symbol,value) in enumerate(values)]
+    holdings.append({"address":views._WSDA,"symbol":"WSDA","amount":0.8423,
+        "market_value_sda":0.8423,"price_stale":False,"price_age_seconds":0})
+    holdings.extend({"address":"0x"+f"{i+200:040x}","symbol":symbol,"amount":1,
+        "market_value_sda":None,"price_stale":True,"price_age_seconds":None}
+        for i,symbol in enumerate(("UNPRICED_A","UNPRICED_B","UNPRICED_C")))
+    monkeypatch.setattr(views,"_fetch_wallet_snapshot",lambda:{
+        "wallet_address":rb.BOT_WALLET_ADDRESS,"native_sda":247.5238,
+        "token_balances_loaded":True,"token_balance_parse_errors":0,
+        "holdings":holdings})
+    data=views._build_dashboard_data(portfolio_dashboard)
+    rendered=views._main_text(data)
+    assert data["accounting_current"] is False
+    assert data["live_wallet_lower_bound"] is True
+    assert data["live_wallet_complete"] is False
+    assert "FULL WALLET: ≥502.01 SDA (live lower bound; 3 unpriced)" in rendered
+    assert "Native SDA: 247.52 SDA" in rendered
+    assert "WSDA: 0.84 SDA" in rendered
+    assert "Tokeny: 253.64 SDA (priced subtotal)" in rendered
+    assert "BOT PnL: N/A" in rendered
+    assert "Realized: +32.56 SDA" in rendered
+    assert "REAL capacity: UNVERIFIED" in rendered
 
 
 def test_main_menu_uses_bot_pnl_and_wallet_total_separately(built_data):

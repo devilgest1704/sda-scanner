@@ -373,6 +373,16 @@ def _build_dashboard_data(dashboard):
         if isinstance(trade,dict) and str(trade.get("action") or "").upper() in {"BUY","MANUAL_BUY","BUY_RECONCILED"}
     } if isinstance(runtime_state,dict) else set()
     snapshot=_tracked_wallet_snapshot(accounting,dashboard)
+    # FULL WALLET is an independent, read-only live balance/market scope. Do not
+    # suppress it merely because the bot FIFO accounting snapshot is stale.
+    live_wallet_scope={}
+    if not accounting_current:
+        try:
+            live_wallet_snapshot=_fetch_wallet_snapshot()
+            live_wallet_scope=rb._live_wallet_scope(live_wallet_snapshot)
+        except Exception as exc:
+            _log(f"Live FULL WALLET snapshot unavailable: {type(exc).__name__}: {str(exc)[:160]}")
+            live_wallet_scope={}
     holdings=snapshot.get("holdings") if isinstance(snapshot.get("holdings"),list) else []
     live_holdings_by_address={str(item.get("address") or "").lower():item
         for item in holdings if isinstance(item,dict) and item.get("address")}
@@ -587,6 +597,14 @@ def _build_dashboard_data(dashboard):
         "portfolio_token_value":portfolio_token_value,"portfolio_missing_contracts":[],
         "portfolio_unpriced_assets":bot_unpriced,"portfolio_unpriced_count":len(bot_unpriced),
         "full_wallet_value":full_wallet_value,"full_wallet_complete":full_wallet_complete,
+        "live_wallet_value":rb._finite_number(live_wallet_scope.get("value_sda")),
+        "live_wallet_complete":live_wallet_scope.get("complete") is True,
+        "live_wallet_lower_bound":live_wallet_scope.get("lower_bound") is True,
+        "live_wallet_native_sda":rb._finite_number(live_wallet_scope.get("native_sda")),
+        "live_wallet_wsda":rb._finite_number(live_wallet_scope.get("wsda")),
+        "live_wallet_token_value_sda":rb._finite_number(live_wallet_scope.get("token_value_sda")),
+        "live_wallet_balances_complete":live_wallet_scope.get("balances_complete") is True,
+        "live_wallet_unpriced_tokens":list(live_wallet_scope.get("unpriced_tokens") or []),
         "full_wallet_lower_bound":bool(accounting_current and valuation_method_verified
              and accounting.get("wallet_value_lower_bound") is True),
         "bot_portfolio_lower_bound":bool(accounting_current and valuation_method_verified
@@ -714,6 +732,19 @@ def _main_text(data):
         return "PARTIAL / UNVERIFIED"
     full_wallet=scoped_value(data.get("full_wallet_value"),data.get("full_wallet_complete"),
                              data.get("full_wallet_lower_bound"))
+    live_wallet_available=not data.get("accounting_current") and any(
+        data.get(key) is not None for key in ("live_wallet_native_sda","live_wallet_wsda",
+            "live_wallet_value","live_wallet_token_value_sda"))
+    if live_wallet_available:
+        live_total=data.get("live_wallet_value")
+        unpriced_tokens=data.get("live_wallet_unpriced_tokens") or []
+        if live_total is not None and data.get("live_wallet_complete"):
+            full_wallet=f"{live_total:.2f} SDA (live estimate)"
+        elif live_total is not None and data.get("live_wallet_lower_bound"):
+            suffix=f"; {len(unpriced_tokens)} unpriced" if unpriced_tokens else ""
+            full_wallet=f"≥{live_total:.2f} SDA (live lower bound{suffix})"
+        else:
+            full_wallet="PARTIAL / UNVERIFIED"
     bot_portfolio=scoped_value(data.get("portfolio_value"),data.get("portfolio_complete"),
                                data.get("bot_portfolio_lower_bound"))
     full_unpriced=int(data.get("full_wallet_unpriced_count") or 0)
@@ -731,8 +762,12 @@ def _main_text(data):
         f"🧾 BOT accounting: {accounting_label}",
         f"🌐 FULL WALLET: {full_wallet}",
         f"🤖 BOT PORTFOLIO: {bot_portfolio}",
-        f"💵 Native SDA: {_fmt(data.get('native_sda'))} SDA",
-        f"🪙 WSDA: {_fmt(data.get('wsda_balance_sda'))} SDA",
+        f"💵 Native SDA: {_fmt(data.get('live_wallet_native_sda') if live_wallet_available else data.get('native_sda'))} SDA",
+        f"🪙 WSDA: {_fmt(data.get('live_wallet_wsda') if live_wallet_available else data.get('wsda_balance_sda'))} SDA",
+        (f"📦 Tokeny: {_fmt(data.get('live_wallet_token_value_sda'))} SDA"
+         + (" (priced subtotal)" if not data.get("live_wallet_complete") else ""))
+        if live_wallet_available and data.get("live_wallet_balances_complete") else
+        ("📦 Tokeny: N/A (wallet balances unavailable)" if live_wallet_available else None),
         f"📈 BOT PnL: {total}" if data.get("total_pnl") is not None else "📈 BOT PnL: N/A",
         f"   Realized: {realized} • Unrealized: {open_pnl}",
         f"📦 REAL positions: {len(data.get('positions') or [])}/{int(data.get('max_positions') or 10)} "
@@ -746,6 +781,7 @@ def _main_text(data):
         lines.insert(4,f"🧭 BOT PORTFOLIO MARK: ≈{_fmt(data.get('portfolio_mark_value'))} SDA (indicative)")
     if data.get("open_pnl_mark") is not None and data.get("open_pnl") is None:
         lines.insert(8,f"   Indicative open PnL: {_fmt(data.get('open_pnl_mark'),signed=True)} SDA")
+    lines=[line for line in lines if line is not None]
     return "\n".join(lines)
 
 def _portfolio_text(data):
