@@ -167,10 +167,11 @@ def wallet_asset_valuations(priced, open_contracts, ledger_contracts, wsda, retr
             "balance_verified":balance_verified,"decimals_verified":decimals_verified,
             "category":category,"valuation_status":status,
             "price_sda":str(price) if price is not None else None,
-            "price_timestamp":retrieved_at if status=="VERIFIED" else None,
+            "price_timestamp":(holding.get("exit_quote_timestamp") or retrieved_at) if status=="VERIFIED" else None,
             "price_source":source,
             "spot_mark_price_sda":str(holding.get("spot_price_sda")) if holding.get("spot_price_sda") is not None else None,
             "spot_mark_value_sda":str(holding.get("spot_value_sda")) if holding.get("spot_value_sda") is not None else None,
+            "spot_mark_timestamp":holding.get("spot_quote_timestamp") if holding.get("spot_value_sda") is not None else None,
             "spot_mark_source":"PinetSwap 1 SDA BUY-side reference eth_call" if holding.get("spot_value_sda") is not None else None,
             "fee_tier":holding.get("exit_quote_fee"),
             "value_sda":str(value) if value is not None else None,
@@ -1001,21 +1002,25 @@ def main():
                 "exit_quote_fee":None,"exit_quote_error":None}); return h
         pref=fee_by_token.get(h["contract"])
         bq=quote(WSDA,h["contract"],10**18,10**18,pref)
+        spot_quote_timestamp=datetime.now(timezone.utc).isoformat()
         if bq["amount_out_raw"]:
             out=dec(bq["amount_out_raw"],h["decimals"])
             price=Decimal(1)/out if out>0 else None
             h.update({"spot_price_sda":float(price) if price else None,
                 "spot_value_sda":float(Decimal(h["quantity"])*price) if price else None,
+                "spot_quote_timestamp":spot_quote_timestamp,
                 "buy_quote_fee":bq["fee"],"buy_quote_error":None})
         else:
-            h.update({"spot_price_sda":None,"spot_value_sda":None,"buy_quote_fee":None,
+            h.update({"spot_price_sda":None,"spot_value_sda":None,
+                "spot_quote_timestamp":spot_quote_timestamp,"buy_quote_fee":None,
                 "buy_quote_error":bq["error"]})
         # Full-balance SELL quote, not a 1 SDA BUY mark, defines wallet value.
         amount=int(h["amount_raw"])
         if amount>0:
             sq=quote(h["contract"],WSDA,amount,0,pref)
             h.update({"exit_quote_sda":str(dec(sq["amount_out_raw"],18)) if sq["amount_out_raw"] else None,
-                "exit_quote_fee":sq["fee"],"exit_quote_error":sq["error"]})
+                "exit_quote_fee":sq["fee"],"exit_quote_error":sq["error"],
+                "exit_quote_timestamp":datetime.now(timezone.utc).isoformat()})
         else:
             h.update({"exit_quote_sda":"0","exit_quote_fee":None,"exit_quote_error":None})
         return h
