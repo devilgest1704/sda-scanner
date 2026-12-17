@@ -1,18 +1,18 @@
 {
   "mode": "READ_ONLY_PAPER_NO_BUY_DIAGNOSTIC",
-  "checked_at": "2026-12-17T19:34:07.755117+00:00",
+  "checked_at": "2026-12-17T19:39:23.332967+00:00",
   "market": {
     "status": "OK",
-    "market_at": "2026-12-17T19:33:13.781206+00:00",
-    "tokens": 192,
-    "quotes_last_5m": 1,
-    "quotes_last_15m": 8,
-    "quotes_last_60m": 41,
+    "market_at": "2026-12-17T19:38:32.393244+00:00",
+    "tokens": 193,
+    "quotes_last_5m": 5,
+    "quotes_last_15m": 11,
+    "quotes_last_60m": 42,
     "fresh_with_8_trades_1h": 1,
-    "fresh_with_12_trades_1h": 0,
-    "fresh_m15_ge_1_5pct": 0,
-    "fresh_m15_ge_1_5pct_and_8_trades": 0,
-    "fresh_m15_ge_1_5pct_8_trades_and_net_flow_200": 0
+    "fresh_with_12_trades_1h": 1,
+    "fresh_m15_ge_1_5pct": 2,
+    "fresh_m15_ge_1_5pct_and_8_trades": 1,
+    "fresh_m15_ge_1_5pct_8_trades_and_net_flow_200": 1
   },
   "paper_loss_circuit": {
     "paper_only": true,
@@ -32,11 +32,11 @@
   "last_paper_close_at": "2026-12-17T09:45:45.976449+00:00",
   "funnel": {
     "status": "CURRENT",
-    "at": "2026-12-17T19:34:03.007924+00:00",
+    "at": "2026-12-17T19:39:18.442741+00:00",
     "age_minutes": 0.1,
     "aligned_to_market": true,
-    "tokens_scored": 192,
-    "fresh_tokens": 8,
+    "tokens_scored": 193,
+    "fresh_tokens": 10,
     "champion_ready": 0,
     "shadow_ready": 0,
     "sampled_rows": 40,
@@ -46,25 +46,27 @@
     },
     "sampled_rejections": {
       "temporal_recovery": 40,
-      "v31_age": 39,
-      "quote_continuity": 39,
-      "v31_activity": 35,
-      "late_spike": 3,
-      "price_flow": 3
+      "quote_continuity": 37,
+      "v31_age": 37,
+      "v31_activity": 34,
+      "late_spike": 5,
+      "price_flow": 4
     },
     "fresh_rejections": {
-      "temporal_recovery": 8,
+      "temporal_recovery": 10,
       "quote_continuity": 7,
+      "v31_activity": 7,
       "v31_age": 7,
-      "v31_activity": 4
+      "late_spike": 2,
+      "price_flow": 1
     },
     "temporal_lane_rejections": {
       "temporal_recovery": {
         "stale_or_invalid_current_quote": 7,
-        "single_quote_swing_filters_insufficient": 1
+        "single_quote_swing_filters_insufficient": 3
       },
       "confirmed_continuation": {
-        "missing_reason": 8
+        "missing_reason": 10
       }
     },
     "temporal_lane_ready": {
@@ -75,18 +77,32 @@
     "would_buy_if_only_loss_circuit_cleared": false,
     "top_near_ready": [
       {
-        "address": "0xe91cac00c1092611eb598b284a87a623a35af9b7",
-        "symbol": "RIDE",
-        "score": 43.2,
-        "quality": 38.8,
-        "impulse": 4.4,
+        "address": "0xabbddee5623d422e7317a0bac2a3d9a68252de2b",
+        "symbol": "Launch",
+        "score": 76.4,
+        "quality": 75.7,
+        "impulse": 0.8,
         "phase": "WATCH",
-        "data_age_sec": 282.9,
+        "data_age_sec": 102.3,
+        "gates": [
+          "temporal_recovery",
+          "late_spike"
+        ],
+        "reason": "WATCH / temporal_recovery; late_spike: single_quote_swing_filters_insufficient / "
+      },
+      {
+        "address": "0x013eb10649de41a73d8cc7a95bd972dbe60dec8d",
+        "symbol": "SUDAIS",
+        "score": 7.1,
+        "quality": 7.1,
+        "impulse": 0.0,
+        "phase": "NO",
+        "data_age_sec": 130.3,
         "gates": [
           "temporal_recovery",
           "v31_activity"
         ],
-        "reason": "WATCH / temporal_recovery; v31_activity: single_quote_swing_filters_insufficient / "
+        "reason": "NO / temporal_recovery; v31_activity: single_quote_swing_filters_insufficient / "
       },
       {
         "address": "0x0914bf761af71f4a39dce0e9ce71b7ed96c457e3",
@@ -95,7 +111,7 @@
         "quality": 19.0,
         "impulse": 0.0,
         "phase": "NO",
-        "data_age_sec": 432.8,
+        "data_age_sec": 748.3,
         "gates": [
           "temporal_recovery",
           "v31_age",
@@ -110,7 +126,7 @@
         "quality": 19.0,
         "impulse": 0.0,
         "phase": "NO",
-        "data_age_sec": 432.9,
+        "data_age_sec": 748.3,
         "gates": [
           "temporal_recovery",
           "v31_age",
@@ -119,31 +135,17 @@
         "reason": "quote_continuity: stale_or_invalid_current_quote"
       },
       {
-        "address": "0xe9d82898c3cc398209eeba10e806e94c480d22ba",
-        "symbol": "AFRA",
-        "score": 18.0,
-        "quality": 18.0,
-        "impulse": 0.0,
-        "phase": "NO",
-        "data_age_sec": 586.8,
+        "address": "0xe91cac00c1092611eb598b284a87a623a35af9b7",
+        "symbol": "RIDE",
+        "score": 43.2,
+        "quality": 38.8,
+        "impulse": 4.4,
+        "phase": "WATCH",
+        "data_age_sec": 598.3,
         "gates": [
           "temporal_recovery",
           "v31_age",
-          "quote_continuity"
-        ],
-        "reason": "quote_continuity: stale_or_invalid_current_quote"
-      },
-      {
-        "address": "0xa082db3d32368fa4df443b17e092b790530b64e0",
-        "symbol": "PINE",
-        "score": 14.6,
-        "quality": 14.6,
-        "impulse": 0.0,
-        "phase": "NO",
-        "data_age_sec": 770.9,
-        "gates": [
-          "temporal_recovery",
-          "v31_age",
+          "v31_activity",
           "quote_continuity"
         ],
         "reason": "quote_continuity: stale_or_invalid_current_quote"
