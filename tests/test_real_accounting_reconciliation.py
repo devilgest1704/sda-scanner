@@ -9,6 +9,8 @@ import requests
 from scripts import rebuild_real_accounting as accounting
 from scripts.rebuild_real_accounting import (
     allocate_open_lot_value,
+    active_open_contracts_from_lots,
+    open_lot_ledger_diagnostics,
     consume_fifo_lots,
     router_buy_calldata_matches,
     native_cash_expected,
@@ -16,6 +18,28 @@ from scripts.rebuild_real_accounting import (
     wsda_external_in_for_transaction,
 )
 
+
+
+def test_active_open_contracts_are_defined_for_ledger_reconciliation():
+    meaningful="0x"+"A"*40
+    dust="0x"+"B"*40
+    lots=[
+        {"contract":meaningful,"quantity":"1"},
+        {"contract":dust,"quantity":str(accounting.DUST_TOKEN_QUANTITY/Decimal("2"))},
+    ]
+    assert active_open_contracts_from_lots(lots)=={meaningful.lower()}
+
+
+def test_open_lot_ledger_diagnostics_preserve_both_sides_of_reconciliation():
+    ledger={"0x"+"A"*40,"0x"+"B"*40}
+    lots=[
+        {"contract":"0x"+"A"*40,"quantity":"1"},
+        {"contract":"0x"+"C"*40,"quantity":"2"},
+    ]
+    assert open_lot_ledger_diagnostics(ledger,lots)=={
+        "ledger_positions_without_meaningful_open_lot":["0x"+"b"*40],
+        "blockchain_open_lots_missing_from_ledger":["0x"+"c"*40],
+    }
 
 def test_router_log_null_is_unresolved_after_bounded_retries(monkeypatch):
     calls = []

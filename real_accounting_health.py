@@ -25,14 +25,37 @@ def timestamp(value):
         return None
 
 
+def _valid_hex(value, length):
+    if not isinstance(value, str) or len(value) != length:
+        return False
+    try:
+        int(value, 16)
+    except ValueError:
+        return False
+    return True
+
+
 def worker_ready(status, now, max_age=900):
     if not isinstance(status, dict):
         return False
     heartbeat = timestamp(status.get("lastWorkerHeartbeat"))
+    approval = status.get("worker_code_approval")
+    pinned_last_approved = (
+        isinstance(approval, str)
+        and approval.startswith("PINNED_TO_LAST_APPROVED")
+        and _valid_hex(status.get("worker_code_sha"), 40)
+        and _valid_hex(status.get("worker_head_sha"), 40)
+        and _valid_hex(status.get("worker_pinned_fingerprint"), 64)
+        and str(status.get("worker_run_id") or "").isdigit()
+        and status.get("code_drift") == []
+    )
+    # A worker pinned to the last CI-approved code remains safe while wallet
+    # sync is degraded: BUY stays fail-closed, and the read-only collector
+    # must be allowed to rebuild the snapshot that restores wallet sync.
     return bool(
         status.get("accounting_sync_health_version") == 1
         and status.get("enabled") is True and status.get("dry_run") is False
-        and status.get("worker_code_approval") == "APPROVED"
+        and (approval == "APPROVED" or pinned_last_approved)
         and status.get("code_integrity") == "OK"
         and status.get("worker_code_sha")
         and heartbeat is not None

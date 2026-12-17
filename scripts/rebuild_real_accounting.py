@@ -78,6 +78,21 @@ def verify_token_balance(contract, wallet, explorer_raw, explorer_decimals):
     }
 
 
+def active_open_contracts_from_lots(open_lots):
+    """Contracts with a meaningful blockchain open lot, used for ledger reconciliation."""
+    return {str(x["contract"]).lower() for x in open_lots
+            if Decimal(str(x["quantity"]))>DUST_TOKEN_QUANTITY}
+
+
+def open_lot_ledger_diagnostics(ledger_contracts, open_lots):
+    ledger_contracts={str(x).lower() for x in ledger_contracts}
+    active_open_contracts=active_open_contracts_from_lots(open_lots)
+    return {
+        "ledger_positions_without_meaningful_open_lot":sorted(ledger_contracts-active_open_contracts),
+        "blockchain_open_lots_missing_from_ledger":sorted(active_open_contracts-ledger_contracts),
+    }
+
+
 def wallet_asset_valuations(priced, open_contracts, ledger_contracts, wsda, retrieved_at):
     """Value assets from verified balances and full-balance executable SELL quotes."""
     assets=[]
@@ -1164,6 +1179,7 @@ def main():
         else: manual_unmatched.append(m)
     matched_manual_hashes={x["matched_sell_tx"] for x in manual_matches}
     ledger_contracts={str(k).lower() for k in ledger_positions}
+    open_lot_diagnostics=open_lot_ledger_diagnostics(ledger_contracts,open_lots)
     historical_buys=sorted(r["hash"] for r in records if r["action"]=="BUY" and ledger_start and str(r["timestamp"])<ledger_start)
     historical_sells=sorted(r["hash"] for r in records if r["action"]=="SELL" and ledger_start and str(r["timestamp"])<ledger_start)
     discrepancies={
@@ -1175,8 +1191,8 @@ def main():
         "manual_sells_without_tx_unmatched":manual_unmatched,
         "historical_onchain_buys_before_ledger_start":historical_buys,
         "historical_onchain_sells_before_ledger_start":historical_sells,
-        "ledger_positions_without_meaningful_open_lot":sorted(ledger_contracts-active_open_contracts),
-        "blockchain_open_lots_missing_from_ledger":sorted(active_open_contracts-ledger_contracts),
+        "ledger_positions_without_meaningful_open_lot":open_lot_diagnostics["ledger_positions_without_meaningful_open_lot"],
+        "blockchain_open_lots_missing_from_ledger":open_lot_diagnostics["blockchain_open_lots_missing_from_ledger"],
         "ledger_start_timestamp":ledger_start or None,
         "ledger_fetch_error":ledger_error
     }

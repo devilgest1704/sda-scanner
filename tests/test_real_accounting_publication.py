@@ -80,6 +80,27 @@ def test_rollout_waits_for_a_fresh_approved_fail_closed_worker():
         assert not real_accounting_health.worker_ready({**worker, **changed}, now)
 
 
+def test_rollout_accepts_pinned_last_approved_worker_when_wallet_sync_is_failed():
+    now=datetime.now(timezone.utc)
+    worker={
+        "accounting_sync_health_version":1,"enabled":True,"dry_run":False,
+        "worker_code_approval":"PINNED_TO_LAST_APPROVED (main code PENDING)",
+        "code_integrity":"OK","worker_code_sha":"a"*40,"worker_head_sha":"b"*40,
+        "worker_pinned_fingerprint":"c"*64,"worker_run_id":"50011039387",
+        "code_drift":[],"lastWorkerHeartbeat":now.isoformat(),
+        "syncStatus":"FAILED","worker_health":"BUY_DATA_DEGRADED",
+    }
+    assert real_accounting_health.worker_ready(worker,now)
+    for changed in (
+        {"worker_pinned_fingerprint":None},
+        {"worker_run_id":"not-a-run"},
+        {"worker_head_sha":"invalid"},
+        {"code_drift":["unexpected.py"]},
+        {"code_integrity":"CODE_SHA_DRIFT"},
+    ):
+        assert not real_accounting_health.worker_ready({**worker,**changed},now)
+
+
 
 def test_incomplete_rebuild_preserves_last_verified_metadata_and_writes_diagnostics(paths, monkeypatch):
     snapshot = _candidate()
