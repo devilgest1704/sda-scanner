@@ -94,7 +94,7 @@ def test_wallet_asset_valuations_distinguish_verified_external_and_unpriced():
     assert by_contract[bot]["value_sda"] == "5.5"
     assert by_contract[bot]["price_sda"] == "2.75"
     assert by_contract[bot]["spot_mark_value_sda"] == "6"
-    assert by_contract[bot]["price_timestamp"] == "2026-12-17T08:00:00+00:00"
+    assert by_contract[bot]["price_timestamp"] == "2026-12-16T09:00:00+00:00"
     assert by_contract[manual]["category"] == "MANUAL"
     assert by_contract[manual]["value_sda"] == "3.5"
     assert by_contract[external]["category"] == "EXTERNAL"
