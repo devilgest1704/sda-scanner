@@ -169,7 +169,8 @@ def portfolio_dashboard(monkeypatch):
         "bot_reconciliation_status":"COMPLETE","full_wallet_reconciliation_status":"INCOMPLETE",
         "wallet_value_complete":False}
     monkeypatch.setattr(rb,"_remote_json",lambda _d,_path:health)
-    worker_status = {"enabled": True, "dry_run": False, "real_sell_protection": "ACTIVE",
+    worker_status = {"enabled": True, "dry_run": False, "syncStatus": "FRESH",
+                     "real_sell_protection": "ACTIVE",
                      "real_positions_evaluated": len(state["open_positions"]),
                      "real_positions_total": len(state["open_positions"])}
     monkeypatch.setattr(rb, "_load_worker_status", lambda _d: dict(worker_status))
@@ -819,6 +820,17 @@ def test_accounting_status_distinguishes_stale_and_unverified_blockchain_sync():
     })
     assert "Blockchain sync: STALE" in stale
     assert "Blockchain sync: INCOMPLETE" in unverified
+
+
+def test_blockchain_sync_uses_worker_freshness_and_shows_accounting_snapshot_separately():
+    lines = views.accounting_status_lines({
+        "accounting_current": True,
+        "accounting_verified": True,
+        "accounting_last_verified_generated_at": "2026-12-17T15:00:00+00:00",
+        "worker": {"syncStatus": "FAILED"},
+    })
+    assert "Blockchain sync: INCOMPLETE" in lines
+    assert "Accounting snapshot: FRESH" in lines
 
 
 def test_stale_snapshot_does_not_relabel_last_verified_open_pnl_as_current_when_a_position_mark_is_missing():
