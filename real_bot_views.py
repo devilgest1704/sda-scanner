@@ -470,6 +470,23 @@ def _build_dashboard_data(dashboard):
     realized_pnl=float(pnl_model["realized"])
     best=stats.get("best_trade") if isinstance(stats.get("best_trade"),dict) else {}
     worst=stats.get("worst_trade") if isinstance(stats.get("worst_trade"),dict) else {}
+    worker_sell_flag=str((worker or {}).get("real_sell_protection") or "UNKNOWN").upper()
+    try:
+        worker_sell_evaluated=int((worker or {}).get("real_positions_evaluated"))
+        worker_sell_total=int((worker or {}).get("real_positions_total"))
+    except (TypeError, ValueError, OverflowError):
+        worker_sell_evaluated=worker_sell_total=0
+    sell_strategy_ready=(isinstance(runtime_state,dict)
+        and runtime_state.get("sell_strategy_version")=="swing_v2"
+        and runtime_state.get("sell_strategy_migration_complete") is True)
+    if not sell_strategy_ready:
+        real_sell_status="UNVERIFIED"
+    elif worker_sell_flag in {"FAILING","DEGRADED"}:
+        real_sell_status="DEGRADED"
+    elif worker_sell_flag=="ACTIVE" and worker_sell_total>0 and worker_sell_evaluated==worker_sell_total:
+        real_sell_status="ACTIVE"
+    else:
+        real_sell_status="UNVERIFIED"
     data={"source":"blockchain_fifo","load_error":None,"worker":worker,
         "worker_status":rb._status(worker),"state":accounting,"snapshot":snapshot,
         "positions":positions,"buy_records":buy_records,"sell_records":sell_records,
@@ -518,9 +535,7 @@ def _build_dashboard_data(dashboard):
         "real_positions_verified":real_positions_verified,
         "capacity_status":("POSITION LIMIT" if real_positions_verified
             and len(positions)>=int((worker or {}).get("real_max_open_positions") or 10) else "UNVERIFIED"),
-        "real_sell_status":("ACTIVE" if isinstance(runtime_state,dict)
-            and runtime_state.get("sell_strategy_version")=="swing_v2"
-            and runtime_state.get("sell_strategy_migration_complete") is True else "UNVERIFIED"),
+        "real_sell_status":real_sell_status,
         "accounting_verified":verified,"accounting_current":accounting_current,
         "accounting_generated_at":accounting.get("generated_at"),
         "accounting_last_verified_generated_at":accounting_health.get("last_verified_generated_at"),
