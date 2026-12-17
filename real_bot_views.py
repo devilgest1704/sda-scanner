@@ -347,6 +347,8 @@ def _build_dashboard_data(dashboard):
         for trade in (runtime_state.get("trades") or [])
         if isinstance(trade,dict) and str(trade.get("action") or "").upper() in {"BUY","MANUAL_BUY","BUY_RECONCILED"}
     } if isinstance(runtime_state,dict) else set()
+    snapshot=_tracked_wallet_snapshot(accounting,dashboard)
+    holdings=snapshot.get("holdings") if isinstance(snapshot.get("holdings"),list) else []
     accounting_valuation=accounting.get("wallet_valuation")
     accounting_valuation=accounting_valuation if isinstance(accounting_valuation,dict) else {}
     wallet_assets=accounting_valuation.get("wallet_assets") or []

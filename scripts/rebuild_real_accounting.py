@@ -84,10 +84,10 @@ def wallet_asset_valuations(priced, open_contracts, ledger_contracts, wsda, retr
     for holding in priced:
         contract=str(holding.get("contract") or "").lower()
         quantity=Decimal(str(holding.get("quantity") or "0"))
-        if quantity<=DUST_TOKEN_QUANTITY:
-            category="DUST"
-        elif contract==wsda:
+        if contract==wsda:
             category="WSDA"
+        elif quantity<=DUST_TOKEN_QUANTITY:
+            category="DUST"
         elif contract in open_contracts:
             category="BOT"
         elif contract in ledger_contracts:
@@ -1153,10 +1153,7 @@ def main():
                 "blockchain_gross_pnl_sda":next((x["gross_pnl_sda"] for x in closed if x["sell_tx"]==r["hash"]),None)})
         else: manual_unmatched.append(m)
     matched_manual_hashes={x["matched_sell_tx"] for x in manual_matches}
-    active_open_contracts={x["contract"] for x in open_lots if Decimal(x["quantity"])>DUST_TOKEN_QUANTITY}
     ledger_contracts={str(k).lower() for k in ledger_positions}
-    wallet_assets=wallet_asset_valuations(
-        priced,active_open_contracts,ledger_contracts,WSDA,evidence["meta"]["retrieved_at"])
     historical_buys=sorted(r["hash"] for r in records if r["action"]=="BUY" and ledger_start and str(r["timestamp"])<ledger_start)
     historical_sells=sorted(r["hash"] for r in records if r["action"]=="SELL" and ledger_start and str(r["timestamp"])<ledger_start)
     discrepancies={
@@ -1307,6 +1304,9 @@ def main():
     bot_wins=[x for x in bot_net_values if x>0]
     bot_losses=[x for x in bot_net_values if x<0]
     bot_realized=sum(bot_net_values,Decimal(0))
+    bot_active_contracts={str(x["token"]).lower() for x in bot_open_positions}
+    wallet_assets=wallet_asset_valuations(
+        priced,bot_active_contracts,ledger_contracts,WSDA,evidence["meta"]["retrieved_at"])
     bot_open_complete=all(x["value_sda"] is not None and x["open_pnl_sda"] is not None for x in bot_open_positions)
     bot_open_pnl=(sum((Decimal(x["open_pnl_sda"]) for x in bot_open_positions),Decimal(0))
                   if bot_open_complete else None)

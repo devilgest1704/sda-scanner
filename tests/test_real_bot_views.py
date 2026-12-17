@@ -723,7 +723,7 @@ def test_current_verified_snapshot_is_not_labeled_stale_during_rebuild():
     assert "FULL WALLET reconciliation: INCOMPLETE" in lines
 
 
-def test_last_verified_open_pnl_is_partial_when_a_live_position_mark_is_missing():
+def test_stale_snapshot_does_not_relabel_last_verified_open_pnl_as_current_when_a_position_mark_is_missing():
     data = {
         "state": {
             "validation": {"open_positions_valued": True},
@@ -741,13 +741,15 @@ def test_last_verified_open_pnl_is_partial_when_a_live_position_mark_is_missing(
     result = views._use_last_verified_values(data)
     assert result["open_complete"] is False
     assert result["total_partial"] is True
-    # Retain the last verified snapshot PnL, but never claim live marks are complete.
-    assert result["open_pnl"] ==  -14.0
-    assert result["total_pnl"] == 143.0
+    # A stale snapshot may retain realized ledger history, but no current unrealized mark.
+    assert result["open_pnl"] is None
+    assert result["total_pnl"] is None
+    assert result["realized_pnl"] == 157.0
+    assert result["valuation_status"] == "STALE"
 
 
 
-def test_last_verified_open_pnl_uses_live_marks_when_all_positions_are_valued():
+def test_stale_snapshot_with_old_position_marks_remains_stale_and_unvalued():
     data = {
         "state": {
             "validation": {"open_positions_valued": True},
@@ -763,7 +765,7 @@ def test_last_verified_open_pnl_uses_live_marks_when_all_positions_are_valued():
         "accounting_health_status": "DEGRADED",
     }
     result = views._use_last_verified_values(data)
-    assert result["open_complete"] is True
-    assert result["open_pnl"] == 12.0
-    assert result["total_pnl"] == 169.0
-    assert sum(position["pnl_sda"] for position in result["positions"]) == result["open_pnl"]
+    assert result["open_complete"] is False
+    assert result["open_pnl"] is None
+    assert result["total_pnl"] is None
+    assert result["valuation_status"] == "STALE"
