@@ -899,13 +899,22 @@ def accounting_status_lines(data):
     rebuild=data.get("accounting_latest_rebuild_status") or ("COMPLETE" if data.get("accounting_current") else "UNKNOWN")
     attempt_at=data.get("accounting_latest_rebuild_attempt_at")
     health=data.get("accounting_health_status") or ("COMPLETE" if data.get("accounting_current") else "DEGRADED")
-    sync=("FRESH" if data.get("accounting_current") and data.get("accounting_verified") else
-          "STALE" if data.get("accounting_verified") else "INCOMPLETE")
+    snapshot_sync=("FRESH" if data.get("accounting_current") and data.get("accounting_verified") else
+                   "STALE" if data.get("accounting_verified") else "INCOMPLETE")
+    worker_sync=str((data.get("worker") or {}).get("syncStatus") or "").upper()
+    if worker_sync == "FRESH":
+        sync = "FRESH"
+    elif worker_sync == "STALE":
+        sync = "STALE"
+    elif worker_sync in {"DEGRADED", "FAILED", "INCOMPLETE"}:
+        sync = "INCOMPLETE"
+    else:
+        sync = snapshot_sync
     bot_status=data.get("accounting_bot_reconciliation_status") or data.get("bot_reconciliation_status") or "UNKNOWN"
     wallet_status=data.get("accounting_full_wallet_reconciliation_status") or "UNKNOWN"
     lines=[f"BOT accounting: {label}",f"Last verified: {stamp}",
            f"Latest rebuild: {rebuild}" + (f" ({attempt_at})" if attempt_at else ""),
-           f"Rebuild health: {health}",f"Blockchain sync: {sync}",
+           f"Rebuild health: {health}",f"Blockchain sync: {sync}",f"Accounting snapshot: {snapshot_sync}",
            f"BOT reconciliation: {bot_status}",f"FULL WALLET reconciliation: {wallet_status}",
            f"Valuation: {data.get('valuation_status') or 'UNVERIFIED'}"]
     failure=data.get("accounting_latest_rebuild_failure_reason")
