@@ -12,6 +12,7 @@ import api.index as telegram_api
 import engine_legacy
 import real_bot_menu as rb
 import real_bot_views as views
+import real_accounting_health
 import real_swing_sell_executor
 import real_trader
 import telegram_home
@@ -59,7 +60,15 @@ def real_data(monkeypatch):
         "updated_at": datetime.now(timezone.utc).isoformat(),
         "real_max_open_positions": 10})
     monkeypatch.setattr(rb, "_status", lambda _w: "🟢 LIVE")
-    monkeypatch.setattr(rb, "_remote_json", lambda _d, _path: {"status": "COMPLETE"})
+    health = {
+        "schema_version": 1, "status": "COMPLETE",
+        "snapshot_sha256": real_accounting_health.snapshot_digest(accounting),
+        "snapshot_generated_at": accounting["generated_at"],
+        "last_verified_generated_at": accounting["generated_at"],
+        "updated_at": datetime.now(timezone.utc).isoformat(),
+        "bot_reconciliation_status": "COMPLETE",
+    }
+    monkeypatch.setattr(rb, "_remote_json", lambda _d, _path: health)
     monkeypatch.setattr(views, "_accounting_is_current", lambda _d, _a: True)
     snapshot = {"native_sda": 100.0, "wallet_address": rb.BOT_WALLET_ADDRESS, "token_balances_loaded": True,
                 "holdings": [{"address": BOT_TOKEN, "symbol": "BOT", "market_value_sda": "21.5"}],
@@ -146,6 +155,22 @@ def callbacks(screen):
 
 def labels(screen):
     return [button["text"] for row in screen["reply_markup"]["inline_keyboard"] for button in row]
+
+
+def test_home_keeps_fresh_indicative_wallet_when_accounting_is_degraded(real_data, ui):
+    real_data["accounting_current"] = False
+    real_data["accounting_verified"] = True
+    real_data["indicative_snapshot_current"] = True
+    real_data["indicative_full_wallet_value"] = 122.0
+    real_data["indicative_full_wallet_complete"] = True
+    real_data["indicative_native_sda"] = 100.0
+    real_data["native_balance_verified"] = True
+
+    text = telegram_home.home_text(ui.dashboard)
+    assert "Portfolio: 122.00 SDA" in text
+    assert "Available SDA: 100.0000 SDA" in text
+    assert "Accounting: DEGRADED" in text
+    assert "Valuation: COMPLETE" in text
 
 
 def test_automatic_dashboard_push_disabled(monkeypatch):

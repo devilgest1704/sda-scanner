@@ -496,7 +496,7 @@ def home_text(dashboard):
         suffix = "" if data.get("indicative_full_wallet_complete") else " (partial)"
         portfolio_text = f"{portfolio:.2f} SDA{suffix}"
 
-    native = data.get("native_sda") if data.get("native_balance_verified") else None
+    native = data.get("indicative_native_sda") if data.get("native_balance_verified") else None
     native_text = f"{native:.4f} SDA" if native is not None else "UNVERIFIED"
     positions = len(data.get("positions") or [])
     max_positions = int(data.get("max_positions") or 10)

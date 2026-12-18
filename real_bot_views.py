@@ -288,27 +288,46 @@ def _tracked_wallet_snapshot(accounting, dashboard=None):
 
 
 
-def _indicative_portfolio_valuation(accounting, positions, accounting_current):
-    """Value verified wallet balances from fresh indicative marks, never SELL quotes.
 
-    This is presentation-only. It is intentionally separate from FIFO values,
-    PnL, REAL BUY admission, and executable SELL decision inputs.
-    """
+def _indicative_snapshot_is_current(accounting, health):
+    """Trust the last immutable verified snapshot independently of ledger completion."""
+    if not isinstance(accounting, dict) or not isinstance(health, dict):
+        return False
+    if health.get("schema_version") != 1 or health.get("status") not in {"COMPLETE", "DEGRADED"}:
+        return False
+    generated_text = accounting.get("generated_at")
+    generated = real_accounting_health.timestamp(generated_text)
+    if generated is None:
+        return False
+    now = datetime.now(timezone.utc)
+    age = (now - generated).total_seconds()
+    if age < 0 or age > WALLET_SYNC_MAX_AGE_SECONDS:
+        return False
+    if health.get("snapshot_sha256") != real_accounting_health.snapshot_digest(accounting):
+        return False
+    if health.get("snapshot_generated_at") != generated_text:
+        return False
+    if health.get("last_verified_generated_at") != generated_text:
+        return False
+    updated = real_accounting_health.timestamp(health.get("updated_at"))
+    if updated is None or updated < generated:
+        return False
+    health_age = (now - updated).total_seconds()
+    return 0 <= health_age <= WALLET_SYNC_MAX_AGE_SECONDS
+
+
+def _indicative_portfolio_valuation(accounting, positions, health):
+    """Value verified balances from fresh indicative marks, never executable SELL quotes."""
+    snapshot_current = _indicative_snapshot_is_current(accounting, health)
     result = {
+        "snapshot_current": snapshot_current,
         "full_wallet_value": None, "full_wallet_complete": False,
         "bot_portfolio_value": None, "bot_portfolio_complete": False,
         "full_wallet_valued_count": 0, "full_wallet_total_count": 0,
         "bot_positions_valued_count": 0, "bot_positions_total_count": len(positions or []),
-        "unpriced_assets": [], "native_balance_verified": False,
+        "unpriced_assets": [], "native_balance_verified": False, "native_balance_sda": None,
     }
-    if not accounting_current or not isinstance(accounting, dict):
-        return result
-
-    generated = real_accounting_health.timestamp(accounting.get("generated_at"))
-    if generated is None:
-        return result
-    age = (datetime.now(timezone.utc) - generated).total_seconds()
-    if age < 0 or age > WALLET_SYNC_MAX_AGE_SECONDS:
+    if not snapshot_current:
         return result
 
     validation = accounting.get("validation")
@@ -321,6 +340,8 @@ def _indicative_portfolio_valuation(accounting, positions, accounting_current):
     except Exception:
         native_verified = False
         native = Decimal(0)
+    result["native_balance_verified"] = native_verified
+    result["native_balance_sda"] = float(native) if native_verified else None
 
     valuation = accounting.get("wallet_valuation")
     valuation = valuation if isinstance(valuation, dict) else {}
@@ -337,7 +358,6 @@ def _indicative_portfolio_valuation(accounting, positions, accounting_current):
         wsda_verified = False
         wsda_quantity = Decimal(0)
 
-    result["native_balance_verified"] = native_verified
     base_verified = native_verified and wsda_verified
     full_total = native + wsda_quantity
     full_unpriced = []
@@ -403,6 +423,8 @@ def _indicative_portfolio_valuation(accounting, positions, accounting_current):
         "unpriced_assets": full_unpriced,
     })
 
+    bot_reconciled = (accounting.get("bot_reconciliation_status") == "COMPLETE"
+                      and health.get("bot_reconciliation_status") == "COMPLETE")
     bot_total = native + wsda_quantity
     bot_unpriced = []
     bot_valued = 0
@@ -426,13 +448,11 @@ def _indicative_portfolio_valuation(accounting, positions, accounting_current):
         bot_total += quantity * mark
         bot_valued += 1
 
-    bot_available = base_verified and bool(positions or [])
+    bot_available = base_verified and bot_reconciled and bool(positions or [])
     result.update({
         "bot_portfolio_value": float(bot_total) if bot_available else None,
-        "bot_portfolio_complete": bool(
-            bot_available and not bot_unpriced
-            and accounting.get("bot_reconciliation_status") == "COMPLETE"
-        ),
+        "bot_portfolio_complete": bool(bot_available and not bot_unpriced
+                                       and bot_valued == len(positions or [])),
         "bot_positions_valued_count": bot_valued,
         "bot_positions_total_count": len(positions or []),
     })
@@ -681,7 +701,7 @@ def _build_dashboard_data(dashboard):
                                   and wsda_mark_balance is not None)
     portfolio_mark_value=(native+wsda_mark_balance+live_mark_open_value
                           if portfolio_mark_complete else None)
-    indicative_valuation=_indicative_portfolio_valuation(accounting,positions,accounting_current)
+    indicative_valuation=_indicative_portfolio_valuation(accounting,positions,accounting_health)
     # Indicative marks never replace executable SELL-side accounting or the
     # authoritative PnL used by SELL V2.
     # One realized/open/total source for main, SELL history and PnL statistics.
@@ -750,6 +770,8 @@ def _build_dashboard_data(dashboard):
         "indicative_unpriced_assets":indicative_valuation["unpriced_assets"],
         "indicative_valuation_status":("COMPLETE" if indicative_valuation["full_wallet_complete"] else "PARTIAL"),
         "native_balance_verified":indicative_valuation["native_balance_verified"],
+        "indicative_snapshot_current":indicative_valuation["snapshot_current"],
+        "indicative_native_sda":indicative_valuation["native_balance_sda"],
         "portfolio_mark_value":portfolio_mark_value,
         "portfolio_mark_complete":portfolio_mark_complete,
         "open_pnl_mark":live_mark_open_pnl,
