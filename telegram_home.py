@@ -423,9 +423,7 @@ def _scanner_inputs(dashboard, portfolio_data=None):
                 f"pending {real['pending']}"
             )
     else:
-        positions = (f"{worker_count}/{worker_limit} (unverified)"
-                     if isinstance(worker_count, int) and isinstance(worker_limit, int)
-                     else "UNVERIFIED")
+        positions = "UNVERIFIED"
         admission = "UNVERIFIED"
         capacity_detail = "capacity evidence unavailable"
 
