@@ -205,7 +205,7 @@ def test_dashboard_real_trading_portfolio_and_scanner_share_one_snapshot(ui, rea
         assert "Available SDA: 100.0000 SDA" in screen
         assert "Positions: 1/10 (verified)" in screen
         assert "BUY: 🟡 NO QUALIFYING SIGNAL" in screen
-        assert "SELL: 🟡 DEGRADED" in screen
+        assert "SELL: ⚪ UNVERIFIED" in screen
     assert "Full wallet: 127.0000 SDA" in portfolio
     assert "BOT portfolio: 122.0000 SDA" in portfolio
     assert "Native SDA: 100.0000 SDA" in portfolio
@@ -271,7 +271,7 @@ def test_interactive_home_is_concise(ui):
     for expected in ("Portfolio: 122.0000 SDA", "Available SDA: 100.0000 SDA",
                      "Positions: 1/10 (verified)", "Accounting: 🟢 VERIFIED",
                      "Valuation: 🟢 COMPLETE", "BUY: 🟡 NO QUALIFYING SIGNAL",
-                     "SELL: 🟡 DEGRADED", "Market: 🟢 HEALTHY"):
+                     "SELL: ⚪ UNVERIFIED", "Market: 🟢 HEALTHY"):
         assert expected in text
     for removed in ("FULL WALLET", "BOT PORTFOLIO", "BOT PnL", "REAL BUY SCANNER",
                     "BUY-ready", "WATCH", "Unrealized", "Realized", "Next BUY",

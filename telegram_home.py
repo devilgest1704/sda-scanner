@@ -319,9 +319,9 @@ def _scanner_inputs(dashboard, portfolio_data=None):
     whale_health = (str(whale_state.get("whale_source_health") or "").upper()
                     if isinstance(whale_state, dict) else "")
     whale_unavailable = (not isinstance(whale_state, dict)
-                         or whale_health in {"SOURCE_UNAVAILABLE", "UNAVAILABLE", "DEGRADED"})
+                         or whale_health in {"SOURCE_UNAVAILABLE", "UNAVAILABLE"})
     whale_stale = _scanner_stale(whale_rows)
-    whale_stale = whale_stale or whale_health == "STALE"
+    whale_stale = whale_stale or whale_health in {"STALE", "DEGRADED"}
     market_state = _safe_load(dashboard, "market_source_state.json", {})
     market_stamp = ((market_state or {}).get("last_successful_api_fetch_at")
                     or (market_state or {}).get("last_successful_market_at")
@@ -336,12 +336,13 @@ def _scanner_inputs(dashboard, portfolio_data=None):
     market_health = (str(market_state.get("source_health") or "").upper()
                      if isinstance(market_state, dict) else "")
     worker_market_health = str(source_health or "").upper()
-    unavailable_health = {"SOURCE_UNAVAILABLE", "UNAVAILABLE", "DEGRADED"}
+    unavailable_health = {"SOURCE_UNAVAILABLE", "UNAVAILABLE"}
+    degraded_health = {"DEGRADED", "STALE"}
     market_unavailable = (not isinstance(market_state, dict)
                           or market_health in unavailable_health
                           or worker_market_health in unavailable_health)
     market_stale = (_scanner_stale(market_rows) or _scanner_stale(rows)
-                    or market_health == "STALE" or worker_market_health == "STALE")
+                    or market_health in degraded_health or worker_market_health in degraded_health)
     fresh_quotes = sum(
         1 for row in rows
         if isinstance(row.get("decision"), dict)
@@ -359,7 +360,8 @@ def _scanner_inputs(dashboard, portfolio_data=None):
         # Per-token transaction/quote age remains enforced by the BUY gate;
         # zero fresh candidates means NO SIGNAL, not a stale API source.
         buy_data = "FRESH"
-    market_source = "DEGRADED" if market_unavailable or market_stale else "HEALTHY"
+    market_source = ("UNVERIFIED" if market_unavailable else
+                     "DEGRADED" if market_stale else "HEALTHY")
     buy_signal = "QUALIFYING" if any(row.get("signal_qualifying") is True
                                       or row.get("status") == "BUY" for row in rows) else "NO QUALIFYING SIGNAL"
 
@@ -377,11 +379,9 @@ def _scanner_inputs(dashboard, portfolio_data=None):
                                           else "UNVERIFIED"))
         rebuild_health = portfolio_data.get("accounting_health_status") or "UNVERIFIED"
         indicative_valuation = portfolio_data.get("indicative_valuation_status") or "UNVERIFIED"
-        bot_accounting = ("CURRENT" if portfolio_data.get("accounting_current") is True
-                          and portfolio_data.get("accounting_verified") is True
-                          and rebuild_health == "COMPLETE"
-                          else "DEGRADED" if portfolio_data.get("accounting_verified") is True
-                          else "INCOMPLETE")
+        bot_accounting = ("UNVERIFIED" if portfolio_data.get("accounting_verified") is not True
+                          else "CURRENT" if portfolio_data.get("accounting_current") is True
+                          and rebuild_health == "COMPLETE" else "DEGRADED")
         unpriced = portfolio_data.get("indicative_unpriced_assets") or []
     else:
         sync_health = _safe_load(dashboard, "real_accounting_sync_health.json", {})
@@ -578,8 +578,8 @@ def presentation_model(dashboard, data=None):
                           and real.get("positions_verified", True) is True
                           and real.get("positions") == len(bot_positions))
     positions_label = f"{len(bot_positions)}/{maximum} (verified)" if count_verified else "UNVERIFIED"
-    accounting_status = ("VERIFIED" if data.get("accounting_verified") is True
-                         and data.get("accounting_current") is True
+    accounting_status = ("UNVERIFIED" if data.get("accounting_verified") is not True
+                         else "VERIFIED" if data.get("accounting_current") is True
                          and data.get("accounting_health_status") == "COMPLETE" else "DEGRADED")
     if data.get("indicative_snapshot_current") is True:
         valuation_status = ("COMPLETE" if data.get("indicative_full_wallet_complete") is True
@@ -607,8 +607,8 @@ def real_trading_text(model, title="🤖 REAL TRADING"):
     data = model.get("data") if isinstance(model, dict) else None
     if not isinstance(data, dict) or data.get("source") == "unavailable":
         return "\n".join([title, "Portfolio: UNVERIFIED", "Available SDA: UNVERIFIED",
-            "Positions: UNVERIFIED", "Accounting: ⚪ DEGRADED", "Valuation: ⚪ UNVERIFIED",
-            "BUY: ⚪ UNVERIFIED", "SELL: 🟡 DEGRADED", "Market: 🟡 DEGRADED"])
+            "Positions: UNVERIFIED", "Accounting: ⚪ UNVERIFIED", "Valuation: ⚪ UNVERIFIED",
+            "BUY: ⚪ UNVERIFIED", "SELL: ⚪ UNVERIFIED", "Market: ⚪ UNVERIFIED"])
     value = data.get("indicative_full_wallet_value")
     if value is None or model.get("valuation_status") in {"STALE", "UNVERIFIED"}:
         portfolio = "UNVERIFIED"
@@ -618,7 +618,9 @@ def real_trading_text(model, title="🤖 REAL TRADING"):
               if data.get("native_balance_verified") and data.get("indicative_snapshot_current") else None)
     native_text = f"{native:.4f} SDA" if native is not None else "UNVERIFIED"
     buy = model["buy_status"]
-    sell = "ACTIVE" if data.get("real_sell_status") == "ACTIVE" else "DEGRADED"
+    sell_status = str(data.get("real_sell_status") or "UNVERIFIED").upper()
+    sell = ("ACTIVE" if sell_status == "ACTIVE" else
+            "DEGRADED" if sell_status in {"DEGRADED", "FAILED"} else "UNVERIFIED")
     market = model["diagnostics"].get("market_source", "DEGRADED")
     buy_icon = ("🟢" if buy == "READY" else "🟡" if buy in {
         "BLOCKED — POSITION LIMIT", "BLOCKED — CAPITAL LIMIT", "BLOCKED — ALREADY HELD",
@@ -649,7 +651,7 @@ def _portfolio_value_labels(full_value, bot_value):
 def portfolio_text(model):
     data = model.get("data") if isinstance(model, dict) else None
     if not isinstance(data, dict) or data.get("source") == "unavailable":
-        return "📊 REAL PORTFOLIO\n\nFull wallet: UNVERIFIED\nBOT portfolio: UNVERIFIED\nNative SDA: UNVERIFIED\nWSDA: UNVERIFIED\nValuation: UNVERIFIED\nAccounting: DEGRADED"
+        return "📊 REAL PORTFOLIO\n\nFull wallet: UNVERIFIED\nBOT portfolio: UNVERIFIED\nNative SDA: UNVERIFIED\nWSDA: UNVERIFIED\nValuation: UNVERIFIED\nAccounting: UNVERIFIED"
     snapshot_current = data.get("indicative_snapshot_current") is True
     full_value = data.get("indicative_full_wallet_value") if snapshot_current else None
     bot_value = data.get("indicative_bot_portfolio_value") if snapshot_current else None
