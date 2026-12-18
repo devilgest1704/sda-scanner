@@ -496,7 +496,7 @@ def _indicative_portfolio_valuation(accounting, positions, health):
     result.update({
         "bot_portfolio_value": float(bot_total) if bot_available else None,
         "bot_portfolio_complete": bool(bot_available and not bot_unpriced
-                                       and bot_valued == len(positions or [])),
+                                       and bot_valued == len(bot_positions)),
         "bot_positions_valued_count": bot_valued,
         "bot_positions_total_count": len(bot_positions),
         "bot_position_values": bot_position_values,

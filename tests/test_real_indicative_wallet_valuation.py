@@ -99,6 +99,7 @@ def test_manual_position_is_not_added_to_bot_portfolio():
     assert result["full_wallet_value"] == pytest.approx(132.5)
     assert result["bot_portfolio_value"] == pytest.approx(110.5)
     assert result["bot_positions_total_count"] == 1
+    assert result["bot_portfolio_complete"] is True
     assert result["bot_position_values"] == {TOKEN: 10.0}
 
 
