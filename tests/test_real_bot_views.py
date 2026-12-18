@@ -596,6 +596,7 @@ def test_jsft_is_current_bot_position_when_runtime_ledger_and_wallet_balance_mat
     accounting = {
         "schema_version": 1,
         "generated_at":generated,
+        "blockchain_range":{"latest_block":12345},
         "wallet_value_method":"FULL_BALANCE_SELL_QUOTE",
         "validation": {"router_evidence_verified": True, "open_positions_valued": True},
         "bot_reconciliation_status": "COMPLETE",
