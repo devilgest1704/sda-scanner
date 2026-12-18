@@ -650,7 +650,7 @@ def portfolio_diagnostics_text(model):
         f"Scanner snapshot: {diagnostics.get('scanner_updated_at') or 'UNAVAILABLE'}",
         f"SELL protection: {diagnostics.get('real_sell', 'UNVERIFIED')}",
         "", f"Unpriced / unverified assets: {len(unpriced)}"]
-    lines.extend(f"• {str(name)[:24]}" for name in unpriced[:30])
+    lines.extend(f"• {str(name)[:24]}" for name in unpriced[:SCANNER_LIMIT * 6])
     if not unpriced:
         lines.append("None")
     return "\n".join(lines)

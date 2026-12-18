@@ -128,7 +128,7 @@ def test_scanner_blocks_when_blockchain_sync_degrades(env, monkeypatch):
     env.files["real_accounting_sync_health.json"]["status"] = "DEGRADED"
     text = _home(env, monkeypatch, _rows(_row("XEN", "BUY")))
     assert telegram_home.real_capacity(env.dashboard) is None
-    _rows, real, diagnostics = telegram_home._scanner_inputs(env.dashboard)
+    scanner_rows, real, diagnostics = telegram_home._scanner_inputs(env.dashboard)
     assert diagnostics["buy_data"] == "FRESH"
     assert diagnostics["admission"] == "UNVERIFIED"
     assert diagnostics["bot_accounting"] == "STALE"
@@ -266,7 +266,7 @@ def test_stale_scanner_shows_data_stale_without_counts_or_candidate(env, monkeyp
     monkeypatch.setattr(telegram_home, "scanner_candidates", lambda _d, signal_state=None: rows)
     monkeypatch.setattr(telegram_home.real_bot_views, "_get_data", lambda _d: None)
     text = telegram_home.buy_scanner_text(env.dashboard)
-    _rows, _real, diagnostics = telegram_home._scanner_inputs(env.dashboard)
+    scanner_rows, _real, diagnostics = telegram_home._scanner_inputs(env.dashboard)
     assert diagnostics["buy_data"] == "STALE"
     assert "BUY-ready:" not in text and "ACV" not in text
     assert "REAL BUY: 🟡 DATA STALE" in text
@@ -283,7 +283,7 @@ def test_whale_source_failure_fails_closed_and_recovers_automatically(env, monke
         "last_error_http_status": 521,
     }
     degraded = _home(env, monkeypatch, rows)
-    _rows, _real, diagnostics = telegram_home._scanner_inputs(env.dashboard)
+    scanner_rows, _real, diagnostics = telegram_home._scanner_inputs(env.dashboard)
     assert diagnostics["buy_data"] == "UNAVAILABLE"
     assert "REAL BUY: ⚪ UNVERIFIED" in degraded
     assert "BUY-ready:" not in degraded
@@ -337,9 +337,7 @@ def test_explicitly_stale_source_health_is_not_overridden_by_recent_timestamps(e
 def test_watch_is_never_counted_or_labelled_buy_ready(env, monkeypatch):
     rows = _rows(_row("IDM", "WATCH", 99, blocked=True, phase="WATCH"))
     assert telegram_home._counts(rows) == (0, 1)
-    _set_signals(env, rows)
-    monkeypatch.setattr(telegram_home, "scanner_candidates", lambda _d, signal_state=None: rows)
-    detail = telegram_home.buy_scanner_text(env.dashboard)
+    detail = _home(env, monkeypatch, rows)
     assert "1. IDM — 99/100" in detail and "BUY-ready: 0" in detail
 
 
@@ -352,9 +350,7 @@ def test_status_mirrors_shared_engine_buy_decision():
 def test_buy_scanner_detail_shows_real_gate_per_ready_signal(env, monkeypatch):
     _set_state(env, _state(count=8, cost=35))
     rows = _rows(_row("ACV", "BUY", 89, blocked=False, phase="CONFIRMATION"), _row("IDM", "WATCH", 77))
-    _set_signals(env, rows)
-    monkeypatch.setattr(telegram_home, "scanner_candidates", lambda _d, signal_state=None: rows)
-    text = telegram_home.buy_scanner_text(env.dashboard)
+    text = _home(env, monkeypatch, rows)
     assert "REAL BUY: 🟡 BLOCKED — CAPITAL LIMIT" in text
     assert "1. IDM — 77/100" in text
     detail = telegram_home.buy_scanner_text(env.dashboard, detail=True)
@@ -393,7 +389,7 @@ def test_naive_wallet_and_sell_timestamps_are_unverified(env):
                   "real_sell_protection": "ACTIVE",
                   "last_real_sell_evaluation_at": datetime.now().replace(tzinfo=None).isoformat(),
                   "code_integrity": "OK"}
-    _rows, _real, diagnostics = telegram_home._scanner_inputs(env.dashboard)
+    scanner_rows, _real, diagnostics = telegram_home._scanner_inputs(env.dashboard)
     assert diagnostics["wallet_sync"] == "UNVERIFIED"
     assert diagnostics["real_sell"] == "UNVERIFIED"
 
@@ -406,7 +402,7 @@ def test_stale_token_quotes_are_separate_from_fresh_scan_and_capacity(env, monke
                   "real_positions_total": 8, "real_positions_evaluated": 8,
                   "code_integrity": "OK"}
     text = _home(env, monkeypatch, _rows(row))
-    _rows, _real, diagnostics = telegram_home._scanner_inputs(env.dashboard)
+    scanner_rows, _real, diagnostics = telegram_home._scanner_inputs(env.dashboard)
     assert diagnostics["buy_data"] == "FRESH"
     assert diagnostics["fresh_quotes"] == 0
     assert diagnostics["buy_signal"] == "NO QUALIFYING SIGNAL"
@@ -426,7 +422,7 @@ def test_partial_external_wallet_does_not_hide_bot_capacity(env, monkeypatch):
                   "real_positions_total": 10, "real_positions_evaluated": 10,
                   "code_integrity": "OK"}
     text = _home(env, monkeypatch, _rows(_row("ACV", "WATCH")))
-    _rows, _real, diagnostics = telegram_home._scanner_inputs(env.dashboard)
+    scanner_rows, _real, diagnostics = telegram_home._scanner_inputs(env.dashboard)
     assert diagnostics["positions"] == "10/10 (verified)"
     assert diagnostics["admission"] == "POSITION LIMIT"
     assert diagnostics["bot_accounting"] == "CURRENT"
@@ -440,7 +436,7 @@ def test_unverified_position_count_does_not_claim_position_limit(env, monkeypatc
     env.files["real_accounting_sync_health.json"]["status"] = "DEGRADED"
     env.worker = {**env.worker, "real_positions_total": 10, "real_max_open_positions": 10}
     text = _home(env, monkeypatch, _rows(_row("ACV", "BUY", 89, blocked=False)))
-    _rows, _real, diagnostics = telegram_home._scanner_inputs(env.dashboard)
+    scanner_rows, _real, diagnostics = telegram_home._scanner_inputs(env.dashboard)
     assert diagnostics["positions"] == "10/10 (unverified)"
     assert diagnostics["admission"] == "UNVERIFIED"
     assert "REAL BUY: ⚪ UNVERIFIED" in text
@@ -455,7 +451,7 @@ def test_fresh_scanner_with_no_fresh_token_quotes_is_not_data_stale(env, monkeyp
     rows = _rows(_row("OLD", "NO", 42, phase="NO"))
     rows[0]["decision"]["data_age_sec"] = 900
     text = _home(env, monkeypatch, rows)
-    _rows, _real, diagnostics = telegram_home._scanner_inputs(env.dashboard)
+    scanner_rows, _real, diagnostics = telegram_home._scanner_inputs(env.dashboard)
     assert diagnostics["market_source"] == "HEALTHY"
     assert diagnostics["buy_data"] == "FRESH"
     assert diagnostics["buy_signal"] == "NO QUALIFYING SIGNAL"
@@ -481,7 +477,7 @@ def test_qualifying_buy_signal_remains_visible_when_real_capacity_is_full(env, m
     monkeypatch.setattr(telegram_home, "scanner_candidates", lambda _d, signal_state=None: rows)
     monkeypatch.setattr(telegram_home.real_bot_views, "_get_data", lambda _d: None)
     text = telegram_home.buy_scanner_text(env.dashboard)
-    _rows, _real, diagnostics = telegram_home._scanner_inputs(env.dashboard)
+    scanner_rows, _real, diagnostics = telegram_home._scanner_inputs(env.dashboard)
     assert diagnostics["buy_signal"] == "QUALIFYING"
     assert diagnostics["admission"] == "POSITION LIMIT"
     assert "REAL BUY: 🟡 BLOCKED — POSITION LIMIT" in text
