@@ -579,7 +579,7 @@ def test_full_wallet_valuation_incomplete_does_not_block_complete_bot_sync(tmp_p
     source = snapshot()
     source["wallet_value_complete"] = False
     source["full_wallet_reconciliation_status"] = "INCOMPLETE"
-    source["validation"]["wallet_balances_verified"] = False
+    source["validation"]["wallet_balances_verified"] = True
     path = tmp_path / "real_accounting_state.json"
     path.write_text(json.dumps(source), encoding="utf-8")
     trader = FakeTrader()
