@@ -84,6 +84,8 @@ def _wallet_sync_summary(sync_result, real_trader):
         "lastSyncAttemptAt": sync_result.get("lastSyncAttemptAt") or persisted.get("lastSyncAttemptAt"),
         "lastSuccessfulWalletSync": sync_result.get("lastSuccessfulWalletSync") or persisted.get("lastSuccessfulWalletSync"),
         "lastBlockchainSnapshotGeneratedAt": sync_result.get("lastBlockchainSnapshotGeneratedAt") or persisted.get("lastBlockchainSnapshotGeneratedAt"),
+        "lastBlockchainSnapshotSha256": sync_result.get("lastBlockchainSnapshotSha256") or persisted.get("lastBlockchainSnapshotSha256"),
+        "lastBlockchainSnapshotBlock": sync_result.get("lastBlockchainSnapshotBlock") or persisted.get("lastBlockchainSnapshotBlock"),
         "lastSuccessfulReconciliation": sync_result.get("lastSuccessfulReconciliation") or persisted.get("lastSuccessfulReconciliation"),
         "lastBlockchainDataAt": sync_result.get("lastBlockchainDataAt") or persisted.get("lastBlockchainDataAt"),
         "ledgerUpdatedAt": sync_result.get("ledgerUpdatedAt") or persisted.get("ledgerUpdatedAt"),
