@@ -24,8 +24,17 @@ PINE = "0x" + "8" * 40
 def _accounting():
     return {
         "schema_version": 1,
-        "validation": {"router_evidence_verified": True, "open_positions_valued": True},
+        "generated_at": datetime.now(timezone.utc).isoformat(),
+        "validation": {"router_evidence_verified": True, "open_positions_valued": True, "native_balance_verified": True},
         "bot_reconciliation_status": "COMPLETE", "bot_unresolved_transactions": [],
+        "native_balance_sda": "100",
+        "wallet_valuation": {"wallet_assets": [
+            {"contract": BOT_TOKEN, "token": "BOT", "category": "BOT", "quantity": "100",
+             "balance_verified": True, "decimals_verified": True, "spot_mark_price_sda": "0.215",
+             "spot_mark_value_sda": "21.5"},
+            {"contract": "0xe4095a910209d7be03b55d02f40d4554b1666182", "token": "WSDA", "category": "WSDA", "quantity": "0.5",
+             "balance_verified": True, "decimals_verified": True, "spot_mark_price_sda": "1",
+             "spot_mark_value_sda": "0.5"}], "unpriced_assets": []},
         "realized_pnl_sda": "4.25",
         "buy_transactions": [{"tx": "0xbuy", "at": "2026-11-09T08:00:00Z", "symbol": "BOT", "contract": BOT_TOKEN,
                               "invested_sda": "20", "quantity": "100"}],
@@ -154,18 +163,14 @@ def test_automatic_dashboard_push_disabled(monkeypatch):
 def test_interactive_home_is_concise(ui):
     screen = press(ui, "MAIN")
     text = screen["text"]
-    assert text.startswith("🤖 SDA TRADING BOT")
-    assert "🟢 REAL Trading LIVE" in text
-    for expected in ("🌐 FULL WALLET", "🤖 BOT PORTFOLIO", "📈 BOT PnL", "PARTIAL / UNVERIFIED",
-                     "Unrealized", "💵 Realized", "+4.25 SDA", "💵 Native SDA", "🪙 WSDA",
-                     "REAL positions", "1/10 (unverified)", "REAL capacity",
-                     "🔴 REAL SELL", "🔥 REAL BUY SCANNER",
-                     "🟢 BUY-ready   0", "🟡 WATCH       2",
-                     "💰 Available   140 SDA", "💵 Next BUY    30 SDA", "🟡 REAL BUY: NO SIGNAL"):
+    assert text.startswith("🤖 SDA REAL TRADING")
+    for expected in ("Portfolio: 122.00 SDA", "Available SDA: 100.0000 SDA",
+                     "Positions: 1/10 (unverified)", "Accounting: VERIFIED",
+                     "Valuation: COMPLETE", "BUY: BLOCKED", "SELL: DEGRADED", "Market: HEALTHY"):
         assert expected in text
-    assert "🧪 PAPER" not in text
-    for removed in ("TOP BUY", "POSITION ACTION", "REAL WALLET", "Historical realized P/L", "TOTAL WALLET VALUE",
-                    "P/L SUMMARY", "Shadow READY", "blocked:", "ACV", "PINE", "🎯"):
+    for removed in ("FULL WALLET", "BOT PORTFOLIO", "BOT PnL", "REAL BUY SCANNER",
+                    "BUY-ready", "WATCH", "Unrealized", "Realized", "Next BUY",
+                    "PINE", "ACV", "blocked:"):
         assert removed not in text
     assert callbacks(screen) == [
         "REAL_BOT", "BUY_SCANNER", "REAL_BOT_PNL", "PAPER", "OPTIMIZER",
@@ -181,7 +186,7 @@ def test_webhook_main_renders_home(ui):
         "id": "cb", "data": "MAIN", "message": {"message_id": 1, "chat": {"id": 7}}}})
     assert response.status_code == 200
     edits = [p for m, p in ui.events if m == "editMessageText"]
-    assert edits[-1]["text"].startswith("🤖 SDA TRADING BOT")
+    assert edits[-1]["text"].startswith("🤖 SDA REAL TRADING")
 
 
 def test_real_trading_menu_and_all_submenus_with_back(ui):
@@ -199,7 +204,7 @@ def test_real_trading_menu_and_all_submenus_with_back(ui):
         assert "REAL_BOT_BACK" in callbacks(screen) or "REAL_BOT_PNL" in callbacks(screen)
         back = press(ui, "REAL_BOT_BACK")
         assert back["text"].startswith("🤖 REAL TRADING")
-    assert press(ui, "MAIN")["text"].startswith("🤖 SDA TRADING BOT")
+    assert press(ui, "MAIN")["text"].startswith("🤖 SDA REAL TRADING")
 
 
 def test_sell_v2_view_is_read_only(ui, monkeypatch):
@@ -231,13 +236,13 @@ def test_buy_scanner_short_list_detail_and_back(ui):
     assert detail["text"].startswith("🔍 REAL BUY SCANNER • DETAIL")
     assert "waiting for flow confirmation" in detail["text"]
     assert "MAIN" in callbacks(detail)
-    assert press(ui, "MAIN")["text"].startswith("🤖 SDA TRADING BOT")
+    assert press(ui, "MAIN")["text"].startswith("🤖 SDA REAL TRADING")
 
 
 def test_refresh_rerenders_home_without_report_dispatch(ui, monkeypatch):
     monkeypatch.setattr("urllib.request.urlopen", Mock(side_effect=AssertionError("hourly report dispatched")))
     screen = press(ui, "REFRESH")
-    assert screen["text"].startswith("🤖 SDA TRADING BOT")
+    assert screen["text"].startswith("🤖 SDA REAL TRADING")
     assert "Hourly Report" not in screen["text"]
     assert press(ui, "REAL_BOT_REFRESH")["text"].startswith("🤖 REAL TRADING")
 

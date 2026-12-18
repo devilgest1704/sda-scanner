@@ -205,6 +205,7 @@ def wallet_asset_valuations(priced, open_contracts, ledger_contracts, wsda, retr
             "classification_note":"User confirmed no value on 2026-12-17"
                 if status=="ZERO_VALUE_USER_CLASSIFIED" else None,
             "spot_mark_price_sda":str(holding.get("spot_price_sda")) if holding.get("spot_price_sda") is not None else None,
+            "spot_mark_timestamp":retrieved_at if holding.get("spot_value_sda") is not None else None,
             "spot_mark_value_sda":str(holding.get("spot_value_sda")) if holding.get("spot_value_sda") is not None else None,
             "spot_mark_source":"PinetSwap 1 SDA BUY-side reference eth_call" if holding.get("spot_value_sda") is not None else None,
             "fee_tier":holding.get("exit_quote_fee"),

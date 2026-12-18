@@ -1,4 +1,4 @@
-"""HOME REAL BUY scanner reflects only the independent REAL signal and capacity state."""
+"""Dedicated BUY Scanner screen retains independent REAL signal and capacity diagnostics."""
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 import re
@@ -119,7 +119,7 @@ def _home(env, monkeypatch, rows):
     _set_signals(env, rows)
     monkeypatch.setattr(telegram_home, "scanner_candidates", lambda _d: rows)
     monkeypatch.setattr(telegram_home.real_bot_views, "_get_data", lambda _d: None)
-    text = telegram_home.home_text(env.dashboard)
+    text = telegram_home.buy_scanner_text(env.dashboard)
     env.forbidden.assert_not_called()
     return text
 
@@ -131,7 +131,7 @@ def test_scanner_blocks_when_blockchain_sync_degrades(env, monkeypatch):
     assert "BUY data: FRESH" in text
     assert "REAL admission: UNVERIFIED" in text
     assert "BOT accounting: STALE" in text
-    assert "REAL BUY: UNVERIFIED" in text
+    assert "Status: UNVERIFIED" in text
 
 
 def test_degraded_wallet_sync_keeps_position_count_verified_but_admission_unverified(env):
@@ -173,38 +173,38 @@ def test_next_buy_and_cap_follow_running_worker_config_not_hardcoded(env, monkey
     assert not re.search(r"\b(30|300|20|200)(\.0)?\b", source.replace("V30", ""))
 
 
-def test_home_shows_real_buy_scanner_and_no_paper_summary(env, monkeypatch):
+def test_buy_scanner_screen_shows_real_signals_without_paper_summary(env, monkeypatch):
     text = _home(env, monkeypatch, _rows(_row("IDM", "WATCH", 77), _row("AGFU", "NO", 52, phase="NO")))
     assert "🔥 REAL BUY SCANNER" in text
-    assert "🟢 BUY-ready   0" in text and "🟡 WATCH       1" in text
-    assert "💰 Available   140 SDA" in text
-    assert "💵 Next BUY    30 SDA" in text
-    assert "🟡 REAL BUY: NO SIGNAL" in text
-    assert "🧪 PAPER" not in text and "🎯" not in text and "IDM" not in text
+    assert "BUY-ready: 0" in text and "WATCH: 1" in text
+    assert "Available: 140 SDA" in text
+    assert "Next BUY: 30 SDA" in text
+    assert "Status: NO SIGNAL" in text
+    assert "🧪 PAPER" not in text and "🎯" not in text and "IDM" in text
     assert "PAPER" in [b["callback_data"] for row in telegram_home.home_keyboard()["inline_keyboard"] for b in row]
 
 
 def test_ready_signal_with_capacity_shows_best_candidate(env, monkeypatch):
     rows = _rows(_row("ACV", "BUY", 89, blocked=False, phase="CONFIRMATION"), _row("IDM", "WATCH", 77))
     text = _home(env, monkeypatch, rows)
-    assert "🟢 BUY-ready   1" in text and "🟡 WATCH       1" in text
-    assert "🟢 REAL BUY: READY" in text
-    assert "🎯 ACV  89/100" in text and "CONFIRMATION | 15m +16.6% | Flow +1879 SDA" in text
+    assert "BUY-ready: 1" in text and "WATCH: 1" in text
+    assert "Status: READY" in text
+    assert "1. ACV    🟢 BUY 89/100" in text and "15m +16.6% | Flow +1879 SDA" in text
     assert "debug gate text" not in text
 
 
 def test_ready_signal_blocked_by_position_limit(env, monkeypatch):
     _set_state(env, _state(count=10, cost=1))
     text = _home(env, monkeypatch, _rows(_row("ACV", "BUY", 89, blocked=False, phase="CONFIRMATION")))
-    assert "🔴 REAL BUY: BLOCKED\nPosition limit" in text
+    assert "Status: BLOCKED — Position limit" in text
     assert telegram_home.real_capacity(env.dashboard)["positions"] == 10
 
 
 def test_ready_signal_blocked_by_capital(env, monkeypatch):
     _set_state(env, _state(count=8, cost=35))  # 280 + 30 > 300
     text = _home(env, monkeypatch, _rows(_row("ACV", "BUY", 89, blocked=False, phase="CONFIRMATION")))
-    assert "🔴 REAL BUY: BLOCKED\nCapital limit" in text
-    assert "💰 Available   20 SDA" in text
+    assert "Status: BLOCKED — Capital limit" in text
+    assert "Available: 20 SDA" in text
 
 
 def test_real_held_token_blocks_but_paper_capacity_is_irrelevant(env, monkeypatch):
@@ -214,14 +214,14 @@ def test_real_held_token_blocks_but_paper_capacity_is_irrelevant(env, monkeypatc
     assert "Already held" in _home(env, monkeypatch, rows)
     _set_state(env, _state(count=7))
     env.files["positions.json"] = {"positions": {f"p{i}": {} for i in range(10)}}
-    assert "🟢 REAL BUY: READY" in _home(env, monkeypatch, rows)
+    assert "REAL: READY" in _home(env, monkeypatch, rows)
 
 
 def test_pending_buy_is_pending(env, monkeypatch):
     _set_state(env, _state(count=8, pending={"0x" + "a" * 40: {"position_sda": 30.0}}))
     text = _home(env, monkeypatch, _rows(_row("IDM", "WATCH", 77)))
-    assert "🟡 REAL BUY: PENDING" in text
-    assert "💰 Available   110 SDA" in text
+    assert "Status: PENDING" in text
+    assert "Available: 110 SDA" in text
     capacity = telegram_home.real_capacity(env.dashboard)
     assert capacity["positions"] == 8
     assert capacity["reserved_positions"] == 9
@@ -234,10 +234,10 @@ def test_stale_scanner_shows_data_stale_without_counts_or_candidate(env, monkeyp
         datetime.now(timezone.utc) - timedelta(hours=1)).isoformat()
     monkeypatch.setattr(telegram_home, "scanner_candidates", lambda _d: rows)
     monkeypatch.setattr(telegram_home.real_bot_views, "_get_data", lambda _d: None)
-    text = telegram_home.home_text(env.dashboard)
+    text = telegram_home.buy_scanner_text(env.dashboard)
     assert "BUY data: STALE" in text
     assert "BUY-ready" not in text and "WATCH" not in text and "ACV" not in text
-    assert "⚪ REAL BUY: DATA STALE" in text
+    assert "Status: DATA STALE" in text
     unknown = telegram_home.ScannerRows([_row("ACV", "BUY", 89, blocked=False)])
     assert telegram_home._scanner_stale(unknown)
 
@@ -252,7 +252,7 @@ def test_whale_source_failure_fails_closed_and_recovers_automatically(env, monke
     }
     degraded = _home(env, monkeypatch, rows)
     assert "BUY data: UNAVAILABLE" in degraded
-    assert "REAL BUY: DATA UNAVAILABLE" in degraded
+    assert "Status: DATA UNAVAILABLE" in degraded
     assert "BUY-ready" not in degraded
 
     env.files["whale_state.json"] = {
@@ -262,13 +262,13 @@ def test_whale_source_failure_fails_closed_and_recovers_automatically(env, monke
     }
     recovered = _home(env, monkeypatch, rows)
     assert "BUY data: FRESH" in recovered
-    assert "REAL BUY: READY" in recovered
+    assert "Status: READY" in recovered
 
     env.files.pop("market_source_state.json")
     env.worker = {**env.worker, "market_source_health": "STALE"}
     worker_degraded = _home(env, monkeypatch, rows)
     assert "BUY data: STALE" in worker_degraded
-    assert "REAL BUY: DATA STALE" in worker_degraded
+    assert "Status: DATA STALE" in worker_degraded
 
 
 def test_market_source_failure_fails_closed_and_recovers_automatically(env, monkeypatch):
@@ -279,7 +279,7 @@ def test_market_source_failure_fails_closed_and_recovers_automatically(env, monk
     }
     degraded = _home(env, monkeypatch, rows)
     assert "BUY data: UNAVAILABLE" in degraded
-    assert "REAL BUY: DATA UNAVAILABLE" in degraded
+    assert "Status: DATA UNAVAILABLE" in degraded
     assert "BUY-ready" not in degraded
 
     env.files["market_source_state.json"] = {
@@ -288,7 +288,7 @@ def test_market_source_failure_fails_closed_and_recovers_automatically(env, monk
     }
     recovered = _home(env, monkeypatch, rows)
     assert "BUY data: FRESH" in recovered
-    assert "REAL BUY: READY" in recovered
+    assert "Status: READY" in recovered
 
 
 def test_explicitly_stale_source_health_is_not_overridden_by_recent_timestamps(env, monkeypatch):
@@ -298,13 +298,13 @@ def test_explicitly_stale_source_health_is_not_overridden_by_recent_timestamps(e
         "source_health": "STALE", "last_successful_market_at": recent}
     market_stale = _home(env, monkeypatch, rows)
     assert "BUY data: STALE" in market_stale
-    assert "REAL BUY: DATA STALE" in market_stale
+    assert "Status: DATA STALE" in market_stale
 
     env.files["market_source_state.json"]["source_health"] = "HEALTHY"
     env.files["whale_state.json"]["whale_source_health"] = "STALE"
     whale_stale = _home(env, monkeypatch, rows)
     assert "BUY data: STALE" in whale_stale
-    assert "REAL BUY: DATA STALE" in whale_stale
+    assert "Status: DATA STALE" in whale_stale
 
 
 def test_watch_is_never_counted_or_labelled_buy_ready(env, monkeypatch):
@@ -384,7 +384,7 @@ def test_stale_token_quotes_are_separate_from_fresh_scan_and_capacity(env, monke
     assert "0/1 token quotes within 300s" in text
     assert "BUY signal: NO QUALIFYING SIGNAL" in text
     assert "REAL capacity: AVAILABLE" in text
-    assert "REAL BUY: NO SIGNAL" in text
+    assert "Status: NO SIGNAL" in text
     assert "REAL SELL: ACTIVE (8 evaluated)" in text
 
 
@@ -415,7 +415,7 @@ def test_unverified_position_count_does_not_claim_position_limit(env, monkeypatc
     text = _home(env, monkeypatch, _rows(_row("ACV", "BUY", 89, blocked=False)))
     assert "REAL positions: 10/10 (unverified)" in text
     assert "REAL admission: UNVERIFIED" in text
-    assert "REAL BUY: UNVERIFIED" in text
+    assert "Status: UNVERIFIED" in text
     assert "POSITION LIMIT" not in text
     assert telegram_home.real_capacity(env.dashboard) is None
 
@@ -430,7 +430,7 @@ def test_fresh_scanner_with_no_fresh_token_quotes_is_not_data_stale(env, monkeyp
     assert "Market source: HEALTHY" in text
     assert "BUY data: FRESH" in text
     assert "BUY signal: NO QUALIFYING SIGNAL" in text
-    assert "REAL BUY: NO SIGNAL" in text
+    assert "Status: NO SIGNAL" in text
     assert "DATA STALE" not in text
 
 
@@ -451,8 +451,8 @@ def test_qualifying_buy_signal_remains_visible_when_real_capacity_is_full(env, m
     signal.update(ready=False, signal_qualifying=True, reason="REAL_POSITION_LIMIT")
     monkeypatch.setattr(telegram_home, "scanner_candidates", lambda _d: rows)
     monkeypatch.setattr(telegram_home.real_bot_views, "_get_data", lambda _d: None)
-    text = telegram_home.home_text(env.dashboard)
+    text = telegram_home.buy_scanner_text(env.dashboard)
     assert "BUY signal: QUALIFYING" in text
     assert "REAL capacity: POSITION LIMIT" in text
-    assert "REAL BUY: BLOCKED" in text
+    assert "Status: BLOCKED — Position limit" in text
     assert "REAL BUY: READY" not in text
