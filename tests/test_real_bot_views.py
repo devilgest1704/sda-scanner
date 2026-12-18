@@ -179,6 +179,9 @@ def portfolio_dashboard(monkeypatch):
     fresh_stamp = datetime.now(timezone.utc).isoformat()
     worker_status = {"enabled": True, "dry_run": False, "syncStatus": "FRESH",
                      "lastSuccessfulWalletSync": fresh_stamp,
+                     "lastBlockchainSnapshotGeneratedAt": state["generated_at"],
+                     "lastBlockchainSnapshotSha256": real_accounting_health.snapshot_digest(state),
+                     "lastBlockchainSnapshotBlock": state["blockchain_range"]["latest_block"],
                      "last_real_sell_evaluation_at": fresh_stamp,
                      "lastWorkerHeartbeat": fresh_stamp,
                      "real_sell_protection": "ACTIVE",
