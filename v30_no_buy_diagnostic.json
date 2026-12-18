@@ -1,14 +1,14 @@
 {
   "mode": "READ_ONLY_PAPER_NO_BUY_DIAGNOSTIC",
-  "checked_at": "2026-12-18T16:29:13.353662+00:00",
+  "checked_at": "2026-12-18T16:34:32.654891+00:00",
   "market": {
     "status": "OK",
-    "market_at": "2026-12-18T16:28:01.187202+00:00",
-    "tokens": 185,
+    "market_at": "2026-12-18T16:33:19.953286+00:00",
+    "tokens": 186,
     "quotes_last_5m": 2,
-    "quotes_last_15m": 11,
-    "quotes_last_60m": 34,
-    "fresh_with_8_trades_1h": 0,
+    "quotes_last_15m": 10,
+    "quotes_last_60m": 30,
+    "fresh_with_8_trades_1h": 1,
     "fresh_with_12_trades_1h": 0,
     "fresh_m15_ge_1_5pct": 0,
     "fresh_m15_ge_1_5pct_and_8_trades": 0,
@@ -32,42 +32,42 @@
   "last_paper_close_at": "2026-12-18T13:17:25.167780+00:00",
   "funnel": {
     "status": "CURRENT",
-    "at": "2026-12-18T16:29:07.767394+00:00",
+    "at": "2026-12-18T16:34:27.144676+00:00",
     "age_minutes": 0.1,
     "aligned_to_market": true,
-    "tokens_scored": 185,
-    "fresh_tokens": 10,
+    "tokens_scored": 186,
+    "fresh_tokens": 7,
     "champion_ready": 0,
     "shadow_ready": 0,
     "sampled_rows": 40,
     "sampled_phases": {
-      "WATCH": 6,
-      "NO": 34
+      "WATCH": 4,
+      "NO": 36
     },
     "sampled_rejections": {
-      "loss_circuit": 40,
+      "v31_age": 40,
+      "quote_continuity": 40,
       "temporal_recovery": 40,
-      "quote_continuity": 38,
-      "v31_age": 38,
-      "v31_activity": 34,
-      "late_spike": 2,
-      "cooldown": 1
+      "loss_circuit": 40,
+      "v31_activity": 35,
+      "late_spike": 3,
+      "cooldown": 1,
+      "price_flow": 1
     },
     "fresh_rejections": {
-      "loss_circuit": 10,
-      "temporal_recovery": 10,
-      "quote_continuity": 8,
-      "v31_age": 8,
+      "loss_circuit": 7,
+      "quote_continuity": 7,
+      "temporal_recovery": 7,
+      "v31_age": 7,
       "v31_activity": 6,
       "cooldown": 1
     },
     "temporal_lane_rejections": {
       "temporal_recovery": {
-        "single_quote_swing_filters_insufficient": 2,
-        "stale_or_invalid_current_quote": 8
+        "stale_or_invalid_current_quote": 7
       },
       "confirmed_continuation": {
-        "missing_reason": 10
+        "missing_reason": 7
       }
     },
     "temporal_lane_ready": {
@@ -78,19 +78,55 @@
     "would_buy_if_only_loss_circuit_cleared": false,
     "top_near_ready": [
       {
-        "address": "0xacb361fee5537c08b5504ccf936f5aa3e1c62f3d",
-        "symbol": "sUSDC",
-        "score": 42.9,
-        "quality": 37.3,
-        "impulse": 5.6,
+        "address": "0xabbddee5623d422e7317a0bac2a3d9a68252de2b",
+        "symbol": "Launch",
+        "score": 53.0,
+        "quality": 39.2,
+        "impulse": 13.9,
         "phase": "WATCH",
-        "data_age_sec": 264.6,
+        "data_age_sec": 858.0,
         "gates": [
           "temporal_recovery",
+          "v31_age",
           "v31_activity",
-          "loss_circuit"
+          "loss_circuit",
+          "quote_continuity"
         ],
-        "reason": "WATCH / temporal_recovery; v31_activity: single_quote_swing_filters_insufficient / "
+        "reason": "quote_continuity: stale_or_invalid_current_quote"
+      },
+      {
+        "address": "0xa4bf7ac4c64dbf1f731ed23c9ff77d3f016a031a",
+        "symbol": "USDS",
+        "score": 45.8,
+        "quality": 45.8,
+        "impulse": 0.0,
+        "phase": "WATCH",
+        "data_age_sec": 422.0,
+        "gates": [
+          "temporal_recovery",
+          "v31_age",
+          "cooldown",
+          "loss_circuit",
+          "quote_continuity"
+        ],
+        "reason": "quote_continuity: stale_or_invalid_current_quote"
+      },
+      {
+        "address": "0xacb361fee5537c08b5504ccf936f5aa3e1c62f3d",
+        "symbol": "sUSDC",
+        "score": 32.8,
+        "quality": 32.8,
+        "impulse": 0.0,
+        "phase": "NO",
+        "data_age_sec": 584.0,
+        "gates": [
+          "temporal_recovery",
+          "v31_age",
+          "v31_activity",
+          "loss_circuit",
+          "quote_continuity"
+        ],
+        "reason": "quote_continuity: stale_or_invalid_current_quote"
       },
       {
         "address": "0xc8ced3c2389c9d51ab3b36f3669c4dd1def7574f",
@@ -99,57 +135,28 @@
         "quality": 24.5,
         "impulse": 0.0,
         "phase": "NO",
-        "data_age_sec": 172.7,
+        "data_age_sec": 492.0,
         "gates": [
           "temporal_recovery",
+          "v31_age",
           "v31_activity",
-          "loss_circuit"
-        ],
-        "reason": "NO / temporal_recovery; v31_activity: single_quote_swing_filters_insufficient / "
-      },
-      {
-        "address": "0xe78aa3d51dc5fb48babd3bdd4a1fe87efc76fb67",
-        "symbol": "ALPHA",
-        "score": 19.6,
-        "quality": 19.6,
-        "impulse": 0.0,
-        "phase": "NO",
-        "data_age_sec": 592.6,
-        "gates": [
-          "temporal_recovery",
-          "v31_age",
           "loss_circuit",
           "quote_continuity"
         ],
         "reason": "quote_continuity: stale_or_invalid_current_quote"
       },
       {
-        "address": "0x29c6c953e7436170f79d3106639194d506d15d37",
-        "symbol": "SNVA",
-        "score": 19.0,
-        "quality": 19.0,
+        "address": "0x8923422fb7826997999894eb5c87ff5344288691",
+        "symbol": "KOH",
+        "score": 15.8,
+        "quality": 15.8,
         "impulse": 0.0,
         "phase": "NO",
-        "data_age_sec": 722.6,
+        "data_age_sec": 364.0,
         "gates": [
           "temporal_recovery",
           "v31_age",
-          "loss_circuit",
-          "quote_continuity"
-        ],
-        "reason": "quote_continuity: stale_or_invalid_current_quote"
-      },
-      {
-        "address": "0x7a15ff7b396ec76268d9d0dd0e5821e41841f768",
-        "symbol": "TSLA",
-        "score": 18.3,
-        "quality": 18.3,
-        "impulse": 0.0,
-        "phase": "NO",
-        "data_age_sec": 600.6,
-        "gates": [
-          "temporal_recovery",
-          "v31_age",
+          "v31_activity",
           "loss_circuit",
           "quote_continuity"
         ],
