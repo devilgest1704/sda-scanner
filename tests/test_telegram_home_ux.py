@@ -24,8 +24,17 @@ PINE = "0x" + "8" * 40
 def _accounting():
     return {
         "schema_version": 1,
-        "validation": {"router_evidence_verified": True, "open_positions_valued": True},
+        "generated_at": datetime.now(timezone.utc).isoformat(),
+        "validation": {"router_evidence_verified": True, "open_positions_valued": True, "native_balance_verified": True},
         "bot_reconciliation_status": "COMPLETE", "bot_unresolved_transactions": [],
+        "native_balance_sda": "100",
+        "wallet_valuation": {"wallet_assets": [
+            {"contract": BOT_TOKEN, "token": "BOT", "category": "BOT", "quantity": "100",
+             "balance_verified": True, "decimals_verified": True, "spot_mark_price_sda": "0.215",
+             "spot_mark_value_sda": "21.5"},
+            {"contract": rb.WSDA_ADDRESS.lower(), "token": "WSDA", "category": "WSDA", "quantity": "0.5",
+             "balance_verified": True, "decimals_verified": True, "spot_mark_price_sda": "1",
+             "spot_mark_value_sda": "0.5"}], "unpriced_assets": []},
         "realized_pnl_sda": "4.25",
         "buy_transactions": [{"tx": "0xbuy", "at": "2026-11-09T08:00:00Z", "symbol": "BOT", "contract": BOT_TOKEN,
                               "invested_sda": "20", "quantity": "100"}],
@@ -156,16 +165,13 @@ def test_interactive_home_is_concise(ui):
     text = screen["text"]
     assert text.startswith("🤖 SDA TRADING BOT")
     assert "🟢 REAL Trading LIVE" in text
-    for expected in ("🌐 FULL WALLET", "🤖 BOT PORTFOLIO", "📈 BOT PnL", "PARTIAL / UNVERIFIED",
-                     "Unrealized", "💵 Realized", "+4.25 SDA", "💵 Native SDA", "🪙 WSDA",
-                     "REAL positions", "1/10 (unverified)", "REAL capacity",
-                     "🔴 REAL SELL", "🔥 REAL BUY SCANNER",
-                     "🟢 BUY-ready   0", "🟡 WATCH       2",
-                     "💰 Available   140 SDA", "💵 Next BUY    30 SDA", "🟡 REAL BUY: NO SIGNAL"):
+    for expected in ("Portfolio: 122.00 SDA", "Available SDA: 100.0000 SDA",
+                     "Positions: 1/10 (unverified)", "Accounting: VERIFIED",
+                     "Valuation: COMPLETE", "BUY: BLOCKED", "SELL: DEGRADED", "Market: HEALTHY"):
         assert expected in text
-    assert "🧪 PAPER" not in text
-    for removed in ("TOP BUY", "POSITION ACTION", "REAL WALLET", "Historical realized P/L", "TOTAL WALLET VALUE",
-                    "P/L SUMMARY", "Shadow READY", "blocked:", "ACV", "PINE", "🎯"):
+    for removed in ("FULL WALLET", "BOT PORTFOLIO", "BOT PnL", "REAL BUY SCANNER",
+                    "BUY-ready", "WATCH", "Unrealized", "Realized", "Next BUY",
+                    "PINE", "ACV", "blocked:"):
         assert removed not in text
     assert callbacks(screen) == [
         "REAL_BOT", "BUY_SCANNER", "REAL_BOT_PNL", "PAPER", "OPTIMIZER",

@@ -468,62 +468,70 @@ def _line(label, value, width=14):
     return f"{label:<{width}}{value}"
 
 
+
 def home_text(dashboard):
-    lines = ["🤖 SDA TRADING BOT", ""]
+    """Compact REAL overview; scanner diagnostics remain in their own menu."""
+    lines = ["🤖 SDA REAL TRADING", ""]
     try:
         data = real_bot_views._get_data(dashboard)
     except Exception as exc:
         print(f"Home REAL data error: {type(exc).__name__}: {exc}")
         data = None
     if not data or data.get("source") == "unavailable":
-        lines.append("⚪ REAL Trading data unavailable")
+        return "\\n".join(lines + [
+            "Portfolio: UNVERIFIED",
+            "Available SDA: UNVERIFIED",
+            "Positions: UNVERIFIED",
+            "Accounting: DEGRADED",
+            "Valuation: PARTIAL",
+            "BUY: UNVERIFIED",
+            "SELL: DEGRADED",
+            "Market: DEGRADED",
+        ])
+
+    portfolio = data.get("indicative_full_wallet_value")
+    if portfolio is None:
+        portfolio_text = "UNVERIFIED"
     else:
-        status = str(data.get("worker_status") or "")
-        if "CRITICAL FAILURE" in status:
-            lines.append("🔴 REAL Trading CRITICAL FAILURE")
-        elif "BUY DATA DEGRADED" in status:
-            lines.append("🟠 REAL Trading BUY DATA DEGRADED")
-        elif "LIVE" in status:
-            lines.append("🟢 REAL Trading LIVE")
-        elif "DRY" in status:
-            lines.append("🟡 REAL Trading DRY RUN")
-        else:
-            lines.append(f"🔴 REAL Trading {status.split(' ', 1)[-1] if status else 'UNKNOWN'}")
-        lines.append("")
-        def scoped_value(value, complete, lower_bound):
-            if value is None:
-                return "PARTIAL / UNVERIFIED"
-            if complete:
-                return f"{value:.2f} SDA"
-            if lower_bound:
-                return f"≥{value:.2f} SDA (partial)"
-            return "PARTIAL / UNVERIFIED"
-        full_wallet_text=scoped_value(data.get("full_wallet_value"),data.get("full_wallet_complete"),
-                                      data.get("full_wallet_lower_bound"))
-        bot_portfolio_text=scoped_value(data.get("portfolio_value"),data.get("portfolio_complete"),
-                                        data.get("bot_portfolio_lower_bound"))
-        partial = " ⚠" if data.get("total_partial") else ""
-        positions_verified="verified" if data.get("real_positions_verified") else "unverified"
-        lines += [
-            _line("🌐 FULL WALLET", full_wallet_text, 18),
-            _line("🤖 BOT PORTFOLIO", bot_portfolio_text, 18),
-            _line("📈 BOT PnL", real_bot_views._signed_sda(data.get("total_pnl")) + partial, 18),
-            _line("   Unrealized", real_bot_views._signed_sda(data.get("open_pnl")), 18),
-            _line("💵 Realized", real_bot_views._signed_sda(data.get("realized_pnl")), 18),
-            _line("💵 Native SDA", real_bot_views._fmt(data.get("native_sda")) + " SDA", 18),
-            _line("🪙 WSDA", real_bot_views._fmt(data.get("wsda_balance_sda")) + " SDA", 18),
-            _line("📦 REAL positions",
-                  f"{len(data.get('positions') or [])}/{int(data.get('max_positions') or 10)} ({positions_verified})",18),
-            _line("🚫 REAL capacity", data.get("capacity_status") or "UNVERIFIED",18),
-            _line("🔴 REAL SELL", data.get("real_sell_status") or "UNVERIFIED",18),
-        ]
-        lines += [""] + real_bot_views.accounting_status_lines(data)
+        suffix = "" if data.get("indicative_full_wallet_complete") else " (partial)"
+        portfolio_text = f"{portfolio:.2f} SDA{suffix}"
+
+    native = data.get("native_sda") if data.get("accounting_current") else None
+    native_text = f"{native:.4f} SDA" if native is not None else "UNVERIFIED"
+    positions = len(data.get("positions") or [])
+    max_positions = int(data.get("max_positions") or 10)
+    position_state = "verified" if data.get("real_positions_verified") else "unverified"
+
+    accounting_status = ("VERIFIED" if data.get("accounting_current")
+                         and data.get("accounting_verified") else "DEGRADED")
+    valuation_status = ("COMPLETE" if data.get("indicative_full_wallet_complete")
+                        else "PARTIAL")
+
     try:
-        lines += _home_scanner_lines(dashboard)
+        rows, real, diagnostics = _scanner_inputs(dashboard)
+        buy_state, _reason, _best = real_buy_status(rows, real, diagnostics.get("buy_data"))
     except Exception as exc:
-        print(f"Home scanner summary error: {type(exc).__name__}: {exc}")
-        lines += ["", "🔥 REAL BUY SCANNER", "⚪ Scanner data unavailable"]
-    return "\n".join(lines)
+        print(f"Home status summary error: {type(exc).__name__}: {exc}")
+        diagnostics = {"market_source": "DEGRADED"}
+        buy_state = "UNVERIFIED"
+
+    buy_status = ("READY" if buy_state == "READY" else
+                  "UNVERIFIED" if buy_state in {"UNVERIFIED", "DATA STALE", "DATA UNAVAILABLE", "PENDING"}
+                  else "BLOCKED")
+    sell_status = "ACTIVE" if data.get("real_sell_status") == "ACTIVE" else "DEGRADED"
+    market_status = "HEALTHY" if diagnostics.get("market_source") == "HEALTHY" else "DEGRADED"
+
+    lines += [
+        f"Portfolio: {portfolio_text}",
+        f"Available SDA: {native_text}",
+        f"Positions: {positions}/{max_positions} ({position_state})",
+        f"Accounting: {accounting_status}",
+        f"Valuation: {valuation_status}",
+        f"BUY: {buy_status}",
+        f"SELL: {sell_status}",
+        f"Market: {market_status}",
+    ]
+    return "\\n".join(lines)
 
 
 def home_keyboard():

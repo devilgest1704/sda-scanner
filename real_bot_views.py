@@ -287,6 +287,157 @@ def _tracked_wallet_snapshot(accounting, dashboard=None):
 
 
 
+
+def _indicative_portfolio_valuation(accounting, positions, accounting_current):
+    """Value verified wallet balances from fresh indicative marks, never SELL quotes.
+
+    This is presentation-only. It is intentionally separate from FIFO values,
+    PnL, REAL BUY admission, and executable SELL decision inputs.
+    """
+    result = {
+        "full_wallet_value": None, "full_wallet_complete": False,
+        "bot_portfolio_value": None, "bot_portfolio_complete": False,
+        "full_wallet_valued_count": 0, "full_wallet_total_count": 0,
+        "bot_positions_valued_count": 0, "bot_positions_total_count": len(positions or []),
+        "unpriced_assets": [],
+    }
+    if not accounting_current or not isinstance(accounting, dict):
+        return result
+
+    generated = real_accounting_health.timestamp(accounting.get("generated_at"))
+    if generated is None:
+        return result
+    age = (datetime.now(timezone.utc) - generated).total_seconds()
+    if age < 0 or age > WALLET_SYNC_MAX_AGE_SECONDS:
+        return result
+
+    validation = accounting.get("validation")
+    validation = validation if isinstance(validation, dict) else {}
+    native_verified = validation.get("native_balance_verified") is True
+    try:
+        native = Decimal(str(accounting.get("native_balance_sda")))
+        if not native.is_finite() or native < 0:
+            raise ValueError("invalid native balance")
+    except Exception:
+        native_verified = False
+        native = Decimal(0)
+
+    valuation = accounting.get("wallet_valuation")
+    valuation = valuation if isinstance(valuation, dict) else {}
+    assets = [x for x in (valuation.get("wallet_assets") or []) if isinstance(x, dict)]
+    by_token = {str(x.get("contract") or "").lower(): x for x in assets if x.get("contract")}
+    wsda = next((x for x in assets if str(x.get("category") or "").upper() == "WSDA"), None)
+    wsda_verified = bool(wsda and wsda.get("balance_verified") is True
+                         and wsda.get("decimals_verified") is True)
+    try:
+        wsda_quantity = Decimal(str(wsda.get("quantity"))) if wsda_verified else Decimal(0)
+        if not wsda_quantity.is_finite() or wsda_quantity < 0:
+            raise ValueError("invalid WSDA balance")
+    except Exception:
+        wsda_verified = False
+        wsda_quantity = Decimal(0)
+
+    base_verified = native_verified and wsda_verified
+    full_total = native + wsda_quantity
+    full_unpriced = []
+    valued_count = 0
+    total_count = len(assets)
+
+    def fresh_mark(asset):
+        stamp = asset.get("spot_mark_timestamp") or accounting.get("generated_at")
+        parsed = real_accounting_health.timestamp(stamp)
+        if parsed is None:
+            return None
+        mark_age = (datetime.now(timezone.utc) - parsed).total_seconds()
+        if mark_age < 0 or mark_age > WALLET_SYNC_MAX_AGE_SECONDS:
+            return None
+        try:
+            price = Decimal(str(asset.get("spot_mark_price_sda")))
+            if not price.is_finite() or price <= 0:
+                return None
+            return price
+        except Exception:
+            return None
+
+    for asset in assets:
+        if str(asset.get("category") or "").upper() == "WSDA":
+            if wsda_verified:
+                valued_count += 1
+            else:
+                full_unpriced.append(str(asset.get("token") or "WSDA"))
+            continue
+        if asset.get("balance_verified") is not True or asset.get("decimals_verified") is not True:
+            full_unpriced.append(str(asset.get("token") or asset.get("contract") or "UNKNOWN"))
+            continue
+        if asset.get("user_zero_value_classified") is True:
+            valued_count += 1
+            continue
+        mark = fresh_mark(asset)
+        try:
+            mark_value = Decimal(str(asset.get("spot_mark_value_sda")))
+            if not mark_value.is_finite() or mark_value < 0:
+                raise ValueError("invalid indicative value")
+        except Exception:
+            mark_value = None
+        if mark is None or mark_value is None:
+            full_unpriced.append(str(asset.get("token") or asset.get("contract") or "UNKNOWN"))
+            continue
+        try:
+            quantity = Decimal(str(asset.get("quantity")))
+            if not quantity.is_finite() or quantity < 0:
+                raise ValueError("invalid token balance")
+        except Exception:
+            full_unpriced.append(str(asset.get("token") or asset.get("contract") or "UNKNOWN"))
+            continue
+        full_total += mark_value
+        valued_count += 1
+
+    full_available = base_verified and valued_count > 0
+    result.update({
+        "full_wallet_value": float(full_total) if full_available else None,
+        "full_wallet_complete": bool(full_available and not full_unpriced
+                                     and valued_count == total_count),
+        "full_wallet_valued_count": valued_count,
+        "full_wallet_total_count": total_count,
+        "unpriced_assets": full_unpriced,
+    })
+
+    bot_total = native + wsda_quantity
+    bot_unpriced = []
+    bot_valued = 0
+    for position in positions or []:
+        token = str(position.get("token") or "").lower()
+        asset = by_token.get(token)
+        mark = fresh_mark(asset) if asset else None
+        if (not asset or asset.get("balance_verified") is not True
+                or asset.get("decimals_verified") is not True or mark is None):
+            bot_unpriced.append(str(position.get("symbol") or token or "UNKNOWN"))
+            continue
+        try:
+            quantity = Decimal(str(position.get("amount") or position.get("quantity") or "0"))
+            wallet_quantity = Decimal(str(asset.get("quantity") or "0"))
+            if (not quantity.is_finite() or not wallet_quantity.is_finite()
+                    or quantity <= 0 or wallet_quantity < quantity):
+                raise ValueError("BOT quantity not covered by verified wallet balance")
+        except Exception:
+            bot_unpriced.append(str(position.get("symbol") or token or "UNKNOWN"))
+            continue
+        bot_total += quantity * mark
+        bot_valued += 1
+
+    bot_available = base_verified and bool(positions or [])
+    result.update({
+        "bot_portfolio_value": float(bot_total) if bot_available else None,
+        "bot_portfolio_complete": bool(
+            bot_available and not bot_unpriced
+            and accounting.get("bot_reconciliation_status") == "COMPLETE"
+        ),
+        "bot_positions_valued_count": bot_valued,
+        "bot_positions_total_count": len(positions or []),
+    })
+    return result
+
+
 def _build_dashboard_data(dashboard):
     """Render BOT accounting and FULL WALLET valuation as independent scopes."""
     try:
@@ -529,6 +680,7 @@ def _build_dashboard_data(dashboard):
                                   and wsda_mark_balance is not None)
     portfolio_mark_value=(native+wsda_mark_balance+live_mark_open_value
                           if portfolio_mark_complete else None)
+    indicative_valuation=_indicative_portfolio_valuation(accounting,positions,accounting_current)
     # Indicative marks never replace executable SELL-side accounting or the
     # authoritative PnL used by SELL V2.
     # One realized/open/total source for main, SELL history and PnL statistics.
@@ -588,6 +740,14 @@ def _build_dashboard_data(dashboard):
         "total_pnl":(realized_pnl+live_open_pnl) if live_open_pnl is not None else None,
         "total_partial":bool(pnl_model["realized_partial"]) or not live_open_complete,
         "portfolio_value":portfolio,"portfolio_complete":portfolio_complete,
+        "indicative_full_wallet_value":indicative_valuation["full_wallet_value"],
+        "indicative_full_wallet_complete":indicative_valuation["full_wallet_complete"],
+        "indicative_bot_portfolio_value":indicative_valuation["bot_portfolio_value"],
+        "indicative_bot_portfolio_complete":indicative_valuation["bot_portfolio_complete"],
+        "indicative_full_wallet_valued_count":indicative_valuation["full_wallet_valued_count"],
+        "indicative_full_wallet_total_count":indicative_valuation["full_wallet_total_count"],
+        "indicative_unpriced_assets":indicative_valuation["unpriced_assets"],
+        "indicative_valuation_status":("COMPLETE" if indicative_valuation["full_wallet_complete"] else "PARTIAL"),
         "portfolio_mark_value":portfolio_mark_value,
         "portfolio_mark_complete":portfolio_mark_complete,
         "open_pnl_mark":live_mark_open_pnl,
