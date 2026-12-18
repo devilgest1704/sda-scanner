@@ -331,7 +331,8 @@ def test_buy_scanner_short_list_detail_and_back(ui):
                      "REAL BUY: 🟡 NO QUALIFYING SIGNAL", "Free capital: 140 SDA",
                      "Next BUY: 30 SDA", "Top WATCH candidates"):
         assert expected in text
-    assert "1. ACV" in text and "89/100" in text and "15m +16.6% | Flow +1879 SDA" in text
+    assert "1. ACV — 89/100" in text and "2. GMAI — 65/100" in text
+    assert "15m" not in text and "Flow" not in text
     assert "waiting for flow confirmation" not in text and "REAL: READY" not in text
     assert callbacks(screen) == ["BUY_SCANNER_DETAIL", "BUY_SCANNER", "MAIN"]
     detail = press(ui, "BUY_SCANNER_DETAIL")
