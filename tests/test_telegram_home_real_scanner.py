@@ -58,17 +58,24 @@ def _set_state(env, state):
     env.files["real_accounting_state.json"] = {
         "schema_version": 1, "bot_reconciliation_status": "COMPLETE",
         "generated_at": datetime.now(timezone.utc).isoformat(),
-        "validation": {"router_evidence_verified": True},
+        "blockchain_range": {"latest_block": 12345, "latest_timestamp": datetime.now(timezone.utc).isoformat()},
+        "validation": {"router_evidence_verified": True, "wallet_balances_verified": True,
+                       "native_balance_verified": True},
         "native_balance_sda": "1000", "open_positions": rows,
     }
     accounting = env.files["real_accounting_state.json"]
     env.files["real_accounting_sync_health.json"] = {
-        "schema_version": 1, "status": "COMPLETE", "updated_at": accounting["generated_at"],
+        "schema_version": 1, "status": "COMPLETE", "bot_reconciliation_status": "COMPLETE",
+        "latest_rebuild_status": "COMPLETE", "latest_rebuild_unresolved_transactions": [],
+        "updated_at": accounting["generated_at"],
         "snapshot_generated_at": accounting["generated_at"],
+        "last_verified_generated_at": accounting["generated_at"],
+        "last_verified_block": accounting["blockchain_range"]["latest_block"],
         "snapshot_sha256": real_accounting_health.snapshot_digest(accounting),
     }
     env.worker["lastBlockchainSnapshotGeneratedAt"] = accounting["generated_at"]
     env.worker["lastBlockchainSnapshotSha256"] = real_accounting_health.snapshot_digest(accounting)
+    env.worker["lastBlockchainSnapshotBlock"] = accounting["blockchain_range"]["latest_block"]
     env.worker["lastBlockchainSnapshotBlock"] = accounting["blockchain_range"]["latest_block"]
 
 
@@ -184,6 +191,7 @@ def test_indicative_marks_never_change_real_buy_capacity_or_gate(env):
     }]}
     env.files["real_accounting_sync_health.json"]["snapshot_sha256"] = (
         real_accounting_health.snapshot_digest(accounting))
+    env.worker["lastBlockchainSnapshotSha256"] = real_accounting_health.snapshot_digest(accounting)
     after = telegram_home.real_capacity(env.dashboard)
     assert before["positions"] == after["positions"] == 8
     assert before["deployed"] == after["deployed"]
@@ -429,6 +437,7 @@ def test_partial_external_wallet_does_not_hide_bot_capacity(env, monkeypatch):
         {"token": "JOINIT"}, {"token": "NXS"}]}
     env.files["real_accounting_sync_health.json"]["snapshot_sha256"] = (
         real_accounting_health.snapshot_digest(accounting))
+    env.worker["lastBlockchainSnapshotSha256"] = real_accounting_health.snapshot_digest(accounting)
     env.worker = {**env.worker, "real_sell_protection": "ACTIVE",
                   "last_real_sell_evaluation_at": datetime.now(timezone.utc).isoformat(),
                   "real_positions_total": 10, "real_positions_evaluated": 10,
