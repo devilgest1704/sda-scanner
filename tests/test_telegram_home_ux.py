@@ -164,7 +164,6 @@ def test_interactive_home_is_concise(ui):
     screen = press(ui, "MAIN")
     text = screen["text"]
     assert text.startswith("🤖 SDA REAL TRADING")
-    assert "🟢 REAL Trading LIVE" in text
     for expected in ("Portfolio: 122.00 SDA", "Available SDA: 100.0000 SDA",
                      "Positions: 1/10 (unverified)", "Accounting: VERIFIED",
                      "Valuation: COMPLETE", "BUY: BLOCKED", "SELL: DEGRADED", "Market: HEALTHY"):

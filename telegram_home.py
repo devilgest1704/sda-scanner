@@ -531,7 +531,7 @@ def home_text(dashboard):
         f"SELL: {sell_status}",
         f"Market: {market_status}",
     ]
-    return "\\n".join(lines)
+    return "\n".join(lines)
 
 
 def home_keyboard():
