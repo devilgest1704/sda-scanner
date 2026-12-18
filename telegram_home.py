@@ -229,10 +229,6 @@ def real_gate(real, token=None):
 
 def real_buy_status(rows, real, data_status):
     """(state, reason, best BUY-ready row) for the HOME summary."""
-    if data_status == "UNAVAILABLE":
-        return "DATA UNAVAILABLE", None, None
-    if data_status in (True, "STALE"):
-        return "DATA STALE", None, None
     if real is None or real.get("positions_verified", True) is not True:
         return "UNVERIFIED", "REAL position evidence unavailable", None
     ready = [row for row in rows if row["status"] == "BUY"]
@@ -245,6 +241,10 @@ def real_buy_status(rows, real, data_status):
     if (real["deployed"] + real["next_buy"] > real["cap"] + 1e-9
             or real["available"] + 1e-9 < real["next_buy"]):
         return "BLOCKED", "Capital limit", ready[0] if ready else None
+    if data_status == "UNAVAILABLE":
+        return "DATA UNAVAILABLE", None, None
+    if data_status in (True, "STALE"):
+        return "DATA STALE", None, None
     qualifying = [row for row in rows if row.get("signal_qualifying") is True
                   or row.get("status") == "BUY"]
     if not qualifying:
