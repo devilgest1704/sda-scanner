@@ -368,7 +368,8 @@ def _scanner_inputs(dashboard, portfolio_data=None):
     if isinstance(portfolio_data, dict):
         bot_accounting = ("CURRENT" if portfolio_data.get("accounting_current") is True
                           and portfolio_data.get("accounting_verified") is True
-                          else "STALE" if portfolio_data.get("accounting_verified") is True
+                          and portfolio_data.get("accounting_health_status") == "COMPLETE"
+                          else "DEGRADED" if portfolio_data.get("accounting_verified") is True
                           else "INCOMPLETE")
         wallet_status = str(portfolio_data.get("indicative_valuation_status") or "UNVERIFIED")
         unpriced = portfolio_data.get("indicative_unpriced_assets") or []
@@ -556,7 +557,8 @@ def presentation_model(dashboard, data=None):
                           and real.get("positions") == len(bot_positions))
     positions_label = f"{len(bot_positions)}/{maximum} (verified)" if count_verified else "UNVERIFIED"
     accounting_status = ("VERIFIED" if data.get("accounting_verified") is True
-                         and data.get("accounting_current") is True else "DEGRADED")
+                         and data.get("accounting_current") is True
+                         and data.get("accounting_health_status") == "COMPLETE" else "DEGRADED")
     if data.get("indicative_snapshot_current") is True:
         valuation_status = ("COMPLETE" if data.get("indicative_full_wallet_complete") is True
                             else "PARTIAL")
