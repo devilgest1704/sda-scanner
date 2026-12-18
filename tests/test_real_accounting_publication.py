@@ -11,6 +11,7 @@ def _candidate():
     return {
         "schema_version": 1, "chain_id": 97453, "wallet": "0xwallet",
         "generated_at": datetime.now(timezone.utc).isoformat(),
+        "blockchain_range": {"latest_block": 123456},
         "pagination_exhausted": True, "bot_reconciliation_status": "COMPLETE",
         "bot_unresolved_transactions": [], "open_positions": [], "buy_transactions": [],
         "validation": {"all_pagination_exhausted": True, "router_evidence_verified": True,
@@ -336,10 +337,13 @@ def test_last_verified_snapshot_remains_valid_during_new_rebuild(paths):
         "schema_version": 1,
         "status": "DEGRADED",
         "latest_rebuild_status": "IN_PROGRESS",
+        "bot_reconciliation_status": "COMPLETE",
+        "latest_rebuild_unresolved_transactions": [],
         "reason": "rebuild in progress",
         "snapshot_sha256": digest,
         "snapshot_generated_at": snapshot["generated_at"],
         "last_verified_generated_at": snapshot["generated_at"],
+        "last_verified_block": snapshot["blockchain_range"]["latest_block"],
         "updated_at": now.isoformat(),
     }
     assert real_accounting_health.sync_health(snapshot, health, now, 1200) == (True, None)

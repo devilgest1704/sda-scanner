@@ -196,7 +196,8 @@ def _capacity(real, sync_health=None):
         return False,"REAL_ACCOUNTING_SYNC_UNAVAILABLE:"+str(sync_health["fetch_error"]),None
     healthy,reason=real_accounting_health.sync_status(
         real.get("lastBlockchainSnapshotSha256"),real.get("lastBlockchainSnapshotGeneratedAt"),
-        sync_health,now(),wallet_reconciliation.MAX_SNAPSHOT_AGE_SECONDS)
+        sync_health,now(),wallet_reconciliation.MAX_SNAPSHOT_AGE_SECONDS,
+        verified_block=real.get("lastBlockchainSnapshotBlock"))
     if not healthy:
         return False,"REAL_ACCOUNTING_SYNC_UNVERIFIED:"+str(reason),None
     count=len(positions)+len(pending)

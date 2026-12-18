@@ -17,9 +17,13 @@ class RealPaperIsolation(unittest.TestCase):
              "pending_buys":{},"daily_realized_pnl_sda":0,"syncStatus":"FRESH",
              "lastSuccessfulWalletSync":datetime.now(timezone.utc).isoformat(),
              "lastBlockchainSnapshotGeneratedAt":self.at.isoformat(),
-             "lastBlockchainSnapshotSha256":"a"*64}
-  self.health={"schema_version":1,"status":"COMPLETE","updated_at":self.at.isoformat(),
-               "snapshot_generated_at":self.at.isoformat(),"snapshot_sha256":"a"*64}
+             "lastBlockchainSnapshotSha256":"a"*64,
+             "lastBlockchainSnapshotBlock":12345}
+  self.health={"schema_version":1,"status":"COMPLETE","bot_reconciliation_status":"COMPLETE",
+               "latest_rebuild_status":"COMPLETE","latest_rebuild_unresolved_transactions":[],
+               "updated_at":self.at.isoformat(),"snapshot_generated_at":self.at.isoformat(),
+               "last_verified_generated_at":self.at.isoformat(),"last_verified_block":12345,
+               "snapshot_sha256":"a"*64}
   health_patch=patch.object(p.real_accounting_health,"remote_json",return_value=self.health)
   health_patch.start(); self.addCleanup(health_patch.stop)
   self.analysis={"price_in_sda":1,"last_transaction":self.at.isoformat(),
@@ -132,6 +136,18 @@ class RealPaperIsolation(unittest.TestCase):
   for health in (None, {**self.health,"status":"DEGRADED"}, {**self.health,"snapshot_sha256":"b"*64}):
    ok,reason,_=p._capacity(self.real,health)
    self.assertFalse(ok); self.assertIn("REAL_ACCOUNTING_SYNC_UNVERIFIED",reason)
+
+ def test_real_capacity_requires_consumed_snapshot_block_and_digest(self):
+  with patch.object(p.real_trader,"wallet_address",return_value="0x"+"c"*40),\
+       patch.object(p.real_trader,"native_balance",return_value=1000*10**18):
+   for field,value in (("lastBlockchainSnapshotBlock",12346),
+                       ("lastBlockchainSnapshotSha256","b"*64),
+                       ("lastBlockchainSnapshotBlock",None)):
+    real=dict(self.real)
+    real[field]=value
+    ok,reason,_=p._capacity(real,self.health)
+    self.assertFalse(ok,(field,value,reason))
+    self.assertIn("REAL_ACCOUNTING_SYNC_UNVERIFIED",reason)
  def test_real_loss_circuit_blocks(self):
   self.real["daily_realized_pnl_sda"]=-cfg.MAX_DAILY_LOSS_SDA
   self.assertFalse(self.ready()["ready"])

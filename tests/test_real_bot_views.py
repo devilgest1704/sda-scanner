@@ -88,6 +88,7 @@ def _accounting_state():
     return {
         "schema_version": 1,
         "generated_at": generated,
+        "blockchain_range": {"latest_block": 12345},
         "wallet_value_method":"FULL_BALANCE_SELL_QUOTE",
         "validation": {"router_evidence_verified": True, "open_positions_valued": True,
                        "all_pagination_exhausted": True,"cash_reconciliation_zero": True,
@@ -168,13 +169,19 @@ def portfolio_dashboard(monkeypatch):
         runtime if path == "real_trade_state.json" else default))
     health={"schema_version":1,"status":"COMPLETE","updated_at":state["generated_at"],
         "snapshot_generated_at":state["generated_at"],
+        "last_verified_generated_at":state["generated_at"],
+        "last_verified_block":state["blockchain_range"]["latest_block"],
+        "bot_reconciliation_status":"COMPLETE",
         "snapshot_sha256":real_accounting_health.snapshot_digest(state),
-        "bot_reconciliation_status":"COMPLETE","full_wallet_reconciliation_status":"INCOMPLETE",
+"full_wallet_reconciliation_status":"INCOMPLETE",
         "wallet_value_complete":False}
     monkeypatch.setattr(rb,"_remote_json",lambda _d,_path:health)
     fresh_stamp = datetime.now(timezone.utc).isoformat()
     worker_status = {"enabled": True, "dry_run": False, "syncStatus": "FRESH",
                      "lastSuccessfulWalletSync": fresh_stamp,
+                     "lastBlockchainSnapshotGeneratedAt": state["generated_at"],
+                     "lastBlockchainSnapshotSha256": real_accounting_health.snapshot_digest(state),
+                     "lastBlockchainSnapshotBlock": state["blockchain_range"]["latest_block"],
                      "last_real_sell_evaluation_at": fresh_stamp,
                      "lastWorkerHeartbeat": fresh_stamp,
                      "real_sell_protection": "ACTIVE",
@@ -213,8 +220,11 @@ def test_indicative_market_marks_do_not_replace_executable_sell_values(portfolio
     first_asset["valuation_status"]="UNAVAILABLE"
     health={"schema_version":1,"status":"COMPLETE","updated_at":state["generated_at"],
         "snapshot_generated_at":state["generated_at"],
+        "last_verified_generated_at":state["generated_at"],
+        "last_verified_block":state["blockchain_range"]["latest_block"],
+        "bot_reconciliation_status":"COMPLETE",
         "snapshot_sha256":real_accounting_health.snapshot_digest(state),
-        "bot_reconciliation_status":"COMPLETE","full_wallet_reconciliation_status":"INCOMPLETE",
+"full_wallet_reconciliation_status":"INCOMPLETE",
         "wallet_value_complete":False}
     monkeypatch.setattr(rb,"_remote_json",lambda _d,_path:health)
     holdings=[]
@@ -248,23 +258,27 @@ def test_indicative_market_marks_do_not_replace_executable_sell_values(portfolio
     assert "BOT executable SELL valuation" in portfolio_text
 
 
-def test_cached_telegram_values_are_labeled_stale_when_sync_degrades(portfolio_dashboard, monkeypatch):
+def test_cached_telegram_values_are_unverified_when_sync_degrades(portfolio_dashboard, monkeypatch):
     state = portfolio_dashboard.load("real_accounting_state.json", {})
     state["generated_at"] = datetime.now(timezone.utc).isoformat()
     state["validation"] = {"router_evidence_verified": True, "open_positions_valued": True}
     health = {"schema_version": 1, "status": "COMPLETE", "updated_at": state["generated_at"],
               "snapshot_generated_at": state["generated_at"],
+              "last_verified_generated_at": state["generated_at"],
+              "last_verified_block": state["blockchain_range"]["latest_block"],
+        "bot_reconciliation_status":"COMPLETE",
               "snapshot_sha256": real_accounting_health.snapshot_digest(state),
               "full_wallet_reconciliation_status":"INCOMPLETE"}
     monkeypatch.setattr(rb, "_remote_json", lambda _dashboard, _path: health)
     text, _ = views.render_view(portfolio_dashboard, "main", refresh=True)
     assert "Accounting: 🟢 VERIFIED" in text
-    assert "Valuation: 🟡 STALE" in text
+    assert "Valuation: 🟡 PARTIAL" in text
     health["status"] = "DEGRADED"
+    health["bot_reconciliation_status"] = "INCOMPLETE"
     text, _ = views.render_view(portfolio_dashboard, "main", cache_only=True)
     assert "Accounting: 🟡 DEGRADED" in text
     assert "Portfolio: UNVERIFIED" in text
-    assert "Valuation: 🟡 STALE" in text
+    assert "Valuation: 🟡 PARTIAL" in text
     assert "Unrealized" not in text and "Realized" not in text
     assert "BOT PORTFOLIO MARK" not in text
     assert "FULL WALLET reconciliation" not in text
@@ -278,8 +292,10 @@ def test_live_full_wallet_remains_visible_when_bot_accounting_is_stale(portfolio
     health={"schema_version":1,"status":"DEGRADED",
         "updated_at":state["generated_at"],
         "snapshot_generated_at":state["generated_at"],
-        "snapshot_sha256":real_accounting_health.snapshot_digest(state),
+        "last_verified_generated_at":state["generated_at"],
+        "last_verified_block":state["blockchain_range"]["latest_block"],
         "bot_reconciliation_status":"COMPLETE",
+        "snapshot_sha256":real_accounting_health.snapshot_digest(state),
         "full_wallet_reconciliation_status":"INCOMPLETE",
         "latest_rebuild_status":"IN_PROGRESS"}
     monkeypatch.setattr(rb,"_remote_json",lambda _dashboard,_path:health)
@@ -354,6 +370,9 @@ def test_bot_portfolio_scope_excludes_manual_external_and_dust_wallet_assets(por
     state["wallet_value_sda"]=str(Decimal(state["wallet_value_sda"])+Decimal("15.0001"))
     health={"schema_version":1,"status":"COMPLETE","updated_at":state["generated_at"],
         "snapshot_generated_at":state["generated_at"],
+        "last_verified_generated_at":state["generated_at"],
+        "last_verified_block":state["blockchain_range"]["latest_block"],
+        "bot_reconciliation_status":"COMPLETE",
         "snapshot_sha256":real_accounting_health.snapshot_digest(state)}
     monkeypatch.setattr(rb,"_remote_json",lambda _d,_path:health)
     data=views._build_dashboard_data(portfolio_dashboard)
@@ -446,6 +465,9 @@ def test_current_verified_bot_pnl_survives_missing_live_marks(portfolio_dashboar
         "status": "COMPLETE",
         "updated_at": state["generated_at"],
         "snapshot_generated_at": state["generated_at"],
+              "last_verified_generated_at": state["generated_at"],
+              "last_verified_block": state["blockchain_range"]["latest_block"],
+        "bot_reconciliation_status":"COMPLETE",
         "snapshot_sha256": real_accounting_health.snapshot_digest(state),
     }
     monkeypatch.setattr(rb, "_remote_json", lambda _dashboard, _path: health)
@@ -505,8 +527,8 @@ def test_legacy_real_wallet_and_statistics_reports_use_the_same_state(portfolio_
     dashboard = portfolio_dashboard
     expected_main, _ = views.render_view(dashboard, "main", refresh=True)
     expected_stats, _ = views.render_view(dashboard, "stats", refresh=True)
-    assert "Portfolio: UNVERIFIED" in expected_main
-    assert "Positions: UNVERIFIED" in expected_main
+    assert "Portfolio: 121.3415 SDA (partial)" in expected_main
+    assert "Positions: 9/10 (verified)" in expected_main
     assert "2 unpriced" not in expected_main
     assert real_wallet_market_fix.real_trading_report(dashboard) == expected_main
     assert real_wallet_market_fix.real_statistics_report(dashboard) == expected_stats
@@ -577,6 +599,7 @@ def test_jsft_is_current_bot_position_when_runtime_ledger_and_wallet_balance_mat
     accounting = {
         "schema_version": 1,
         "generated_at":generated,
+        "blockchain_range":{"latest_block":12345},
         "wallet_value_method":"FULL_BALANCE_SELL_QUOTE",
         "validation": {"router_evidence_verified": True, "open_positions_valued": True},
         "bot_reconciliation_status": "COMPLETE",
@@ -620,6 +643,9 @@ def test_jsft_is_current_bot_position_when_runtime_ledger_and_wallet_balance_mat
     monkeypatch.setattr(rb, "_load_worker_status", lambda _d: {"enabled": True, "dry_run": False})
     monkeypatch.setattr(rb, "_status", lambda _w: "🟢 LIVE")
     health={"schema_version":1,"status":"COMPLETE","updated_at":generated,
+        "last_verified_generated_at":accounting["generated_at"],
+        "last_verified_block":accounting["blockchain_range"]["latest_block"],
+        "bot_reconciliation_status":accounting["bot_reconciliation_status"],
         "snapshot_generated_at":generated,"snapshot_sha256":real_accounting_health.snapshot_digest(accounting)}
     monkeypatch.setattr(rb,"_remote_json",lambda _d,_path:health)
     wallet_price = Decimal("0.393352")
@@ -677,6 +703,9 @@ def test_real_capacity_reports_position_limit_only_with_matching_verified_10_of_
     generated=datetime.now(timezone.utc).isoformat()
     state["generated_at"]=generated
     health={"schema_version":1,"status":"COMPLETE","updated_at":generated,
+        "last_verified_generated_at":state["generated_at"],
+        "last_verified_block":state["blockchain_range"]["latest_block"],
+        "bot_reconciliation_status":"COMPLETE",
         "snapshot_generated_at":generated,"snapshot_sha256":real_accounting_health.snapshot_digest(state)}
     monkeypatch.setattr(rb,"_remote_json",lambda _d,_path:health)
     data=views._build_dashboard_data(portfolio_dashboard)
@@ -704,6 +733,9 @@ def test_real_sell_status_is_independent_of_unverified_buy_capacity(portfolio_da
     generated=datetime.now(timezone.utc).isoformat()
     state["generated_at"]=generated
     health={"schema_version":1,"status":"COMPLETE","updated_at":generated,
+        "last_verified_generated_at":state["generated_at"],
+        "last_verified_block":state["blockchain_range"]["latest_block"],
+        "bot_reconciliation_status":"COMPLETE",
         "snapshot_generated_at":generated,"snapshot_sha256":real_accounting_health.snapshot_digest(state)}
     monkeypatch.setattr(rb,"_remote_json",lambda _d,_path:health)
     data=views._build_dashboard_data(portfolio_dashboard)
@@ -761,8 +793,11 @@ def test_multiple_open_lots_for_one_token_render_as_one_aggregated_position(monk
         runtime if path == "real_trade_state.json" else default))
     health={"schema_version":1,"status":"COMPLETE","updated_at":state["generated_at"],
         "snapshot_generated_at":state["generated_at"],
+        "last_verified_generated_at":state["generated_at"],
+        "last_verified_block":state["blockchain_range"]["latest_block"],
+        "bot_reconciliation_status":"COMPLETE",
         "snapshot_sha256":real_accounting_health.snapshot_digest(state),
-        "bot_reconciliation_status":"COMPLETE","full_wallet_reconciliation_status":"INCOMPLETE"}
+"full_wallet_reconciliation_status":"INCOMPLETE"}
     monkeypatch.setattr(rb,"_remote_json",lambda _d,_path:health)
     monkeypatch.setattr(rb, "_load_worker_status", lambda _d: {"enabled": True, "dry_run": False})
     monkeypatch.setattr(rb, "_status", lambda _w: "🟢 LIVE")

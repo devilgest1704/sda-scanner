@@ -148,6 +148,16 @@ def real_capacity(dashboard, portfolio_data=None):
     if (not accounting_current
             or worker.get("lastBlockchainSnapshotGeneratedAt") != accounting.get("generated_at")):
         return None
+    consumed_sha = worker.get("lastBlockchainSnapshotSha256")
+    expected_sha = real_bot_views.real_accounting_health.snapshot_digest(accounting)
+    raw_block = (accounting.get("blockchain_range") or {}).get("latest_block")
+    try:
+        expected_block = int(raw_block, 0) if isinstance(raw_block, str) else int(raw_block)
+        consumed_block = int(worker.get("lastBlockchainSnapshotBlock"))
+    except (TypeError, ValueError, OverflowError):
+        return None
+    if consumed_sha != expected_sha or consumed_block != expected_block:
+        return None
     sync_stamp = worker.get("lastSuccessfulWalletSync") or accounting.get("generated_at")
     try:
         stamp = datetime.fromisoformat(str(sync_stamp).replace("Z", "+00:00"))
