@@ -73,7 +73,7 @@ def patch_dashboard(dashboard):
             "OPTIMIZER", "OPTIMIZER_STRATEGIES", "OPTIMIZER_V30",
             "OPT_CHAMPION", "OPT_CHALLENGER", "OPT_COMPARE", "OPT_RESEARCH", "OPT_ROLLBACK",
             "REAL_BOT", "REAL_BOT_REFRESH", "REAL_BOT_BACK",
-            "REAL_BOT_PORTFOLIO", "REAL_BOT_PORTFOLIO_REFRESH",
+            "REAL_BOT_PORTFOLIO", "REAL_BOT_PORTFOLIO_REFRESH", "REAL_BOT_PORTFOLIO_DIAGNOSTICS",
             "REAL_BOT_BUY", "REAL_BOT_SELL",
             "REAL_BOT_STATS", "REAL_BOT_STATS_REFRESH",
             "REAL_BOT_SELL_V2", "REAL_BOT_SELL_V2_REFRESH",
@@ -98,6 +98,7 @@ def patch_dashboard(dashboard):
         real_bot_views = {
             "REAL_BOT": "main", "REAL_BOT_REFRESH": "main", "REAL_BOT_BACK": "main",
             "REAL_BOT_PORTFOLIO": "portfolio", "REAL_BOT_PORTFOLIO_REFRESH": "portfolio",
+            "REAL_BOT_PORTFOLIO_DIAGNOSTICS": "portfolio_diagnostics",
             "REAL_BOT_BUY": "buy", "REAL_BOT_SELL": "sell",
             "REAL_BOT_STATS": "stats", "REAL_BOT_STATS_REFRESH": "stats",
             "REAL_BOT_SELL_V2": "sell_v2", "REAL_BOT_SELL_V2_REFRESH": "sell_v2",
@@ -107,7 +108,7 @@ def patch_dashboard(dashboard):
         if data in real_bot_views:
             view = real_bot_views[data]
             refresh = data in {"REAL_BOT_REFRESH", "REAL_BOT_PORTFOLIO_REFRESH", "REAL_BOT_STATS_REFRESH", "REAL_BOT_SELL_V2_REFRESH"}
-            cache_only = data in {"REAL_BOT_BACK", "REAL_BOT_PORTFOLIO", "REAL_BOT_BUY", "REAL_BOT_SELL", "REAL_BOT_STATS"}
+            cache_only = data in {"REAL_BOT_BACK", "REAL_BOT_PORTFOLIO", "REAL_BOT_PORTFOLIO_DIAGNOSTICS", "REAL_BOT_BUY", "REAL_BOT_SELL", "REAL_BOT_STATS"}
             try:
                 import real_bot_views as real_views
                 if refresh or data == "REAL_BOT":

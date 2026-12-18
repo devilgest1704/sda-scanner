@@ -65,6 +65,31 @@ def _use_last_verified_values(data, accounting_current=False):
     data["accounting_full_wallet_reconciliation_status"]=_ACCOUNTING_HEALTH.get(
         "full_wallet_reconciliation_status","UNKNOWN")
     data["accounting_wallet_value_complete"]=_ACCOUNTING_HEALTH.get("wallet_value_complete")
+    indicative = _indicative_portfolio_valuation(
+        accounting, data.get("positions") or [],
+        data.get("accounting_sync_health") or _ACCOUNTING_HEALTH,
+    )
+    data.update({
+        "indicative_snapshot_current": indicative["snapshot_current"],
+        "indicative_full_wallet_value": indicative["full_wallet_value"],
+        "indicative_full_wallet_complete": indicative["full_wallet_complete"],
+        "indicative_bot_portfolio_value": indicative["bot_portfolio_value"],
+        "indicative_bot_portfolio_complete": indicative["bot_portfolio_complete"],
+        "indicative_native_sda": indicative["native_balance_sda"],
+        "native_balance_verified": indicative["native_balance_verified"],
+        "indicative_wsda_sda": indicative["wsda_balance_sda"],
+        "indicative_unpriced_assets": indicative["unpriced_assets"],
+        "indicative_valuation_status": ("COMPLETE" if indicative["full_wallet_complete"]
+                                        else "PARTIAL" if indicative["snapshot_current"]
+                                        else "STALE" if data.get("accounting_verified")
+                                        else "UNVERIFIED"),
+        "indicative_bot_positions_valued_count": indicative["bot_positions_valued_count"],
+        "indicative_bot_positions_total_count": indicative["bot_positions_total_count"],
+    })
+    for position in data.get("positions") or []:
+        token = str(position.get("token") or "").lower()
+        position["indicative_value_sda"] = indicative["bot_position_values"].get(token)
+        position["indicative_price_sda"] = indicative["bot_position_prices"].get(token)
     data["realized_pnl"]=rb._finite_number(accounting.get("bot_realized_pnl_sda"))
     if data["realized_pnl"] is None:
         data["realized_pnl"]=rb._finite_number(accounting.get("realized_pnl_sda"))
@@ -326,6 +351,7 @@ def _indicative_portfolio_valuation(accounting, positions, health):
         "full_wallet_valued_count": 0, "full_wallet_total_count": 0,
         "bot_positions_valued_count": 0, "bot_positions_total_count": len(positions or []),
         "unpriced_assets": [], "native_balance_verified": False, "native_balance_sda": None,
+        "wsda_balance_sda": None, "bot_position_values": {}, "bot_position_prices": {},
     }
     if not snapshot_current:
         return result
@@ -345,7 +371,18 @@ def _indicative_portfolio_valuation(accounting, positions, health):
 
     valuation = accounting.get("wallet_valuation")
     valuation = valuation if isinstance(valuation, dict) else {}
-    assets = [x for x in (valuation.get("wallet_assets") or []) if isinstance(x, dict)]
+    raw_assets = [x for x in (valuation.get("wallet_assets") or []) if isinstance(x, dict)]
+    assets = []
+    seen_contracts = set()
+    duplicate_assets = []
+    for asset in raw_assets:
+        contract = str(asset.get("contract") or "").lower()
+        if contract and contract in seen_contracts:
+            duplicate_assets.append(str(asset.get("token") or "UNKNOWN"))
+            continue
+        if contract:
+            seen_contracts.add(contract)
+        assets.append(asset)
     by_token = {str(x.get("contract") or "").lower(): x for x in assets if x.get("contract")}
     wsda = next((x for x in assets if str(x.get("category") or "").upper() == "WSDA"), None)
     wsda_verified = bool(wsda and wsda.get("balance_verified") is True
@@ -358,9 +395,10 @@ def _indicative_portfolio_valuation(accounting, positions, health):
         wsda_verified = False
         wsda_quantity = Decimal(0)
 
+    result["wsda_balance_sda"] = float(wsda_quantity) if wsda_verified else None
     base_verified = native_verified and wsda_verified
     full_total = native + wsda_quantity
-    full_unpriced = []
+    full_unpriced = list(duplicate_assets)
     valued_count = 0
     total_count = len(assets)
 
@@ -425,10 +463,14 @@ def _indicative_portfolio_valuation(accounting, positions, health):
 
     bot_reconciled = (accounting.get("bot_reconciliation_status") == "COMPLETE"
                       and health.get("bot_reconciliation_status") == "COMPLETE")
+    bot_positions = [p for p in (positions or [])
+                     if isinstance(p, dict) and str(p.get("source") or "BOT").upper() == "BOT"]
     bot_total = native + wsda_quantity
     bot_unpriced = []
     bot_valued = 0
-    for position in positions or []:
+    bot_position_values = {}
+    bot_position_prices = {}
+    for position in bot_positions:
         token = str(position.get("token") or "").lower()
         asset = by_token.get(token)
         mark = fresh_mark(asset) if asset else None
@@ -447,14 +489,18 @@ def _indicative_portfolio_valuation(accounting, positions, health):
             continue
         bot_total += quantity * mark
         bot_valued += 1
+        bot_position_values[token] = float(quantity * mark)
+        bot_position_prices[token] = float(mark)
 
-    bot_available = base_verified and bot_reconciled and bool(positions or [])
+    bot_available = base_verified and bot_reconciled
     result.update({
         "bot_portfolio_value": float(bot_total) if bot_available else None,
         "bot_portfolio_complete": bool(bot_available and not bot_unpriced
                                        and bot_valued == len(positions or [])),
         "bot_positions_valued_count": bot_valued,
-        "bot_positions_total_count": len(positions or []),
+        "bot_positions_total_count": len(bot_positions),
+        "bot_position_values": bot_position_values,
+        "bot_position_prices": bot_position_prices,
     })
     return result
 
@@ -702,6 +748,10 @@ def _build_dashboard_data(dashboard):
     portfolio_mark_value=(native+wsda_mark_balance+live_mark_open_value
                           if portfolio_mark_complete else None)
     indicative_valuation=_indicative_portfolio_valuation(accounting,positions,accounting_health)
+    for position in positions:
+        token = str(position.get("token") or "").lower()
+        position["indicative_value_sda"] = indicative_valuation["bot_position_values"].get(token)
+        position["indicative_price_sda"] = indicative_valuation["bot_position_prices"].get(token)
     # Indicative marks never replace executable SELL-side accounting or the
     # authoritative PnL used by SELL V2.
     # One realized/open/total source for main, SELL history and PnL statistics.
@@ -737,7 +787,8 @@ def _build_dashboard_data(dashboard):
     else:
         real_sell_status="UNVERIFIED"
     data={"source":"blockchain_fifo","load_error":None,"worker":worker,
-        "worker_status":rb._status(worker),"state":accounting,"snapshot":snapshot,
+        "worker_status":rb._status(worker),"state":accounting,
+        "runtime_state":runtime_state if isinstance(runtime_state,dict) else {},"snapshot":snapshot,
         "positions":positions,"buy_records":buy_records,"sell_records":sell_records,
         "buy_count":len(buy_records),
         "sell_count":int(stats.get("matched_sells_count") or len(sell_records)),
@@ -765,6 +816,9 @@ def _build_dashboard_data(dashboard):
         "indicative_full_wallet_complete":indicative_valuation["full_wallet_complete"],
         "indicative_bot_portfolio_value":indicative_valuation["bot_portfolio_value"],
         "indicative_bot_portfolio_complete":indicative_valuation["bot_portfolio_complete"],
+        "indicative_wsda_sda":indicative_valuation["wsda_balance_sda"],
+        "indicative_bot_positions_valued_count":indicative_valuation["bot_positions_valued_count"],
+        "indicative_bot_positions_total_count":indicative_valuation["bot_positions_total_count"],
         "indicative_full_wallet_valued_count":indicative_valuation["full_wallet_valued_count"],
         "indicative_full_wallet_total_count":indicative_valuation["full_wallet_total_count"],
         "indicative_unpriced_assets":indicative_valuation["unpriced_assets"],
@@ -814,6 +868,7 @@ def _build_dashboard_data(dashboard):
         "accounting_latest_rebuild_status":accounting_health.get("latest_rebuild_status"),
         "accounting_latest_rebuild_attempt_at":accounting_health.get("latest_rebuild_attempt_at"),
         "accounting_health_status":accounting_health.get("status"),
+        "accounting_sync_health":dict(accounting_health),
         "accounting_bot_reconciliation_status":accounting_health.get(
             "bot_reconciliation_status", accounting.get("bot_reconciliation_status", "UNKNOWN")),
         "accounting_full_wallet_reconciliation_status":accounting_health.get(
@@ -896,6 +951,9 @@ def _submenu_keyboard(view):
     rows=[]
     if view=="portfolio":
         rows.append([{"text":"🔄 Refresh","callback_data":"REAL_BOT_PORTFOLIO_REFRESH"}])
+        rows.append([{"text":"🔎 Valuation diagnostics","callback_data":"REAL_BOT_PORTFOLIO_DIAGNOSTICS"}])
+    elif view=="portfolio_diagnostics":
+        rows.append([{"text":"⬅️ REAL Portfolio","callback_data":"REAL_BOT_PORTFOLIO"}])
     elif view=="sell_v2":
         rows.append([{"text":"🔄 Refresh","callback_data":"REAL_BOT_SELL_V2_REFRESH"}])
     rows.append([{"text":"⬅️ REAL Menu","callback_data":"REAL_BOT_BACK"}])
@@ -1251,6 +1309,14 @@ def render_view(dashboard,view="main",refresh=False,cache_only=False):
         return _sell_v2_text(dashboard),_submenu_keyboard(view)
     data=_get_data(dashboard,refresh=refresh,cache_only=cache_only)
     if data is None:return "REAL Trading data is not loaded yet. Open REAL Menu or tap Refresh.",_main_keyboard()
+    if view in {"main", "portfolio", "portfolio_diagnostics"}:
+        import telegram_home
+        model = telegram_home.presentation_model(dashboard, data=data)
+        if view == "main":
+            return telegram_home.real_trading_text(model, title="🤖 REAL TRADING"), _main_keyboard()
+        if view == "portfolio":
+            return telegram_home.portfolio_text(model), _submenu_keyboard(view)
+        return telegram_home.portfolio_diagnostics_text(model), _submenu_keyboard(view)
     renderer={"main":_main_text,"portfolio":_portfolio_text,"buy":_buy_text,
         "sell":_sell_text,"stats":_stats_text,"pnl":_pnl_text,"pnl_daily":_pnl_daily_text,
         "pnl_weekly":_pnl_weekly_text,"pnl_monthly":_pnl_monthly_text}.get(view,_main_text)

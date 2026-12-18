@@ -258,18 +258,18 @@ def test_cached_telegram_values_are_labeled_stale_when_sync_degrades(portfolio_d
               "full_wallet_reconciliation_status":"INCOMPLETE"}
     monkeypatch.setattr(rb, "_remote_json", lambda _dashboard, _path: health)
     text, _ = views.render_view(portfolio_dashboard, "main", refresh=True)
-    assert "BOT accounting: CURRENT VERIFIED" in text
+    assert "Accounting: 🟢 VERIFIED" in text
+    assert "Valuation: 🟡 STALE" in text
     health["status"] = "DEGRADED"
     text, _ = views.render_view(portfolio_dashboard, "main", cache_only=True)
-    assert "BOT accounting: LAST VERIFIED / STALE" in text
-    assert "FULL WALLET reconciliation: INCOMPLETE" in text
-    assert "Unrealized: N/A" in text
+    assert "Accounting: 🟡 DEGRADED" in text
+    assert "Portfolio: UNVERIFIED" in text
+    assert "Valuation: 🟡 STALE" in text
+    assert "Unrealized" not in text and "Realized" not in text
     assert "BOT PORTFOLIO MARK" not in text
-    assert "Native SDA: N/A" in text
-    assert "WSDA: N/A" in text
-    assert "REAL capacity: UNVERIFIED" in text
-    assert "REAL positions: 9/10 (unverified)" in text
-    assert state["generated_at"] in text
+    assert "FULL WALLET reconciliation" not in text
+    assert "REAL capacity:" not in text
+    assert "Positions: 9/10 (unverified)" in text
 
 
 def test_live_full_wallet_remains_visible_when_bot_accounting_is_stale(portfolio_dashboard, monkeypatch):
@@ -505,8 +505,9 @@ def test_legacy_real_wallet_and_statistics_reports_use_the_same_state(portfolio_
     dashboard = portfolio_dashboard
     expected_main, _ = views.render_view(dashboard, "main", refresh=True)
     expected_stats, _ = views.render_view(dashboard, "stats", refresh=True)
-    assert "BOT PORTFOLIO:" in expected_main
-    assert "2 unpriced" in expected_main
+    assert "Portfolio: UNVERIFIED" in expected_main
+    assert "Positions: 9/10 (unverified)" in expected_main
+    assert "2 unpriced" not in expected_main
     assert real_wallet_market_fix.real_trading_report(dashboard) == expected_main
     assert real_wallet_market_fix.real_statistics_report(dashboard) == expected_stats
     assert position_action_v20._real_statistics_report(dashboard) == expected_stats
