@@ -337,6 +337,8 @@ def test_last_verified_snapshot_remains_valid_during_new_rebuild(paths):
         "schema_version": 1,
         "status": "DEGRADED",
         "latest_rebuild_status": "IN_PROGRESS",
+        "bot_reconciliation_status": "COMPLETE",
+        "latest_rebuild_unresolved_transactions": [],
         "reason": "rebuild in progress",
         "snapshot_sha256": digest,
         "snapshot_generated_at": snapshot["generated_at"],
