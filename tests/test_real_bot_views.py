@@ -265,7 +265,6 @@ def test_cached_telegram_values_are_labeled_stale_when_sync_degrades(portfolio_d
               "last_verified_block": state["blockchain_range"]["latest_block"],
         "bot_reconciliation_status":"COMPLETE",
               "snapshot_sha256": real_accounting_health.snapshot_digest(state),
-              "bot_reconciliation_status": "COMPLETE",
               "full_wallet_reconciliation_status":"INCOMPLETE"}
     monkeypatch.setattr(rb, "_remote_json", lambda _dashboard, _path: health)
     text, _ = views.render_view(portfolio_dashboard, "main", refresh=True)
@@ -294,7 +293,6 @@ def test_live_full_wallet_remains_visible_when_bot_accounting_is_stale(portfolio
         "last_verified_block":state["blockchain_range"]["latest_block"],
         "bot_reconciliation_status":"COMPLETE",
         "snapshot_sha256":real_accounting_health.snapshot_digest(state),
-        "bot_reconciliation_status":"COMPLETE",
         "full_wallet_reconciliation_status":"INCOMPLETE",
         "latest_rebuild_status":"IN_PROGRESS"}
     monkeypatch.setattr(rb,"_remote_json",lambda _dashboard,_path:health)
@@ -468,7 +466,6 @@ def test_current_verified_bot_pnl_survives_missing_live_marks(portfolio_dashboar
               "last_verified_block": state["blockchain_range"]["latest_block"],
         "bot_reconciliation_status":"COMPLETE",
         "snapshot_sha256": real_accounting_health.snapshot_digest(state),
-              "bot_reconciliation_status": "COMPLETE",
     }
     monkeypatch.setattr(rb, "_remote_json", lambda _dashboard, _path: health)
     monkeypatch.setattr(views, "_tracked_wallet_snapshot", lambda _accounting, _dashboard=None: {
