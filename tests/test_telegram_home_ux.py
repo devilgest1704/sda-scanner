@@ -71,6 +71,7 @@ def real_data(monkeypatch):
         "last_verified_generated_at": accounting["generated_at"],
         "updated_at": datetime.now(timezone.utc).isoformat(),
         "bot_reconciliation_status": "COMPLETE",
+        "full_wallet_reconciliation_status": "INCOMPLETE",
     }
     monkeypatch.setattr(rb, "_remote_json", lambda _d, _path: health)
     monkeypatch.setattr(views, "_accounting_is_current", lambda _d, _a: True)
