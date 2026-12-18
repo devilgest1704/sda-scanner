@@ -1,17 +1,17 @@
 {
   "mode": "READ_ONLY_PAPER_NO_BUY_DIAGNOSTIC",
-  "checked_at": "2026-12-18T16:53:16.317489+00:00",
+  "checked_at": "2026-12-18T16:58:58.688315+00:00",
   "market": {
     "status": "OK",
-    "market_at": "2026-12-18T16:52:16.138581+00:00",
+    "market_at": "2026-12-18T16:57:59.152086+00:00",
     "tokens": 186,
     "quotes_last_5m": 3,
     "quotes_last_15m": 11,
-    "quotes_last_60m": 27,
-    "fresh_with_8_trades_1h": 2,
-    "fresh_with_12_trades_1h": 2,
-    "fresh_m15_ge_1_5pct": 0,
-    "fresh_m15_ge_1_5pct_and_8_trades": 0,
+    "quotes_last_60m": 31,
+    "fresh_with_8_trades_1h": 3,
+    "fresh_with_12_trades_1h": 3,
+    "fresh_m15_ge_1_5pct": 2,
+    "fresh_m15_ge_1_5pct_and_8_trades": 2,
     "fresh_m15_ge_1_5pct_8_trades_and_net_flow_200": 0
   },
   "paper_loss_circuit": {
@@ -32,74 +32,77 @@
   "last_paper_close_at": "2026-12-18T13:17:25.167780+00:00",
   "funnel": {
     "status": "CURRENT",
-    "at": "2026-12-18T16:53:10.784989+00:00",
+    "at": "2026-12-18T16:58:53.035916+00:00",
     "age_minutes": 0.1,
     "aligned_to_market": true,
     "tokens_scored": 186,
-    "fresh_tokens": 6,
+    "fresh_tokens": 11,
     "champion_ready": 0,
     "shadow_ready": 0,
     "sampled_rows": 40,
     "sampled_phases": {
       "IGNITION": 1,
-      "WATCH": 4,
-      "NO": 35
+      "WATCH": 3,
+      "NO": 36
     },
     "sampled_rejections": {
+      "temporal_recovery": 40,
       "loss_circuit": 40,
-      "temporal_recovery": 39,
       "v31_age": 38,
       "quote_continuity": 38,
-      "v31_activity": 31,
+      "v31_activity": 32,
       "late_spike": 3,
+      "price_flow": 1,
       "cooldown": 1
     },
     "fresh_rejections": {
-      "loss_circuit": 6,
-      "temporal_recovery": 5,
-      "quote_continuity": 4,
-      "v31_age": 4,
-      "v31_activity": 3,
+      "loss_circuit": 11,
+      "temporal_recovery": 11,
+      "quote_continuity": 9,
+      "v31_age": 9,
+      "v31_activity": 6,
       "cooldown": 1,
       "late_spike": 1
     },
     "temporal_lane_rejections": {
       "temporal_recovery": {
-        "single_quote_swing_filters_insufficient": 1,
-        "stale_or_invalid_current_quote": 4
+        "stale_or_invalid_current_quote": 9,
+        "single_quote_swing_filters_insufficient": 2
       },
       "confirmed_continuation": {
-        "missing_reason": 5
+        "missing_reason": 11
       }
     },
     "temporal_lane_ready": {
       "temporal_recovery": 0,
       "confirmed_continuation": 0
     },
-    "risk_only_rejected_rows": 1,
-    "would_buy_if_only_loss_circuit_cleared": true,
+    "risk_only_rejected_rows": 0,
+    "would_buy_if_only_loss_circuit_cleared": false,
     "top_near_ready": [
       {
-        "address": "0x00313151a7e74ce5108ad12c1b444ed7b458947c",
-        "symbol": "SDIP",
-        "score": 80.8,
-        "quality": 65.5,
-        "impulse": 15.3,
-        "phase": "IGNITION",
-        "data_age_sec": 123.6,
+        "address": "0x2f69d6119e5ba29d30e409143a79ea1413f7926c",
+        "symbol": "SDUS",
+        "score": 71.1,
+        "quality": 51.1,
+        "impulse": 20.0,
+        "phase": "WATCH",
+        "data_age_sec": 129.9,
         "gates": [
+          "temporal_recovery",
+          "late_spike",
           "loss_circuit"
         ],
-        "reason": "IGNITION / loss_circuit"
+        "reason": "WATCH / temporal_recovery; late_spike: single_quote_swing_filters_insufficient / "
       },
       {
         "address": "0xa4bf7ac4c64dbf1f731ed23c9ff77d3f016a031a",
         "symbol": "USDS",
-        "score": 22.1,
-        "quality": 22.1,
+        "score": 25.6,
+        "quality": 25.6,
         "impulse": 0.0,
         "phase": "NO",
-        "data_age_sec": 139.7,
+        "data_age_sec": 207.9,
         "gates": [
           "temporal_recovery",
           "cooldown",
@@ -108,51 +111,48 @@
         "reason": "NO / temporal_recovery; cooldown: single_quote_swing_filters_insufficient / "
       },
       {
+        "address": "0x00313151a7e74ce5108ad12c1b444ed7b458947c",
+        "symbol": "SDIP",
+        "score": 80.8,
+        "quality": 65.5,
+        "impulse": 15.3,
+        "phase": "IGNITION",
+        "data_age_sec": 465.9,
+        "gates": [
+          "temporal_recovery",
+          "v31_age",
+          "loss_circuit",
+          "quote_continuity"
+        ],
+        "reason": "quote_continuity: stale_or_invalid_current_quote"
+      },
+      {
         "address": "0x7b0d8db98ea8af63c7ea84a68cae1aab39f91e16",
         "symbol": "SPCXon",
-        "score": 71.3,
-        "quality": 71.3,
+        "score": 37.7,
+        "quality": 37.7,
         "impulse": 0.0,
-        "phase": "WATCH",
-        "data_age_sec": 581.7,
+        "phase": "NO",
+        "data_age_sec": 343.9,
         "gates": [
           "temporal_recovery",
           "v31_age",
-          "late_spike",
           "loss_circuit",
           "quote_continuity"
         ],
         "reason": "quote_continuity: stale_or_invalid_current_quote"
       },
       {
-        "address": "0x1c0981a4b8d7a641530acd2fe8eeceabd6013db2",
-        "symbol": "BWB",
-        "score": 30.6,
-        "quality": 30.6,
+        "address": "0x7a15ff7b396ec76268d9d0dd0e5821e41841f768",
+        "symbol": "TSLA",
+        "score": 17.5,
+        "quality": 17.5,
         "impulse": 0.0,
         "phase": "NO",
-        "data_age_sec": 301.7,
+        "data_age_sec": 479.9,
         "gates": [
           "temporal_recovery",
           "v31_age",
-          "v31_activity",
-          "loss_circuit",
-          "quote_continuity"
-        ],
-        "reason": "quote_continuity: stale_or_invalid_current_quote"
-      },
-      {
-        "address": "0x77a0b9ee0ef2d1bf19bc4493849f9aff22f20c26",
-        "symbol": "NVDAon",
-        "score": 24.5,
-        "quality": 24.5,
-        "impulse": 0.0,
-        "phase": "NO",
-        "data_age_sec": 493.7,
-        "gates": [
-          "temporal_recovery",
-          "v31_age",
-          "v31_activity",
           "loss_circuit",
           "quote_continuity"
         ],
@@ -160,7 +160,7 @@
       }
     ]
   },
-  "assessment": "ONLY_PAPER_LOSS_CIRCUIT_BLOCKED_SOME_SIGNALS",
+  "assessment": "NO_ELIGIBLE_BUY_SIGNALS_AND_LOSS_COOLDOWN",
   "paper_buy_rules_modified": false,
   "real_trading": false
 }
