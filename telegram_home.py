@@ -369,9 +369,12 @@ def _scanner_inputs(dashboard, portfolio_data=None):
         accounting_health = portfolio_data.get("accounting_sync_health") or {}
         bot_reconciliation = ((portfolio_data.get("state") or {}).get("bot_reconciliation_status")
                               or accounting_health.get("bot_reconciliation_status") or "UNVERIFIED")
+        state_snapshot = portfolio_data.get("state") or {}
         full_wallet_reconciliation = (accounting_health.get("full_wallet_reconciliation_status")
-                                      or (portfolio_data.get("state") or {}).get("full_wallet_reconciliation_status")
-                                      or "UNVERIFIED")
+                                      or state_snapshot.get("full_wallet_reconciliation_status")
+                                      or ("COMPLETE" if state_snapshot.get("wallet_value_complete") is True
+                                          else "INCOMPLETE" if "wallet_value_complete" in state_snapshot
+                                          else "UNVERIFIED"))
         rebuild_health = portfolio_data.get("accounting_health_status") or "UNVERIFIED"
         indicative_valuation = portfolio_data.get("indicative_valuation_status") or "UNVERIFIED"
         bot_accounting = ("CURRENT" if portfolio_data.get("accounting_current") is True
