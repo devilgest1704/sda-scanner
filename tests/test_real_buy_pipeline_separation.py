@@ -17,9 +17,13 @@ class RealPaperIsolation(unittest.TestCase):
              "pending_buys":{},"daily_realized_pnl_sda":0,"syncStatus":"FRESH",
              "lastSuccessfulWalletSync":datetime.now(timezone.utc).isoformat(),
              "lastBlockchainSnapshotGeneratedAt":self.at.isoformat(),
-             "lastBlockchainSnapshotSha256":"a"*64}
-  self.health={"schema_version":1,"status":"COMPLETE","updated_at":self.at.isoformat(),
-               "snapshot_generated_at":self.at.isoformat(),"snapshot_sha256":"a"*64}
+             "lastBlockchainSnapshotSha256":"a"*64,
+             "lastBlockchainSnapshotBlock":12345}
+  self.health={"schema_version":1,"status":"COMPLETE","bot_reconciliation_status":"COMPLETE",
+               "latest_rebuild_status":"COMPLETE","latest_rebuild_unresolved_transactions":[],
+               "updated_at":self.at.isoformat(),"snapshot_generated_at":self.at.isoformat(),
+               "last_verified_generated_at":self.at.isoformat(),"last_verified_block":12345,
+               "snapshot_sha256":"a"*64}
   health_patch=patch.object(p.real_accounting_health,"remote_json",return_value=self.health)
   health_patch.start(); self.addCleanup(health_patch.stop)
   self.analysis={"price_in_sda":1,"last_transaction":self.at.isoformat(),
