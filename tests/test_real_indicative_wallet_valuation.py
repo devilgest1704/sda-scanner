@@ -67,6 +67,41 @@ def test_indicative_wallet_and_bot_scopes_are_independent_and_use_spot_marks_onl
     assert result["unpriced_assets"] == []
 
 
+def test_duplicate_wallet_asset_is_counted_once_and_marks_scope_partial():
+    assets = [
+        _asset(TOKEN, "BOT", "BOT", "10", "2", "20"),
+        _asset(EXTERNAL, "MANUAL", "EXTERNAL", "4", "3", "12"),
+        _asset(EXTERNAL, "MANUAL_DUPLICATE", "EXTERNAL", "4", "99", "396"),
+        _asset(WSDA, "WSDA", "WSDA", "0.5", "1", "0.5"),
+    ]
+    accounting = _accounting(assets)
+    result = views._indicative_portfolio_valuation(
+        accounting, [{"token": TOKEN, "symbol": "BOT", "amount": "5"}], _health(accounting)
+    )
+    assert result["full_wallet_value"] == pytest.approx(132.5)
+    assert result["full_wallet_complete"] is False
+    assert result["unpriced_assets"] == ["MANUAL_DUPLICATE"]
+    assert result["bot_portfolio_value"] == pytest.approx(110.5)
+
+
+def test_manual_position_is_not_added_to_bot_portfolio():
+    assets = [
+        _asset(TOKEN, "BOT", "BOT", "10", "2", "20"),
+        _asset(EXTERNAL, "MANUAL", "EXTERNAL", "4", "3", "12"),
+        _asset(WSDA, "WSDA", "WSDA", "0.5", "1", "0.5"),
+    ]
+    accounting = _accounting(assets)
+    positions = [
+        {"token": TOKEN, "symbol": "BOT", "amount": "5", "source": "BOT"},
+        {"token": EXTERNAL, "symbol": "MANUAL", "amount": "4", "source": "MANUAL"},
+    ]
+    result = views._indicative_portfolio_valuation(accounting, positions, _health(accounting))
+    assert result["full_wallet_value"] == pytest.approx(132.5)
+    assert result["bot_portfolio_value"] == pytest.approx(110.5)
+    assert result["bot_positions_total_count"] == 1
+    assert result["bot_position_values"] == {TOKEN: 10.0}
+
+
 def test_sell_quote_cannot_fill_missing_indicative_price():
     assets = [
         _asset(TOKEN, "BOT", "BOT", "10", None, None),

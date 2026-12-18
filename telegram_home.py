@@ -19,8 +19,8 @@ from tools.timestamp_freshness import parse_utc_timestamp, age_seconds
 SCANNER_LIMIT = 5
 # Same freshness window the shared signal engine applies to entry data.
 SCANNER_STALE_SECONDS = float(v30_view.v30.MAX_ENTRY_DATA_AGE_SEC)
-STATUS_ICONS = {"READY": "🟢", "NO SIGNAL": "🟡", "PENDING": "🟡", "BLOCKED": "🔴",
-                "DATA STALE": "⚪", "DATA UNAVAILABLE": "⚪", "UNVERIFIED": "⚪", "UNKNOWN": "⚪"}
+STATUS_ICONS = {"READY": "🟢", "NO SIGNAL": "🟡", "BLOCKED": "🟡", "DATA STALE": "🟡",
+                "DATA UNAVAILABLE": "⚪", "UNVERIFIED": "⚪", "UNKNOWN": "⚪"}
 
 
 class ScannerRows(list):
@@ -51,11 +51,11 @@ def _symbol(dashboard, address, meta):
         return str(address)[:10]
 
 
-def scanner_candidates(dashboard):
+def scanner_candidates(dashboard, signal_state=None):
     """Rank market candidates using shared scoring and REAL-owned history only."""
     md = v30_view._merged_market(dashboard, dashboard.load("market_data.json", {"tokens": {}}))
     meta = dashboard.load("token_metadata.json", {})
-    signal_state = dashboard.load("real_buy_signal_state.json", {})
+    signal_state = signal_state if isinstance(signal_state, dict) else dashboard.load("real_buy_signal_state.json", {})
     if not isinstance(signal_state, dict) or signal_state.get("schema_version") != 1:
         signal_state = {"history": {}, "buy_ready": {}}
     ready_map = signal_state.get("buy_ready", {})
@@ -115,19 +115,30 @@ def _held_tokens(positions):
         str(v.get("token")).lower() for v in positions.values() if isinstance(v, dict) and v.get("token")}
 
 
-def real_capacity(dashboard):
-    """REAL-only admission view from the latest blockchain accounting snapshot."""
-    worker = rb._load_worker_status(dashboard) or {}
-    try:
-        accounting = dashboard.load("real_accounting_state.json", {})
-    except Exception:
-        return None
+def real_capacity(dashboard, portfolio_data=None):
+    """REAL-only admission from the same verified snapshot used by Telegram portfolio views."""
+    if isinstance(portfolio_data, dict):
+        worker = portfolio_data.get("worker") or {}
+        accounting = portfolio_data.get("state") or {}
+        if (portfolio_data.get("accounting_verified") is not True
+                or portfolio_data.get("accounting_current") is not True):
+            return None
+    else:
+        worker = rb._load_worker_status(dashboard) or {}
+        try:
+            accounting = dashboard.load("real_accounting_state.json", {})
+        except Exception:
+            return None
     if not isinstance(accounting, dict) or accounting.get("bot_reconciliation_status") != "COMPLETE":
         return None
     validation = accounting.get("validation")
     if not isinstance(validation, dict) or validation.get("router_evidence_verified") is not True:
         return None
-    if (not real_bot_views._accounting_is_current(dashboard, accounting)
+    if isinstance(portfolio_data, dict):
+        accounting_current = portfolio_data.get("accounting_current") is True
+    else:
+        accounting_current = real_bot_views._accounting_is_current(dashboard, accounting)
+    if (not accounting_current
             or worker.get("lastBlockchainSnapshotGeneratedAt") != accounting.get("generated_at")):
         return None
     sync_stamp = worker.get("lastSuccessfulWalletSync") or accounting.get("generated_at")
@@ -147,7 +158,8 @@ def real_capacity(dashboard):
     if "STATUS UNKNOWN" in worker_status:
         return None
     admission_verified = worker.get("syncStatus") == "FRESH"
-    state = rb._state(dashboard)
+    state = (portfolio_data.get("runtime_state") if isinstance(portfolio_data, dict)
+             else rb._state(dashboard)) or {}
     try:
         metadata = dashboard.load("token_metadata.json", {})
     except Exception:
@@ -188,15 +200,15 @@ def real_gate(real, token=None):
     """(state, reason) for a REAL-owned BUY-ready signal."""
     if real is None:
         return "UNVERIFIED", "REAL capacity unavailable"
-    if not real.get("admission_verified", False):
-        return "UNVERIFIED", "wallet admission evidence degraded"
     if real["pending"]:
         return "UNVERIFIED", "BUY intent in flight"
+    if real["reserved_positions"] >= real["max_positions"]:
+        return "BLOCKED", "Position limit"
+    if not real.get("admission_verified", False):
+        return "UNVERIFIED", "wallet admission evidence degraded"
     token = str(token or "").lower()
     if token and token in real["held"]:
         return "BLOCKED", "Already held"
-    if real["reserved_positions"] >= real["max_positions"]:
-        return "BLOCKED", "Position limit"
     if (real["deployed"] + real["next_buy"] > real["cap"] + 1e-9
             or real["available"] + 1e-9 < real["next_buy"]):
         return "BLOCKED", "Capital limit"
@@ -209,9 +221,18 @@ def real_buy_status(rows, real, data_status):
         return "DATA UNAVAILABLE", None, None
     if data_status in (True, "STALE"):
         return "DATA STALE", None, None
+    if real is None:
+        return "UNVERIFIED", "REAL position evidence unavailable", None
     ready = [row for row in rows if row["status"] == "BUY"]
-    if real is not None and real["pending"]:
-        return "PENDING", "BUY in flight", ready[0] if ready else None
+    if real["pending"]:
+        return "UNVERIFIED", "BUY intent pending", ready[0] if ready else None
+    if real["reserved_positions"] >= real["max_positions"]:
+        return "BLOCKED", "Position limit", ready[0] if ready else None
+    if not real.get("admission_verified", False):
+        return "UNVERIFIED", "REAL admission evidence unavailable", None
+    if (real["deployed"] + real["next_buy"] > real["cap"] + 1e-9
+            or real["available"] + 1e-9 < real["next_buy"]):
+        return "BLOCKED", "Capital limit", ready[0] if ready else None
     qualifying = [row for row in rows if row.get("signal_qualifying") is True
                   or row.get("status") == "BUY"]
     if not qualifying:
@@ -244,9 +265,9 @@ def _metrics(decision):
     return f"15m {_n(decision.get('m15')):+.1f}% | Flow {_n(decision.get('net_1h')):+.0f} SDA"
 
 
-def _scanner_inputs(dashboard):
-    rows = scanner_candidates(dashboard)
+def _scanner_inputs(dashboard, portfolio_data=None):
     signal_state = dashboard.load("real_buy_signal_state.json", {})
+    rows = scanner_candidates(dashboard, signal_state=signal_state)
     signal_stamp = (parse_utc_timestamp(signal_state.get("updated_at"))
                     if isinstance(signal_state, dict) else None)
     signal_age = age_seconds(signal_stamp) if signal_stamp else None
@@ -270,7 +291,7 @@ def _scanner_inputs(dashboard):
         row["decision"]["real_buy_ready"] = row["real_buy_ready"]
         row["decision"]["real_buy_reason"] = row["real_buy_reason"]
     try:
-        real = real_capacity(dashboard)
+        real = real_capacity(dashboard, portfolio_data=portfolio_data)
     except Exception as exc:
         print(f"REAL capacity error: {type(exc).__name__}: {exc}")
         real = None
@@ -291,7 +312,8 @@ def _scanner_inputs(dashboard):
                     or (market_state or {}).get("updated_at")) if isinstance(market_state, dict) else None
     market_rows = ScannerRows()
     market_rows.updated_at = market_stamp
-    worker = rb._load_worker_status(dashboard) or {}
+    worker = ((portfolio_data or {}).get("worker") if isinstance(portfolio_data, dict)
+              else rb._load_worker_status(dashboard)) or {}
     worker_sources = worker.get("data_source_health")
     source_health = (worker.get("market_source_health")
                      or (worker_sources.get("market") if isinstance(worker_sources, dict) else None))
@@ -302,7 +324,7 @@ def _scanner_inputs(dashboard):
     market_unavailable = (not isinstance(market_state, dict)
                           or market_health in unavailable_health
                           or worker_market_health in unavailable_health)
-    market_stale = (_scanner_stale(market_rows)
+    market_stale = (_scanner_stale(market_rows) or _scanner_stale(rows)
                     or market_health == "STALE" or worker_market_health == "STALE")
     fresh_quotes = sum(
         1 for row in rows
@@ -325,23 +347,31 @@ def _scanner_inputs(dashboard):
     buy_signal = "QUALIFYING" if any(row.get("signal_qualifying") is True
                                       or row.get("status") == "BUY" for row in rows) else "NO QUALIFYING SIGNAL"
 
-    accounting = dashboard.load("real_accounting_state.json", {})
-    sync_health = dashboard.load("real_accounting_sync_health.json", {})
-    validation = accounting.get("validation") if isinstance(accounting, dict) else None
-    if (not isinstance(accounting, dict)
-            or accounting.get("bot_reconciliation_status") != "COMPLETE"
-            or not isinstance(validation, dict)
-            or validation.get("router_evidence_verified") is not True):
-        bot_accounting = "INCOMPLETE"
+    accounting = ((portfolio_data or {}).get("state") if isinstance(portfolio_data, dict)
+                  else dashboard.load("real_accounting_state.json", {})) or {}
+    if isinstance(portfolio_data, dict):
+        bot_accounting = ("CURRENT" if portfolio_data.get("accounting_current") is True
+                          and portfolio_data.get("accounting_verified") is True
+                          else "STALE" if portfolio_data.get("accounting_verified") is True
+                          else "INCOMPLETE")
+        wallet_status = str(portfolio_data.get("indicative_valuation_status") or "UNVERIFIED")
+        unpriced = portfolio_data.get("indicative_unpriced_assets") or []
     else:
-        current, _reason = real_bot_views.real_accounting_health.sync_health(
-            accounting, sync_health, datetime.now(timezone.utc),
-            wallet_reconciliation.MAX_SNAPSHOT_AGE_SECONDS)
-        bot_accounting = "CURRENT" if current else "STALE"
-
-    wallet_status = "COMPLETE" if isinstance(accounting, dict) and accounting.get("wallet_value_complete") is True else "PARTIAL"
-    wallet_valuation = accounting.get("wallet_valuation", {}) if isinstance(accounting, dict) else {}
-    unpriced = wallet_valuation.get("unpriced_assets", []) if isinstance(wallet_valuation, dict) else []
+        sync_health = dashboard.load("real_accounting_sync_health.json", {})
+        validation = accounting.get("validation") if isinstance(accounting, dict) else None
+        if (not isinstance(accounting, dict)
+                or accounting.get("bot_reconciliation_status") != "COMPLETE"
+                or not isinstance(validation, dict)
+                or validation.get("router_evidence_verified") is not True):
+            bot_accounting = "INCOMPLETE"
+        else:
+            current, _reason = real_bot_views.real_accounting_health.sync_health(
+                accounting, sync_health, datetime.now(timezone.utc),
+                wallet_reconciliation.MAX_SNAPSHOT_AGE_SECONDS)
+            bot_accounting = "CURRENT" if current else "STALE"
+        wallet_status = "COMPLETE" if isinstance(accounting, dict) and accounting.get("wallet_value_complete") is True else "PARTIAL"
+        wallet_valuation = accounting.get("wallet_valuation", {}) if isinstance(accounting, dict) else {}
+        unpriced = wallet_valuation.get("unpriced_assets", []) if isinstance(wallet_valuation, dict) else []
     unpriced_names = sorted({
         str(item.get("token") or item.get("contract") or "UNKNOWN")
         for item in unpriced if isinstance(item, dict)
@@ -351,11 +381,12 @@ def _scanner_inputs(dashboard):
     worker_limit = worker.get("real_max_open_positions")
     if real is not None:
         positions = f"{real['positions']}/{real['max_positions']} (verified)"
-        if not real.get("admission_verified", False):
+        if real["reserved_positions"] >= real["max_positions"]:
+            admission = "POSITION LIMIT"
+            capacity_detail = "verified position limit reached"
+        elif not real.get("admission_verified", False):
             admission = "UNVERIFIED"
             capacity_detail = "position count verified; wallet admission evidence degraded"
-        elif real["reserved_positions"] >= real["max_positions"]:
-            admission = "POSITION LIMIT"
         elif real["pending"]:
             admission = "UNVERIFIED (BUY INTENT PENDING)"
         elif (real["deployed"] + real["next_buy"] > real["cap"] + 1e-9
@@ -421,47 +452,191 @@ def _scanner_inputs(dashboard):
         "bot_accounting": bot_accounting,
         "full_wallet": wallet_status,
         "unpriced_names": unpriced_names,
-        "native_sda": accounting.get("native_balance_sda") if isinstance(accounting, dict) else None,
-        "real_sell": sell_status,
+        "native_sda": ((portfolio_data or {}).get("indicative_native_sda")
+                       if isinstance(portfolio_data, dict) else
+                       accounting.get("native_balance_sda") if isinstance(accounting, dict) else None),
+        "real_sell": ((portfolio_data or {}).get("real_sell_status")
+                      if isinstance(portfolio_data, dict) else sell_status),
         "real_sell_evaluated": worker.get("real_positions_evaluated"),
+        "accounting_snapshot_at": ((portfolio_data or {}).get("accounting_generated_at")
+                                   if isinstance(portfolio_data, dict) else accounting.get("generated_at")),
+        "worker_updated_at": worker.get("updated_at"),
+        "wallet_sync_at": worker.get("lastSuccessfulWalletSync"),
+        "market_updated_at": market_stamp,
+        "whale_updated_at": whale_stamp,
+        "signal_updated_at": signal_state.get("updated_at") if isinstance(signal_state, dict) else None,
+        "scanner_updated_at": rows.updated_at,
     }
 
 
 def _scanner_diagnostic_lines(diagnostics):
-    unpriced = ", ".join(diagnostics["unpriced_names"]) or "none"
+    unpriced = ", ".join(diagnostics.get("unpriced_names") or []) or "none"
     return [
-        f"Market source: {diagnostics['market_source']}",
-        f"BUY data: {diagnostics['buy_data']} (scanner/API freshness; {diagnostics['fresh_quotes']}/{diagnostics['quote_count']} token quotes within {int(MAX_AGE_SECONDS)}s)",
-        f"BUY signal: {diagnostics['buy_signal']}",
-        f"REAL capacity: {diagnostics['admission']} | {diagnostics['capacity_detail']}",
-        f"REAL admission: {diagnostics['admission']} | {diagnostics['capacity_detail']}",
-        f"REAL positions: {diagnostics['positions']}",
-        f"Wallet sync: {diagnostics['wallet_sync']} | native SDA: "
-        f"{_sda(_n(diagnostics['native_sda'])) if diagnostics['native_sda'] is not None else 'UNVERIFIED'}",
-        f"BOT accounting: {diagnostics['bot_accounting']}",
-        f"Full wallet: {diagnostics['full_wallet']} | unpriced: {unpriced}",
-        f"REAL SELL: {diagnostics['real_sell']} "
-        f"({diagnostics['real_sell_evaluated'] if diagnostics['real_sell_evaluated'] is not None else '?'} evaluated)",
+        f"Market source: {diagnostics.get('market_source', 'UNVERIFIED')}",
+        f"Scanner data: {diagnostics.get('buy_data', 'UNVERIFIED')} "
+        f"({diagnostics.get('fresh_quotes', 0)}/{diagnostics.get('quote_count', 0)} fresh token quotes)",
+        f"BUY signal: {diagnostics.get('buy_signal', 'UNVERIFIED')}",
+        f"Position evidence: {diagnostics.get('positions', 'UNVERIFIED')}",
+        f"BUY admission: {diagnostics.get('admission', 'UNVERIFIED')} | "
+        f"{diagnostics.get('capacity_detail', 'unavailable')}",
+        f"Wallet sync: {diagnostics.get('wallet_sync', 'UNVERIFIED')}",
+        f"Accounting: {diagnostics.get('bot_accounting', 'UNVERIFIED')} | "
+        f"Valuation: {diagnostics.get('full_wallet', 'UNVERIFIED')}",
+        f"Unpriced assets: {unpriced}",
+        f"SELL protection: {diagnostics.get('real_sell', 'UNVERIFIED')} "
+        f"({diagnostics.get('real_sell_evaluated') if diagnostics.get('real_sell_evaluated') is not None else '?'} evaluated)",
+        f"Source times: accounting {diagnostics.get('accounting_snapshot_at') or 'N/A'}; "
+        f"market {diagnostics.get('market_updated_at') or 'N/A'}; "
+        f"signal {diagnostics.get('signal_updated_at') or 'N/A'}",
     ]
 
 
+def _buy_label(state, reason):
+    if state == "BLOCKED":
+        if reason == "Position limit":
+            return "BLOCKED — POSITION LIMIT"
+        if reason == "Already held":
+            return "BLOCKED — ALREADY HELD"
+        return "BLOCKED — CAPITAL LIMIT"
+    if state == "NO SIGNAL":
+        return "NO QUALIFYING SIGNAL"
+    if state == "DATA STALE":
+        return "DATA STALE"
+    if state in {"DATA UNAVAILABLE", "UNVERIFIED", "PENDING"}:
+        return "UNVERIFIED"
+    return state
+
+
+def presentation_model(dashboard, data=None):
+    """One read-only model shared by REAL HOME, REAL Trading, BUY Scanner and Portfolio."""
+    if data is None:
+        data = real_bot_views._get_data(dashboard)
+    if not isinstance(data, dict) or data.get("source") == "unavailable":
+        rows, real, diagnostics = _scanner_inputs(dashboard)
+        state, reason, _best = real_buy_status(rows, real, diagnostics.get("buy_data"))
+        return {"data": data, "rows": rows, "real": real, "diagnostics": diagnostics,
+                "buy_state": state, "buy_reason": reason, "buy_status": _buy_label(state, reason),
+                "positions_label": diagnostics.get("positions", "UNVERIFIED"),
+                "accounting_status": "DEGRADED", "valuation_status": "UNVERIFIED"}
+    rows, real, diagnostics = _scanner_inputs(dashboard, portfolio_data=data)
+    state, reason, _best = real_buy_status(rows, real, diagnostics.get("buy_data"))
+    buy_status = _buy_label(state, reason)
+    positions = data.get("positions") or []
+    bot_positions = [p for p in positions if str(p.get("source") or "").upper() == "BOT"]
+    maximum = int(data.get("max_positions") or (real or {}).get("max_positions") or 10)
+    count_verified = bool(data.get("real_positions_verified") is True and real is not None
+                          and real.get("positions") == len(bot_positions))
+    positions_label = (f"{len(bot_positions)}/{maximum} (verified)" if count_verified
+                       else f"{len(bot_positions)}/{maximum} (unverified)")
+    accounting_status = ("VERIFIED" if data.get("accounting_verified") is True
+                         and data.get("accounting_current") is True else "DEGRADED")
+    if data.get("indicative_snapshot_current") is True:
+        valuation_status = ("COMPLETE" if data.get("indicative_full_wallet_complete") is True
+                            else "PARTIAL")
+    else:
+        valuation_status = ("STALE" if data.get("accounting_verified") is True
+                            else "UNVERIFIED")
+    diagnostics["positions"] = positions_label
+    return {"data": data, "rows": rows, "real": real, "diagnostics": diagnostics,
+            "buy_state": state, "buy_reason": reason, "buy_status": buy_status,
+            "positions_label": positions_label, "accounting_status": accounting_status,
+            "valuation_status": valuation_status}
+
+
+def _status_icon(value, healthy=("VERIFIED", "COMPLETE", "HEALTHY", "ACTIVE"),
+                 degraded=("DEGRADED", "PARTIAL", "STALE", "BLOCKED", "NO QUALIFYING SIGNAL")):
+    if value in healthy:
+        return "🟢"
+    if value in degraded:
+        return "🟡"
+    return "⚪"
+
+
+def real_trading_text(model, title="🤖 REAL TRADING"):
+    data = model.get("data") if isinstance(model, dict) else None
+    if not isinstance(data, dict) or data.get("source") == "unavailable":
+        return "\n".join([title, "Portfolio: UNVERIFIED", "Available SDA: UNVERIFIED",
+            "Positions: UNVERIFIED", "Accounting: ⚪ DEGRADED", "Valuation: ⚪ UNVERIFIED",
+            "BUY: ⚪ UNVERIFIED", "SELL: 🟡 DEGRADED", "Market: 🟡 DEGRADED"])
+    value = data.get("indicative_full_wallet_value")
+    if value is None or model.get("valuation_status") in {"STALE", "UNVERIFIED"}:
+        portfolio = "UNVERIFIED"
+    else:
+        portfolio = f"{value:.2f} SDA" + ("" if model["valuation_status"] == "COMPLETE" else " (partial)")
+    native = (data.get("indicative_native_sda")
+              if data.get("native_balance_verified") and data.get("indicative_snapshot_current") else None)
+    native_text = f"{native:.4f} SDA" if native is not None else "UNVERIFIED"
+    buy = model["buy_status"]
+    sell = "ACTIVE" if data.get("real_sell_status") == "ACTIVE" else "DEGRADED"
+    market = model["diagnostics"].get("market_source", "DEGRADED")
+    buy_icon = ("🟢" if buy == "READY" else "🟡" if buy in {
+        "BLOCKED — POSITION LIMIT", "BLOCKED — CAPITAL LIMIT", "BLOCKED — ALREADY HELD",
+        "NO QUALIFYING SIGNAL", "DATA STALE"
+    } else "⚪")
+    return "\n".join([
+        title, f"Portfolio: {portfolio}", f"Available SDA: {native_text}",
+        f"Positions: {model['positions_label']}",
+        f"Accounting: {_status_icon(model['accounting_status'])} {model['accounting_status']}",
+        f"Valuation: {_status_icon(model['valuation_status'])} {model['valuation_status']}",
+        f"BUY: {buy_icon} {buy}",
+        f"SELL: {_status_icon(sell)} {sell}",
+        f"Market: {_status_icon(market)} {market}",
+    ])
+
+
+def portfolio_text(model):
+    data = model.get("data") if isinstance(model, dict) else None
+    if not isinstance(data, dict) or data.get("source") == "unavailable":
+        return "📊 REAL PORTFOLIO\n\nFull wallet: UNVERIFIED\nBOT portfolio: UNVERIFIED\nNative SDA: UNVERIFIED\nWSDA: UNVERIFIED\nValuation: UNVERIFIED\nAccounting: DEGRADED"
+    snapshot_current = data.get("indicative_snapshot_current") is True
+    def amount(value, complete=False):
+        if value is None or not snapshot_current:
+            return "UNVERIFIED"
+        return f"{value:.2f} SDA" + ("" if complete else " (partial)")
+    lines = ["📊 REAL PORTFOLIO", "",
+        f"Full wallet: {amount(data.get('indicative_full_wallet_value'), data.get('indicative_full_wallet_complete') is True)}",
+        f"BOT portfolio: {amount(data.get('indicative_bot_portfolio_value'), data.get('indicative_bot_portfolio_complete') is True)}",
+        f"Native SDA: {data.get('indicative_native_sda'):.4f} SDA" if snapshot_current and data.get("indicative_native_sda") is not None else "Native SDA: UNVERIFIED",
+        f"WSDA: {data.get('indicative_wsda_sda'):.4f} SDA" if snapshot_current and data.get("indicative_wsda_sda") is not None else "WSDA: UNVERIFIED",
+        "", f"BOT positions ({model['positions_label']})"]
+    bot_positions = [position for position in (data.get("positions") or [])
+                     if str(position.get("source") or "").upper() == "BOT"]
+    for position in bot_positions:
+        symbol = str(position.get("symbol") or "UNKNOWN")[:12]
+        value = position.get("indicative_value_sda") if snapshot_current else None
+        lines.append(f"{symbol}: {value:.2f} SDA" if value is not None else f"{symbol}: UNPRICED")
+    if not bot_positions:
+        lines.append("No verified BOT positions")
+    lines += ["", f"Valuation: {model['valuation_status']}",
+              f"Accounting: {model['accounting_status']}"]
+    return "\n".join(lines)
+
+
+def portfolio_diagnostics_text(model):
+    diagnostics = model.get("diagnostics") or {}
+    data = model.get("data") or {}
+    unpriced = diagnostics.get("unpriced_names") or []
+    lines = ["🔎 PORTFOLIO VALUATION DIAGNOSTICS", "",
+        f"Valuation: {model.get('valuation_status', 'UNVERIFIED')}",
+        f"Accounting: {model.get('accounting_status', 'DEGRADED')}",
+        f"Snapshot current: {'YES' if data.get('indicative_snapshot_current') is True else 'NO'}",
+        f"Snapshot generated: {data.get('accounting_generated_at') or 'UNAVAILABLE'}",
+        f"Last verified: {data.get('accounting_last_verified_generated_at') or 'UNAVAILABLE'}",
+        f"Market snapshot: {diagnostics.get('market_updated_at') or 'UNAVAILABLE'}",
+        f"BUY signal snapshot: {diagnostics.get('signal_updated_at') or 'UNAVAILABLE'}",
+        f"SELL protection: {diagnostics.get('real_sell', 'UNVERIFIED')}",
+        "", f"Unpriced / unverified assets: {len(unpriced)}"]
+    lines.extend(f"• {str(name)[:24]}" for name in unpriced[:30])
+    if not unpriced:
+        lines.append("None")
+    return "\n".join(lines)
+
+
 def _home_scanner_lines(dashboard):
-    rows, real, diagnostics = _scanner_inputs(dashboard)
-    lines = ["", "🔥 REAL BUY SCANNER"]
-    lines += _scanner_diagnostic_lines(diagnostics)
-    if diagnostics["buy_data"] == "FRESH":
-        ready, watch = _counts(rows)
-        lines += [_line("🟢 BUY-ready", str(ready)), _line("🟡 WATCH", str(watch))]
-    lines += _real_lines(real)
-    state, reason, best = real_buy_status(rows, real, diagnostics["buy_data"])
-    lines.append(f"{STATUS_ICONS[state]} REAL BUY: {state}")
-    if reason and state in {"BLOCKED", "UNVERIFIED"}:
-        lines.append(reason)
-    if best is not None:
-        d = best["decision"]
-        lines += [f"🎯 {best['symbol']}  {_n(d.get('pump_score')):.0f}/100",
-                  f"   {d.get('pump_phase') or 'NO'} | {_metrics(d)}"]
-    return lines
+    model = presentation_model(dashboard)
+    return ["", "🔥 REAL BUY SCANNER", buy_scanner_text_from_model(model)]
+
+
 
 
 def _line(label, value, width=14):
@@ -470,68 +645,8 @@ def _line(label, value, width=14):
 
 
 def home_text(dashboard):
-    """Compact REAL overview; scanner diagnostics remain in their own menu."""
-    lines = ["🤖 SDA REAL TRADING", ""]
-    try:
-        data = real_bot_views._get_data(dashboard)
-    except Exception as exc:
-        print(f"Home REAL data error: {type(exc).__name__}: {exc}")
-        data = None
-    if not data or data.get("source") == "unavailable":
-        return "\n".join(lines + [
-            "Portfolio: UNVERIFIED",
-            "Available SDA: UNVERIFIED",
-            "Positions: UNVERIFIED",
-            "Accounting: DEGRADED",
-            "Valuation: PARTIAL",
-            "BUY: UNVERIFIED",
-            "SELL: DEGRADED",
-            "Market: DEGRADED",
-        ])
-
-    portfolio = data.get("indicative_full_wallet_value")
-    if portfolio is None:
-        portfolio_text = "UNVERIFIED"
-    else:
-        suffix = "" if data.get("indicative_full_wallet_complete") else " (partial)"
-        portfolio_text = f"{portfolio:.2f} SDA{suffix}"
-
-    native = data.get("indicative_native_sda") if data.get("native_balance_verified") else None
-    native_text = f"{native:.4f} SDA" if native is not None else "UNVERIFIED"
-    positions = len(data.get("positions") or [])
-    max_positions = int(data.get("max_positions") or 10)
-    position_state = "verified" if data.get("real_positions_verified") else "unverified"
-
-    accounting_status = ("VERIFIED" if data.get("accounting_current")
-                         and data.get("accounting_verified") else "DEGRADED")
-    valuation_status = ("COMPLETE" if data.get("indicative_full_wallet_complete")
-                        else "PARTIAL")
-
-    try:
-        rows, real, diagnostics = _scanner_inputs(dashboard)
-        buy_state, _reason, _best = real_buy_status(rows, real, diagnostics.get("buy_data"))
-    except Exception as exc:
-        print(f"Home status summary error: {type(exc).__name__}: {exc}")
-        diagnostics = {"market_source": "DEGRADED"}
-        buy_state = "UNVERIFIED"
-
-    buy_status = ("READY" if buy_state == "READY" else
-                  "UNVERIFIED" if buy_state in {"UNVERIFIED", "DATA STALE", "DATA UNAVAILABLE", "PENDING"}
-                  else "BLOCKED")
-    sell_status = "ACTIVE" if data.get("real_sell_status") == "ACTIVE" else "DEGRADED"
-    market_status = "HEALTHY" if diagnostics.get("market_source") == "HEALTHY" else "DEGRADED"
-
-    lines += [
-        f"Portfolio: {portfolio_text}",
-        f"Available SDA: {native_text}",
-        f"Positions: {positions}/{max_positions} ({position_state})",
-        f"Accounting: {accounting_status}",
-        f"Valuation: {valuation_status}",
-        f"BUY: {buy_status}",
-        f"SELL: {sell_status}",
-        f"Market: {market_status}",
-    ]
-    return "\n".join(lines)
+    """Concise REAL overview from the canonical read-only Telegram model."""
+    return real_trading_text(presentation_model(dashboard), title="🤖 SDA REAL TRADING")
 
 
 def home_keyboard():
@@ -546,35 +661,54 @@ def home_keyboard():
     ]}
 
 
-def buy_scanner_text(dashboard, detail=False):
-    rows, real, diagnostics = _scanner_inputs(dashboard)
+def buy_scanner_text_from_model(model, detail=False):
+    diagnostics = model.get("diagnostics") or {}
+    rows = model.get("rows") or []
+    real = model.get("real")
     lines = ["🔍 REAL BUY SCANNER • DETAIL" if detail else "🔥 REAL BUY SCANNER", ""]
-    lines += _scanner_diagnostic_lines(diagnostics) + [""]
-    if diagnostics["buy_data"] == "FRESH":
+    market = diagnostics.get("market_source", "DEGRADED")
+    lines.append(f"Market: {_status_icon(market)} {market}")
+    if diagnostics.get("buy_data") == "FRESH":
         ready, watch = _counts(rows)
-        lines += ["REAL SIGNAL", f"BUY-ready: {ready}", f"WATCH: {watch}", ""]
-    state, reason, _best = real_buy_status(rows, real, diagnostics["buy_data"])
-    lines += ["REAL"] + _real_lines(real, labelled=False)
-    lines.append(f"Status: {state}" + (f" — {reason}" if reason and state in {"BLOCKED", "UNVERIFIED"} else ""))
-    lines += ["Production admission: independent REAL state", ""]
-    if diagnostics["buy_data"] != "FRESH":
-        return "\n".join(lines).rstrip()
-    if not rows:
-        lines.append("⚪ No market candidates")
-    for index, row in enumerate(rows[:SCANNER_LIMIT], 1):
-        d = row["decision"]
-        label = "🟢 BUY" if row["status"] == "BUY" else row["status"]
-        lines.append(f"{index}. {row['symbol']:<6} {label:<5} {_n(d.get('pump_score')):.0f}/100")
-        lines.append(f"   {_metrics(d)}")
-        if row["status"] == "BUY":
-            gate, why = real_gate(real, row["address"])
-            lines.append(f"   REAL: {gate}" + (f" — {why.upper()}" if why and gate == "BLOCKED" else ""))
-        if detail:
-            lines.append(f"   1h {_n(d.get('m1h')):+.1f}% | Vol {_n(d.get('volume_1h')):.0f} | "
-                         f"Trades {_n(d.get('trades_1h')):.0f} | Ratio {_n(d.get('buy_ratio')):.2f}x")
-            lines.append(f"   Phase {d.get('pump_phase') or 'NO'} | "
-                         f"{d.get('real_buy_reason') or 'REAL signal unavailable'}")
+        lines.append(f"BUY-ready: {ready} | WATCH: {watch}")
+    else:
+        lines.append(f"Signals: {_buy_label('DATA STALE' if diagnostics.get('buy_data') == 'STALE' else 'UNVERIFIED', None)}")
+    buy = model.get("buy_status", "UNVERIFIED")
+    buy_icon = ("🟢" if buy == "READY" else "🟡" if buy in {
+        "BLOCKED — POSITION LIMIT", "BLOCKED — CAPITAL LIMIT", "BLOCKED — ALREADY HELD",
+        "NO QUALIFYING SIGNAL", "DATA STALE"
+    } else "⚪")
+    lines.append(f"REAL BUY: {buy_icon} {buy}")
+    lines.append(f"Free capital: {_sda(real['available'])}" if real is not None and real.get("admission_verified") else "Free capital: UNVERIFIED")
+    lines.append(f"Next BUY: {_sda(real['next_buy'])}" if real is not None else "Next BUY: UNVERIFIED")
+    watch_rows = [row for row in rows if row.get("status") == "WATCH"]
+    lines += ["", "Top WATCH candidates"]
+    if diagnostics.get("buy_data") != "FRESH":
+        lines.append("⚪ Hidden until scanner data is verified and fresh")
+    elif not watch_rows:
+        lines.append("No WATCH candidates")
+    else:
+        for index, row in enumerate(watch_rows[:SCANNER_LIMIT], 1):
+            decision = row.get("decision") or {}
+            lines.append(f"{index}. {row['symbol']} — {_n(decision.get('pump_score')):.0f}/100")
+            if detail:
+                lines.append(f"   {row.get('real_buy_reason') or 'WATCH'}")
+    if detail:
+        ready_rows = [row for row in rows if row.get("status") == "BUY"]
+        if ready_rows:
+            lines += ["", "BUY-ready detail"]
+            for row in ready_rows[:SCANNER_LIMIT]:
+                gate, reason = real_gate(real, row["address"])
+                lines.append(f"{row['symbol']}: {gate}" +
+                             (f" — {reason.upper()}" if reason else ""))
+        lines += ["", "Diagnostics"] + _scanner_diagnostic_lines(diagnostics)
+        lines.append(f"Whale snapshot: {diagnostics.get('whale_updated_at') or 'UNAVAILABLE'}")
+        lines.append(f"Scanner snapshot: {diagnostics.get('scanner_updated_at') or 'UNAVAILABLE'}")
     return "\n".join(lines)
+
+
+def buy_scanner_text(dashboard, detail=False):
+    return buy_scanner_text_from_model(presentation_model(dashboard), detail=detail)
 
 
 def buy_scanner_keyboard(detail=False):
