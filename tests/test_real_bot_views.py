@@ -255,7 +255,7 @@ def test_indicative_market_marks_do_not_replace_executable_sell_values(portfolio
     assert "BOT executable SELL valuation" in portfolio_text
 
 
-def test_cached_telegram_values_are_labeled_stale_when_sync_degrades(portfolio_dashboard, monkeypatch):
+def test_cached_telegram_values_are_unverified_when_sync_degrades(portfolio_dashboard, monkeypatch):
     state = portfolio_dashboard.load("real_accounting_state.json", {})
     state["generated_at"] = datetime.now(timezone.utc).isoformat()
     state["validation"] = {"router_evidence_verified": True, "open_positions_valued": True}
@@ -275,7 +275,7 @@ def test_cached_telegram_values_are_labeled_stale_when_sync_degrades(portfolio_d
     text, _ = views.render_view(portfolio_dashboard, "main", cache_only=True)
     assert "Accounting: 🟡 DEGRADED" in text
     assert "Portfolio: UNVERIFIED" in text
-    assert "Valuation: 🟡 STALE" in text
+    assert "Valuation: 🟡 PARTIAL" in text
     assert "Unrealized" not in text and "Realized" not in text
     assert "BOT PORTFOLIO MARK" not in text
     assert "FULL WALLET reconciliation" not in text
