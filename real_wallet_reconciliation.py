@@ -411,6 +411,11 @@ def reconcile_manual_buys(real_trader, *, snapshot_path=None,
             state["lastSuccessfulWalletSync"] = attempted
             state["lastBlockchainSnapshotGeneratedAt"] = snapshot.get("generated_at")
             state["lastBlockchainSnapshotSha256"] = real_accounting_health.snapshot_digest(snapshot)
+            raw_snapshot_block = (snapshot.get("blockchain_range") or {}).get("latest_block")
+            state["lastBlockchainSnapshotBlock"] = (
+                int(raw_snapshot_block, 0) if isinstance(raw_snapshot_block, str)
+                else int(raw_snapshot_block)
+            )
             state["lastBlockchainDataAt"] = (snapshot.get("blockchain_range") or {}).get("latest_timestamp")
             state["ledgerUpdatedAt"] = attempted if imported else state.get("ledgerUpdatedAt")
             # Reconciliation status describes verified wallet/ledger evidence.
@@ -432,6 +437,8 @@ def reconcile_manual_buys(real_trader, *, snapshot_path=None,
                     "lastSyncAttemptAt": attempted,
                     "lastSuccessfulWalletSync": state["lastSuccessfulWalletSync"],
                     "lastBlockchainSnapshotGeneratedAt": state["lastBlockchainSnapshotGeneratedAt"],
+                    "lastBlockchainSnapshotSha256": state["lastBlockchainSnapshotSha256"],
+                    "lastBlockchainSnapshotBlock": state["lastBlockchainSnapshotBlock"],
                     "lastSuccessfulReconciliation": state.get("lastSuccessfulReconciliation"),
                     "lastBlockchainDataAt": state["lastBlockchainDataAt"],
                     "ledgerUpdatedAt": state["ledgerUpdatedAt"],
