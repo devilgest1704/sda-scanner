@@ -68,6 +68,8 @@ def _set_state(env, state):
         "snapshot_sha256": real_accounting_health.snapshot_digest(accounting),
     }
     env.worker["lastBlockchainSnapshotGeneratedAt"] = accounting["generated_at"]
+    env.worker["lastBlockchainSnapshotSha256"] = real_accounting_health.snapshot_digest(accounting)
+    env.worker["lastBlockchainSnapshotBlock"] = accounting["blockchain_range"]["latest_block"]
 
 
 @pytest.fixture
@@ -122,6 +124,16 @@ def _home(env, monkeypatch, rows):
     text = telegram_home.buy_scanner_text(env.dashboard)
     env.forbidden.assert_not_called()
     return text
+
+
+def test_worker_snapshot_digest_mismatch_blocks_capacity(env):
+    env.worker["lastBlockchainSnapshotSha256"] = "0" * 64
+    assert telegram_home.real_capacity(env.dashboard) is None
+
+
+def test_worker_snapshot_block_mismatch_blocks_capacity(env):
+    env.worker["lastBlockchainSnapshotBlock"] += 1
+    assert telegram_home.real_capacity(env.dashboard) is None
 
 
 def test_scanner_blocks_when_blockchain_sync_degrades(env, monkeypatch):
