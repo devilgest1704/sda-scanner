@@ -56,8 +56,9 @@ def test_indicative_wallet_and_bot_scopes_are_independent_and_use_spot_marks_onl
         _asset("0x" + "4" * 40, "ZERO", "EXTERNAL", "100", "9", "900",
                user_zero_value_classified=True),
     ]
+    accounting = _accounting(assets)
     result = views._indicative_portfolio_valuation(
-        _accounting(assets), [{"token": TOKEN, "symbol": "BOT", "amount": "5"}], _health(_accounting(assets))
+        accounting, [{"token": TOKEN, "symbol": "BOT", "amount": "5"}], _health(accounting)
     )
     assert result["full_wallet_value"] == pytest.approx(132.5)
     assert result["bot_portfolio_value"] == pytest.approx(110.5)
@@ -72,8 +73,9 @@ def test_sell_quote_cannot_fill_missing_indicative_price():
         _asset(WSDA, "WSDA", "WSDA", "0.5", "1", "0.5"),
     ]
     assets[0]["value_sda"] = "9999"
+    accounting = _accounting(assets)
     result = views._indicative_portfolio_valuation(
-        _accounting(assets), [{"token": TOKEN, "symbol": "BOT", "amount": "5"}], _health(_accounting(assets))
+        accounting, [{"token": TOKEN, "symbol": "BOT", "amount": "5"}], _health(accounting)
     )
     assert result["full_wallet_value"] == pytest.approx(100.5)
     assert result["bot_portfolio_value"] == pytest.approx(100.5)
@@ -88,8 +90,9 @@ def test_stale_indicative_mark_is_not_presented_as_current():
                spot_mark_timestamp="2020-01-01T00:00:00Z"),
         _asset(WSDA, "WSDA", "WSDA", "0.5", "1", "0.5"),
     ]
+    accounting = _accounting(assets)
     result = views._indicative_portfolio_valuation(
-        _accounting(assets), [{"token": TOKEN, "symbol": "BOT", "amount": "5"}], _health(_accounting(assets))
+        accounting, [{"token": TOKEN, "symbol": "BOT", "amount": "5"}], _health(accounting)
     )
     assert result["full_wallet_complete"] is False
     assert result["bot_portfolio_complete"] is False
