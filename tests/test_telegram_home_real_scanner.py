@@ -426,7 +426,7 @@ def test_partial_external_wallet_does_not_hide_bot_capacity(env, monkeypatch):
     assert diagnostics["positions"] == "10/10 (verified)"
     assert diagnostics["admission"] == "POSITION LIMIT"
     assert diagnostics["bot_accounting"] == "CURRENT"
-    assert diagnostics["full_wallet"] == "PARTIAL"
+    assert diagnostics["full_wallet_reconciliation"] == "INCOMPLETE"
     assert diagnostics["unpriced_names"] == ["JOINIT", "NXS"]
     assert "REAL BUY: 🟡 BLOCKED — POSITION LIMIT" in text
 

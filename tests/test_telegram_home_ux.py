@@ -173,7 +173,7 @@ def test_home_keeps_fresh_indicative_wallet_when_accounting_is_degraded(real_dat
     real_data["native_balance_verified"] = True
 
     text = telegram_home.home_text(ui.dashboard)
-    assert "Portfolio: 122.00 SDA" in text
+    assert "Portfolio: 122.0000 SDA" in text
     assert "Available SDA: 100.0000 SDA" in text
     assert "Accounting: 🟡 DEGRADED" in text
     assert "Valuation: 🟢 COMPLETE" in text
@@ -197,20 +197,25 @@ def test_dashboard_real_trading_portfolio_and_scanner_share_one_snapshot(ui, rea
     home = telegram_home.home_text(ui.dashboard)
     real, _ = views.render_view(ui.dashboard, "main")
     portfolio, _ = views.render_view(ui.dashboard, "portfolio")
+    portfolio_diagnostics, _ = views.render_view(ui.dashboard, "portfolio_diagnostics")
     scanner = telegram_home.buy_scanner_text(ui.dashboard)
 
     for screen in (home, real):
-        assert "Portfolio: 127.00 SDA" in screen
+        assert "Portfolio: 127.0000 SDA" in screen
         assert "Available SDA: 100.0000 SDA" in screen
         assert "Positions: 1/10 (verified)" in screen
         assert "BUY: 🟡 NO QUALIFYING SIGNAL" in screen
         assert "SELL: 🟡 DEGRADED" in screen
-    assert "Full wallet: 127.00 SDA" in portfolio
-    assert "BOT portfolio: 122.00 SDA" in portfolio
+    assert "Full wallet: 127.0000 SDA" in portfolio
+    assert "BOT portfolio: 122.0000 SDA" in portfolio
     assert "Native SDA: 100.0000 SDA" in portfolio
     assert "WSDA: 0.5000 SDA" in portfolio
     assert "BOT: 21.50 SDA" in portfolio
     assert "0x" not in portfolio and "PnL" not in portfolio
+    assert "Valuation: COMPLETE" in portfolio_diagnostics
+    assert "FULL WALLET reconciliation: INCOMPLETE" in portfolio_diagnostics
+    assert "Indicative valuation: COMPLETE" in portfolio_diagnostics
+    assert "PnL" not in portfolio_diagnostics
     assert "REAL BUY: 🟡 NO QUALIFYING SIGNAL" in scanner
 
 
@@ -263,7 +268,7 @@ def test_interactive_home_is_concise(ui):
     screen = press(ui, "MAIN")
     text = screen["text"]
     assert text.startswith("🤖 SDA REAL TRADING")
-    for expected in ("Portfolio: 122.00 SDA", "Available SDA: 100.0000 SDA",
+    for expected in ("Portfolio: 122.0000 SDA", "Available SDA: 100.0000 SDA",
                      "Positions: 1/10 (verified)", "Accounting: 🟢 VERIFIED",
                      "Valuation: 🟢 COMPLETE", "BUY: 🟡 NO QUALIFYING SIGNAL",
                      "SELL: 🟡 DEGRADED", "Market: 🟢 HEALTHY"):

@@ -366,15 +366,29 @@ def _scanner_inputs(dashboard, portfolio_data=None):
     accounting = ((portfolio_data or {}).get("state") if isinstance(portfolio_data, dict)
                   else _safe_load(dashboard, "real_accounting_state.json", {})) or {}
     if isinstance(portfolio_data, dict):
+        accounting_health = portfolio_data.get("accounting_sync_health") or {}
+        bot_reconciliation = ((portfolio_data.get("state") or {}).get("bot_reconciliation_status")
+                              or accounting_health.get("bot_reconciliation_status") or "UNVERIFIED")
+        full_wallet_reconciliation = (accounting_health.get("full_wallet_reconciliation_status")
+                                      or (portfolio_data.get("state") or {}).get("full_wallet_reconciliation_status")
+                                      or "UNVERIFIED")
+        rebuild_health = portfolio_data.get("accounting_health_status") or "UNVERIFIED"
+        indicative_valuation = portfolio_data.get("indicative_valuation_status") or "UNVERIFIED"
         bot_accounting = ("CURRENT" if portfolio_data.get("accounting_current") is True
                           and portfolio_data.get("accounting_verified") is True
-                          and portfolio_data.get("accounting_health_status") == "COMPLETE"
+                          and rebuild_health == "COMPLETE"
                           else "DEGRADED" if portfolio_data.get("accounting_verified") is True
                           else "INCOMPLETE")
-        wallet_status = str(portfolio_data.get("indicative_valuation_status") or "UNVERIFIED")
         unpriced = portfolio_data.get("indicative_unpriced_assets") or []
     else:
         sync_health = _safe_load(dashboard, "real_accounting_sync_health.json", {})
+        bot_reconciliation = (accounting.get("bot_reconciliation_status")
+                              or sync_health.get("bot_reconciliation_status") or "UNVERIFIED")
+        full_wallet_reconciliation = (sync_health.get("full_wallet_reconciliation_status")
+                                      or accounting.get("full_wallet_reconciliation_status")
+                                      or ("COMPLETE" if accounting.get("wallet_value_complete") is True else "INCOMPLETE"))
+        rebuild_health = sync_health.get("status") or "UNVERIFIED"
+        indicative_valuation = "UNVERIFIED"
         validation = accounting.get("validation") if isinstance(accounting, dict) else None
         if (not isinstance(accounting, dict)
                 or accounting.get("bot_reconciliation_status") != "COMPLETE"
@@ -386,7 +400,6 @@ def _scanner_inputs(dashboard, portfolio_data=None):
                 accounting, sync_health, datetime.now(timezone.utc),
                 wallet_reconciliation.MAX_SNAPSHOT_AGE_SECONDS)
             bot_accounting = "CURRENT" if current else "STALE"
-        wallet_status = "COMPLETE" if isinstance(accounting, dict) and accounting.get("wallet_value_complete") is True else "PARTIAL"
         wallet_valuation = accounting.get("wallet_valuation", {}) if isinstance(accounting, dict) else {}
         unpriced = wallet_valuation.get("unpriced_assets", []) if isinstance(wallet_valuation, dict) else []
     unpriced_names = sorted({
@@ -471,7 +484,10 @@ def _scanner_inputs(dashboard, portfolio_data=None):
         "capacity_detail": capacity_detail,
         "wallet_sync": wallet_sync,
         "bot_accounting": bot_accounting,
-        "full_wallet": wallet_status,
+        "bot_reconciliation": bot_reconciliation,
+        "full_wallet_reconciliation": full_wallet_reconciliation,
+        "rebuild_health": rebuild_health,
+        "indicative_valuation": indicative_valuation,
         "unpriced_names": unpriced_names,
         "native_sda": ((portfolio_data or {}).get("indicative_native_sda")
                        if isinstance(portfolio_data, dict) else
@@ -504,7 +520,10 @@ def _scanner_diagnostic_lines(diagnostics):
         f"{diagnostics.get('capacity_detail', 'unavailable')}",
         f"Wallet sync: {diagnostics.get('wallet_sync', 'UNVERIFIED')}",
         f"Accounting: {diagnostics.get('bot_accounting', 'UNVERIFIED')} | "
-        f"Valuation: {diagnostics.get('full_wallet', 'UNVERIFIED')}",
+        f"Indicative valuation: {diagnostics.get('indicative_valuation', 'UNVERIFIED')}",
+        f"BOT reconciliation: {diagnostics.get('bot_reconciliation', 'UNVERIFIED')}",
+        f"FULL WALLET reconciliation: {diagnostics.get('full_wallet_reconciliation', 'UNVERIFIED')}",
+        f"Rebuild health: {diagnostics.get('rebuild_health', 'UNVERIFIED')}",
         f"Unpriced assets: {unpriced}",
         f"SELL protection: {diagnostics.get('real_sell', 'UNVERIFIED')} "
         f"({diagnostics.get('real_sell_evaluated') if diagnostics.get('real_sell_evaluated') is not None else '?'} evaluated)",
@@ -591,7 +610,7 @@ def real_trading_text(model, title="🤖 REAL TRADING"):
     if value is None or model.get("valuation_status") in {"STALE", "UNVERIFIED"}:
         portfolio = "UNVERIFIED"
     else:
-        portfolio = f"{value:.2f} SDA" + ("" if model["valuation_status"] == "COMPLETE" else " (partial)")
+        portfolio = f"{value:.4f} SDA" + ("" if model["valuation_status"] == "COMPLETE" else " (partial)")
     native = (data.get("indicative_native_sda")
               if data.get("native_balance_verified") and data.get("indicative_snapshot_current") else None)
     native_text = f"{native:.4f} SDA" if native is not None else "UNVERIFIED"
@@ -613,18 +632,32 @@ def real_trading_text(model, title="🤖 REAL TRADING"):
     ])
 
 
+def _portfolio_value_labels(full_value, bot_value):
+    precision = 4
+    if full_value is not None and bot_value is not None and full_value != bot_value:
+        while precision < 12 and f"{full_value:.{precision}f}" == f"{bot_value:.{precision}f}":
+            precision += 2
+    return (
+        f"{full_value:.{precision}f}" if full_value is not None else "UNVERIFIED",
+        f"{bot_value:.{precision}f}" if bot_value is not None else "UNVERIFIED",
+    )
+
+
 def portfolio_text(model):
     data = model.get("data") if isinstance(model, dict) else None
     if not isinstance(data, dict) or data.get("source") == "unavailable":
         return "📊 REAL PORTFOLIO\n\nFull wallet: UNVERIFIED\nBOT portfolio: UNVERIFIED\nNative SDA: UNVERIFIED\nWSDA: UNVERIFIED\nValuation: UNVERIFIED\nAccounting: DEGRADED"
     snapshot_current = data.get("indicative_snapshot_current") is True
-    def amount(value, complete=False):
-        if value is None or not snapshot_current:
-            return "UNVERIFIED"
-        return f"{value:.2f} SDA" + ("" if complete else " (partial)")
+    full_value = data.get("indicative_full_wallet_value") if snapshot_current else None
+    bot_value = data.get("indicative_bot_portfolio_value") if snapshot_current else None
+    full_label, bot_label = _portfolio_value_labels(full_value, bot_value)
+    def amount(label, complete=False):
+        if label == "UNVERIFIED":
+            return label
+        return f"{label} SDA" + ("" if complete else " (partial)")
     lines = ["📊 REAL PORTFOLIO", "",
-        f"Full wallet: {amount(data.get('indicative_full_wallet_value'), data.get('indicative_full_wallet_complete') is True)}",
-        f"BOT portfolio: {amount(data.get('indicative_bot_portfolio_value'), data.get('indicative_bot_portfolio_complete') is True)}",
+        f"Full wallet: {amount(full_label, data.get('indicative_full_wallet_complete') is True)}",
+        f"BOT portfolio: {amount(bot_label, data.get('indicative_bot_portfolio_complete') is True)}",
         f"Native SDA: {data.get('indicative_native_sda'):.4f} SDA" if snapshot_current and data.get("indicative_native_sda") is not None else "Native SDA: UNVERIFIED",
         f"WSDA: {data.get('indicative_wsda_sda'):.4f} SDA" if snapshot_current and data.get("indicative_wsda_sda") is not None else "WSDA: UNVERIFIED",
         "", f"BOT positions ({model['positions_label']})"]
@@ -648,6 +681,9 @@ def portfolio_diagnostics_text(model):
     lines = ["🔎 PORTFOLIO VALUATION DIAGNOSTICS", "",
         f"Valuation: {model.get('valuation_status', 'UNVERIFIED')}",
         f"Accounting: {model.get('accounting_status', 'DEGRADED')}",
+        f"BOT reconciliation: {diagnostics.get('bot_reconciliation', 'UNVERIFIED')}",
+        f"FULL WALLET reconciliation: {diagnostics.get('full_wallet_reconciliation', 'UNVERIFIED')}",
+        f"Rebuild health: {diagnostics.get('rebuild_health', 'UNVERIFIED')}",
         f"Snapshot current: {'YES' if data.get('indicative_snapshot_current') is True else 'NO'}",
         f"Snapshot generated: {data.get('accounting_generated_at') or 'UNAVAILABLE'}",
         f"Last verified: {data.get('accounting_last_verified_generated_at') or 'UNAVAILABLE'}",
