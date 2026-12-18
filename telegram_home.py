@@ -780,7 +780,7 @@ def buy_scanner_text_from_model(model, detail=False):
         "BLOCKED — POSITION LIMIT", "BLOCKED — CAPITAL LIMIT", "BLOCKED — ALREADY HELD",
         "NO QUALIFYING SIGNAL", "DATA STALE"
     } else "⚪")
-    lines.append(f"REAL BUY / admission: {buy_icon} {buy}")
+    lines.append(f"REAL BUY: {buy_icon} {buy}")
     lines.extend(_capacity_display_lines(real))
     watch_rows = [row for row in rows if row.get("status") == "WATCH"]
     lines += ["", "Top WATCH candidates"]

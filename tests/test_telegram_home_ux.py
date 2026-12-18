@@ -380,7 +380,7 @@ def test_buy_scanner_short_list_detail_and_back(ui):
     assert text.startswith("🔥 REAL BUY SCANNER")
     assert "BUY-ready: 0" in text and "WATCH: 2" in text
     for expected in ("Market: 🟢 HEALTHY", "BUY-ready: 0 | WATCH: 2",
-                     "REAL BUY / admission: 🟡 NO QUALIFYING SIGNAL", "REAL capital: 160 SDA / 300 SDA", "Pending BUY reserve: 0 SDA", "Available capital: 140 SDA",
+                     "REAL BUY: 🟡 NO QUALIFYING SIGNAL", "REAL capital: 160 SDA / 300 SDA", "Pending BUY reserve: 0 SDA", "Available capital: 140 SDA",
                      "Next BUY: 30 SDA", "Top WATCH candidates"):
         assert expected in text
     assert "1. ACV — 89/100" in text and "2. GMAI — 65/100" in text
