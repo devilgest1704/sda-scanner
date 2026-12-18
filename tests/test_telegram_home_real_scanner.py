@@ -76,7 +76,6 @@ def _set_state(env, state):
     env.worker["lastBlockchainSnapshotGeneratedAt"] = accounting["generated_at"]
     env.worker["lastBlockchainSnapshotSha256"] = real_accounting_health.snapshot_digest(accounting)
     env.worker["lastBlockchainSnapshotBlock"] = accounting["blockchain_range"]["latest_block"]
-    env.worker["lastBlockchainSnapshotBlock"] = accounting["blockchain_range"]["latest_block"]
 
 
 @pytest.fixture
