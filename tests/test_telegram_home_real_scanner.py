@@ -437,7 +437,7 @@ def test_unverified_position_count_does_not_claim_position_limit(env, monkeypatc
     env.worker = {**env.worker, "real_positions_total": 10, "real_max_open_positions": 10}
     text = _home(env, monkeypatch, _rows(_row("ACV", "BUY", 89, blocked=False)))
     scanner_rows, _real, diagnostics = telegram_home._scanner_inputs(env.dashboard)
-    assert diagnostics["positions"] == "10/10 (unverified)"
+    assert diagnostics["positions"] == "UNVERIFIED"
     assert diagnostics["admission"] == "UNVERIFIED"
     assert "REAL BUY: ⚪ UNVERIFIED" in text
     assert "POSITION LIMIT" not in text

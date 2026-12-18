@@ -227,7 +227,7 @@ def test_unverified_position_count_never_claims_position_limit(ui, real_data, mo
                             **_real(positions=10), "positions_verified": False
                         })
     text = telegram_home.home_text(ui.dashboard)
-    assert "Positions: 10/10 (unverified)" in text
+    assert "Positions: UNVERIFIED" in text
     assert "BUY: ⚪ UNVERIFIED" in text
     assert "POSITION LIMIT" not in text
 

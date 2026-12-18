@@ -398,8 +398,8 @@ def _scanner_inputs(dashboard, portfolio_data=None):
     worker_limit = worker.get("real_max_open_positions")
     if real is not None:
         positions_verified = real.get("positions_verified", True) is True
-        positions = (f"{real['positions']}/{real['max_positions']} (verified)" if positions_verified
-                     else f"{real['positions']}/{real['max_positions']} (unverified)")
+        positions = (f"{real['positions']}/{real['max_positions']} (verified)"
+                     if positions_verified else "UNVERIFIED")
         if not positions_verified:
             admission = "UNVERIFIED"
             capacity_detail = "position count evidence incomplete"
@@ -556,8 +556,7 @@ def presentation_model(dashboard, data=None):
     count_verified = bool(data.get("real_positions_verified") is True and real is not None
                           and real.get("positions_verified", True) is True
                           and real.get("positions") == len(bot_positions))
-    positions_label = (f"{len(bot_positions)}/{maximum} (verified)" if count_verified
-                       else f"{len(bot_positions)}/{maximum} (unverified)")
+    positions_label = f"{len(bot_positions)}/{maximum} (verified)" if count_verified else "UNVERIFIED"
     accounting_status = ("VERIFIED" if data.get("accounting_verified") is True
                          and data.get("accounting_current") is True else "DEGRADED")
     if data.get("indicative_snapshot_current") is True:
