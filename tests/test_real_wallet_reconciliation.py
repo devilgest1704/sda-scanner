@@ -331,7 +331,7 @@ def test_verified_block_mismatch_fails_closed(tmp_path, monkeypatch):
 
 def test_unverified_wallet_token_balances_fail_closed(tmp_path, monkeypatch):
     source = snapshot()
-    source["validation"]["wallet_balances_verified"] = True
+    source["validation"]["wallet_balances_verified"] = False
     path = tmp_path / "real_accounting_state.json"
     path.write_text(json.dumps(source), encoding="utf-8")
     trader = FakeTrader()
