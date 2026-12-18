@@ -51,7 +51,7 @@ jobs:
       - name: Run worker code pinning and state-only checkpoint gate tests
         run: python -m pytest -q tests/test_worker_code_pin.py tests/test_state_checkpoint.py tests/test_ci_production_gate.py
       - name: Run targeted REAL accounting and Telegram regressions (blocking)
-        run: python -m pytest -q tests/test_real_accounting_reconciliation.py tests/test_real_accounting_publication.py tests/test_real_wallet_reconciliation.py tests/test_real_bot_views.py
+        run: python -m pytest -q tests/test_real_accounting_reconciliation.py tests/test_real_accounting_publication.py tests/test_real_wallet_reconciliation.py tests/test_real_buy_pipeline_separation.py tests/test_telegram_home_real_scanner.py tests/test_real_bot_views.py
       - name: Run full repository test suite (blocking, one process per module)
         # Each module runs in its own interpreter: several legacy PAPER tests
         # monkeypatch shared engine modules and are order dependent in one process.
