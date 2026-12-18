@@ -120,3 +120,72 @@ class CapitalRelease(unittest.TestCase):
         self.assertEqual(chain.sent, [])
 
 
+class StagedCapacityExpansion(unittest.TestCase):
+    def test_expansion_is_disabled_by_default_and_preserves_production_limits(self):
+        import os
+        import subprocess
+        import sys
+        env = os.environ.copy()
+        env["REAL_CAPACITY_EXPANSION_ENABLED"] = "false"
+        env["REAL_MAX_OPEN_POSITIONS"] = "10"
+        env["REAL_TRADING_CAPITAL_SDA"] = "300"
+        result = subprocess.run(
+            [sys.executable, "-c",
+             "import real_trading_config as c; print(c.MAX_OPEN_POSITIONS, c.TRADING_WALLET_CAPITAL_SDA, c.position_sda())"],
+            check=True, capture_output=True, text=True, env=env,
+        )
+        self.assertEqual(result.stdout.strip(), "10 300.0 30.0")
+
+    def test_expansion_profile_is_exactly_15_by_30_and_450_cap(self):
+        import os
+        import subprocess
+        import sys
+        env = os.environ.copy()
+        env["REAL_CAPACITY_EXPANSION_ENABLED"] = "true"
+        env["REAL_MAX_OPEN_POSITIONS"] = "10"
+        env["REAL_TRADING_CAPITAL_SDA"] = "300"
+        env["REAL_POSITION_DEFAULT_SDA"] = "30"
+        result = subprocess.run(
+            [sys.executable, "-c",
+             "import real_trading_config as c; print(c.MAX_OPEN_POSITIONS, c.TRADING_WALLET_CAPITAL_SDA, c.position_sda())"],
+            check=True, capture_output=True, text=True, env=env,
+        )
+        self.assertEqual(result.stdout.strip(), "15 450.0 30.0")
+
+    def test_position_capacity_boundaries_under_staged_profile(self):
+        with patch.object(cfg, "MAX_OPEN_POSITIONS", 15), \
+             patch.object(cfg, "TRADING_WALLET_CAPITAL_SDA", 450.0):
+            for count in (0, 10, 14):
+                with self.subTest(count=count):
+                    real_trader.safety_check(30, _state([1] * count))
+            for count in (15, 16):
+                with self.subTest(count=count):
+                    with self.assertRaisesRegex(RuntimeError, "Maximum real open positions"):
+                        real_trader.safety_check(30, _state([1] * count))
+
+    def test_pending_buy_reserves_position_and_capital_capacity(self):
+        with patch.object(cfg, "MAX_OPEN_POSITIONS", 15), \
+             patch.object(cfg, "TRADING_WALLET_CAPITAL_SDA", 450.0):
+            pending_token = "0x" + "f" * 40
+            state = _state([30] * 14, {pending_token: {"position_sda": 30}})
+            with self.assertRaisesRegex(RuntimeError, "Maximum real open positions"):
+                real_trader.safety_check(30, state)
+            state = _state([30] * 13, {pending_token: {"position_sda": 40}})
+            with self.assertRaisesRegex(RuntimeError, "capital cap of 450 SDA"):
+                real_trader.safety_check(30, state)
+
+    def test_capital_headroom_20_blocks_30_sda_buy(self):
+        with patch.object(cfg, "MAX_OPEN_POSITIONS", 15), \
+             patch.object(cfg, "TRADING_WALLET_CAPITAL_SDA", 450.0):
+            with self.assertRaisesRegex(RuntimeError, "capital cap of 450 SDA"):
+                real_trader.safety_check(30, _state([430]))
+
+    def test_capital_headroom_30_allows_30_sda_buy(self):
+        with patch.object(cfg, "MAX_OPEN_POSITIONS", 15), \
+             patch.object(cfg, "TRADING_WALLET_CAPITAL_SDA", 450.0):
+            real_trader.safety_check(30, _state([420]))
+
+    def test_capital_headroom_150_allows_30_sda_buy(self):
+        with patch.object(cfg, "MAX_OPEN_POSITIONS", 15), \
+             patch.object(cfg, "TRADING_WALLET_CAPITAL_SDA", 450.0):
+            real_trader.safety_check(30, _state([300]))

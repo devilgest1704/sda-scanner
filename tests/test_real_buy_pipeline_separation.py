@@ -63,6 +63,51 @@ class RealPaperIsolation(unittest.TestCase):
   self.real["pending_buys"][self.token]={"position_sda":30}
   self.assertFalse(self.ready()["ready"])
 
+
+ def test_staged_15_position_capacity_boundaries_and_pending_reservation(self):
+  with patch.object(cfg,"MAX_OPEN_POSITIONS",15),patch.object(cfg,"TRADING_WALLET_CAPITAL_SDA",450.0),\
+       patch.object(p.real_trader,"wallet_address",return_value="0x"+"c"*40),\
+       patch.object(p.real_trader,"native_balance",return_value=1000*10**18):
+   for count in (0,10,14):
+    real=dict(self.real)
+    real["positions"]={f"0x{i+1:040x}":{"cost_sda":30} for i in range(count)}
+    real["pending_buys"]={}
+    ok,reason,capacity=p._capacity(real,self.health)
+    self.assertTrue(ok,(count,reason))
+    self.assertEqual(capacity["positions"],count)
+    self.assertEqual(capacity["max_positions"],15)
+   for count in (15,16):
+    real=dict(self.real)
+    real["positions"]={f"0x{i+1:040x}":{"cost_sda":30} for i in range(count)}
+    real["pending_buys"]={}
+    ok,reason,_=p._capacity(real,self.health)
+    self.assertFalse(ok)
+    self.assertEqual(reason,"REAL_POSITION_LIMIT")
+   real=dict(self.real)
+   real["positions"]={f"0x{i+1:040x}":{"cost_sda":30} for i in range(14)}
+   real["pending_buys"]={"0x"+"f"*40:{"position_sda":30}}
+   ok,reason,_=p._capacity(real,self.health)
+   self.assertFalse(ok)
+   self.assertEqual(reason,"REAL_POSITION_LIMIT")
+
+ def test_staged_capital_headroom_20_30_and_150(self):
+  with patch.object(cfg,"MAX_OPEN_POSITIONS",15),patch.object(cfg,"TRADING_WALLET_CAPITAL_SDA",450.0),\
+       patch.object(p.real_trader,"wallet_address",return_value="0x"+"c"*40),\
+       patch.object(p.real_trader,"native_balance",return_value=1000*10**18):
+   for deployed,allowed in ((430,False),(420,True),(300,True)):
+    real=dict(self.real)
+    real["positions"]={"0x"+"d"*40:{"cost_sda":deployed}}
+    real["pending_buys"]={}
+    ok,reason,_=p._capacity(real,self.health)
+    self.assertEqual(ok,allowed,(deployed,reason))
+    self.assertEqual(reason,"REAL_CAPACITY_AVAILABLE" if allowed else "REAL_CAPITAL_LIMIT")
+   real=dict(self.real)
+   real["positions"]={"0x"+"d"*40:{"cost_sda":420}}
+   real["pending_buys"]={"0x"+"e"*40:{"position_sda":20}}
+   ok,reason,_=p._capacity(real,self.health)
+   self.assertFalse(ok)
+   self.assertEqual(reason,"REAL_CAPITAL_LIMIT")
+
  def test_real_capacity_7_of_10_has_room_under_300_sda(self):
   with patch.object(p.real_trader,"wallet_address",return_value="0x"+"c"*40),\
        patch.object(p.real_trader,"native_balance",return_value=1000*10**18):
