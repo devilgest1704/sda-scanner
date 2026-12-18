@@ -28,6 +28,13 @@ class ScannerRows(list):
     updated_at = None
 
 
+def _safe_load(dashboard, path, default):
+    try:
+        return dashboard.load(path, default)
+    except Exception:
+        return default
+
+
 def _n(value, default=0.0):
     try:
         return default if value is None else float(value)
@@ -53,9 +60,9 @@ def _symbol(dashboard, address, meta):
 
 def scanner_candidates(dashboard, signal_state=None):
     """Rank market candidates using shared scoring and REAL-owned history only."""
-    md = v30_view._merged_market(dashboard, dashboard.load("market_data.json", {"tokens": {}}))
-    meta = dashboard.load("token_metadata.json", {})
-    signal_state = signal_state if isinstance(signal_state, dict) else dashboard.load("real_buy_signal_state.json", {})
+    md = v30_view._merged_market(dashboard, _safe_load(dashboard, "market_data.json", {"tokens": {}}))
+    meta = _safe_load(dashboard, "token_metadata.json", {})
+    signal_state = signal_state if isinstance(signal_state, dict) else _safe_load(dashboard, "real_buy_signal_state.json", {})
     if not isinstance(signal_state, dict) or signal_state.get("schema_version") != 1:
         signal_state = {"history": {}, "buy_ready": {}}
     ready_map = signal_state.get("buy_ready", {})
@@ -126,7 +133,7 @@ def real_capacity(dashboard, portfolio_data=None):
     else:
         worker = rb._load_worker_status(dashboard) or {}
         try:
-            accounting = dashboard.load("real_accounting_state.json", {})
+            accounting = _safe_load(dashboard, "real_accounting_state.json", {})
         except Exception:
             return None
     if not isinstance(accounting, dict) or accounting.get("bot_reconciliation_status") != "COMPLETE":
@@ -161,7 +168,7 @@ def real_capacity(dashboard, portfolio_data=None):
     state = (portfolio_data.get("runtime_state") if isinstance(portfolio_data, dict)
              else rb._state(dashboard)) or {}
     try:
-        metadata = dashboard.load("token_metadata.json", {})
+        metadata = _safe_load(dashboard, "token_metadata.json", {})
     except Exception:
         metadata = {}
     accounting_positions = {}
@@ -266,8 +273,12 @@ def _metrics(decision):
 
 
 def _scanner_inputs(dashboard, portfolio_data=None):
-    signal_state = dashboard.load("real_buy_signal_state.json", {})
-    rows = scanner_candidates(dashboard, signal_state=signal_state)
+    signal_state = _safe_load(dashboard, "real_buy_signal_state.json", {})
+    try:
+        rows = scanner_candidates(dashboard, signal_state=signal_state)
+    except Exception as exc:
+        print(f"Telegram scanner snapshot unavailable: {type(exc).__name__}")
+        rows = ScannerRows()
     signal_stamp = (parse_utc_timestamp(signal_state.get("updated_at"))
                     if isinstance(signal_state, dict) else None)
     signal_age = age_seconds(signal_stamp) if signal_stamp else None
@@ -295,7 +306,7 @@ def _scanner_inputs(dashboard, portfolio_data=None):
     except Exception as exc:
         print(f"REAL capacity error: {type(exc).__name__}: {exc}")
         real = None
-    whale_state = dashboard.load("whale_state.json", {})
+    whale_state = _safe_load(dashboard, "whale_state.json", {})
     whale_stamp = ((whale_state or {}).get("last_successful_whale_at")
                    or (whale_state or {}).get("updated_at")) if isinstance(whale_state, dict) else None
     whale_rows = ScannerRows()
@@ -306,7 +317,7 @@ def _scanner_inputs(dashboard, portfolio_data=None):
                          or whale_health in {"SOURCE_UNAVAILABLE", "UNAVAILABLE", "DEGRADED"})
     whale_stale = _scanner_stale(whale_rows)
     whale_stale = whale_stale or whale_health == "STALE"
-    market_state = dashboard.load("market_source_state.json", {})
+    market_state = _safe_load(dashboard, "market_source_state.json", {})
     market_stamp = ((market_state or {}).get("last_successful_api_fetch_at")
                     or (market_state or {}).get("last_successful_market_at")
                     or (market_state or {}).get("updated_at")) if isinstance(market_state, dict) else None
@@ -348,7 +359,7 @@ def _scanner_inputs(dashboard, portfolio_data=None):
                                       or row.get("status") == "BUY" for row in rows) else "NO QUALIFYING SIGNAL"
 
     accounting = ((portfolio_data or {}).get("state") if isinstance(portfolio_data, dict)
-                  else dashboard.load("real_accounting_state.json", {})) or {}
+                  else _safe_load(dashboard, "real_accounting_state.json", {})) or {}
     if isinstance(portfolio_data, dict):
         bot_accounting = ("CURRENT" if portfolio_data.get("accounting_current") is True
                           and portfolio_data.get("accounting_verified") is True
@@ -373,8 +384,9 @@ def _scanner_inputs(dashboard, portfolio_data=None):
         wallet_valuation = accounting.get("wallet_valuation", {}) if isinstance(accounting, dict) else {}
         unpriced = wallet_valuation.get("unpriced_assets", []) if isinstance(wallet_valuation, dict) else []
     unpriced_names = sorted({
-        str(item.get("token") or item.get("contract") or "UNKNOWN")
-        for item in unpriced if isinstance(item, dict)
+        str(item.get("token") or item.get("symbol") or item.get("contract") or "UNKNOWN")
+        if isinstance(item, dict) else str(item)
+        for item in unpriced if item
     })
 
     worker_count = worker.get("real_positions_total")
