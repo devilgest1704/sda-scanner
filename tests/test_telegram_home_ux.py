@@ -157,6 +157,22 @@ def labels(screen):
     return [button["text"] for row in screen["reply_markup"]["inline_keyboard"] for button in row]
 
 
+def test_home_keeps_fresh_indicative_wallet_when_accounting_is_degraded(real_data, ui):
+    real_data["accounting_current"] = False
+    real_data["accounting_verified"] = True
+    real_data["indicative_snapshot_current"] = True
+    real_data["indicative_full_wallet_value"] = 122.0
+    real_data["indicative_full_wallet_complete"] = True
+    real_data["indicative_native_sda"] = 100.0
+    real_data["native_balance_verified"] = True
+
+    text = telegram_home.home_text(ui.dashboard)
+    assert "Portfolio: 122.00 SDA" in text
+    assert "Available SDA: 100.0000 SDA" in text
+    assert "Accounting: DEGRADED" in text
+    assert "Valuation: COMPLETE" in text
+
+
 def test_automatic_dashboard_push_disabled(monkeypatch):
     text = (ROOT / ".github/workflows/telegram_hourly.yml").read_text(encoding="utf-8")
     triggers = text.split("\npermissions:", 1)[0]

@@ -132,3 +132,38 @@ def test_indicative_snapshot_hash_mismatch_fails_closed():
     assert result["full_wallet_value"] is None
     assert result["native_balance_verified"] is False
 
+
+
+
+def test_full_wallet_remains_valued_when_bot_ledger_is_incomplete():
+    assets = [
+        _asset(TOKEN, "BOT", "BOT", "10", "2", "20"),
+        _asset(WSDA, "WSDA", "WSDA", "0.5", "1", "0.5"),
+    ]
+    accounting = _accounting(assets)
+    accounting["bot_reconciliation_status"] = "INCOMPLETE"
+    health = _health(accounting, status="DEGRADED", bot_status="INCOMPLETE", latest="FAILED")
+    result = views._indicative_portfolio_valuation(
+        accounting, [{"token": TOKEN, "symbol": "BOT", "amount": "5"}], health
+    )
+    assert result["snapshot_current"] is True
+    assert result["full_wallet_value"] == pytest.approx(120.5)
+    assert result["full_wallet_complete"] is True
+    assert result["bot_portfolio_value"] is None
+    assert result["bot_portfolio_complete"] is False
+
+
+def test_stale_verified_snapshot_fails_closed_even_with_matching_hash():
+    assets = [
+        _asset(TOKEN, "BOT", "BOT", "10", "2", "20"),
+        _asset(WSDA, "WSDA", "WSDA", "0.5", "1", "0.5"),
+    ]
+    accounting = _accounting(assets)
+    accounting["generated_at"] = "2020-01-01T00:00:00+00:00"
+    health = _health(accounting, status="DEGRADED", latest="FAILED")
+    result = views._indicative_portfolio_valuation(
+        accounting, [{"token": TOKEN, "symbol": "BOT", "amount": "5"}], health
+    )
+    assert result["snapshot_current"] is False
+    assert result["full_wallet_value"] is None
+    assert result["native_balance_verified"] is False
