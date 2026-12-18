@@ -561,7 +561,7 @@ def test_full_wallet_valuation_incomplete_does_not_block_complete_bot_sync(tmp_p
     assert trader.state["lastBlockchainSnapshotSha256"] == real_accounting_health.snapshot_digest(source)
 
 
-def test_partial_bot_valuation_consumes_verified_snapshot_but_keeps_buy_degraded(tmp_path, monkeypatch):
+def test_partial_bot_valuation_consumes_verified_snapshot_and_keeps_buy_gates_separate(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     source = snapshot()
     source["bot_portfolio_value_complete"] = False
@@ -569,17 +569,19 @@ def test_partial_bot_valuation_consumes_verified_snapshot_but_keeps_buy_degraded
     source["wallet_value_complete"] = False
     source["full_wallet_reconciliation_status"] = "INCOMPLETE"
     source["validation"]["open_positions_valued"] = False
-    source["validation"]["wallet_balances_verified"] = False
+    source["validation"]["wallet_balances_verified"] = True
     path = tmp_path / "real_accounting_state.json"
     path.write_text(json.dumps(source), encoding="utf-8")
     trader = FakeTrader()
     result = reconciliation.reconcile_manual_buys(trader, snapshot_path=path)
-    assert result["ok"] is False
-    assert result["syncStatus"] == "DEGRADED"
-    assert "BOT valuation partial" in result["syncError"]
+    assert result["ok"] is True
+    assert result["syncStatus"] == "FRESH"
+    assert result["valuationStatus"] == "PARTIAL"
+    assert result["syncError"] is None
     assert result["lastSuccessfulWalletSync"] == result["lastSyncAttemptAt"]
     assert trader.state["lastBlockchainSnapshotGeneratedAt"] == source["generated_at"]
     assert trader.state["lastBlockchainSnapshotSha256"] == real_accounting_health.snapshot_digest(source)
+    assert trader.state["lastSyncValuationStatus"] == "PARTIAL"
     assert trader.state["positions"][TOKEN]["source"] == "MANUAL"
     assert trader.saved == 1
 
