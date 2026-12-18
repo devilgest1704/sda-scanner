@@ -187,6 +187,7 @@ def real_capacity(dashboard, portfolio_data=None):
         accounting_positions[token] = item
         deployed += cost
     pending = {k: v for k, v in (state.get("pending_buys") or {}).items() if isinstance(v, dict)}
+    deployed_open = deployed
     pending_cost = sum((Decimal(str(v.get("position_sda") or 0)) for v in pending.values()), Decimal("0"))
     deployed += pending_cost
     cap = Decimal(str(worker.get("real_capital_cap_sda") or cfg.TRADING_WALLET_CAPITAL_SDA))
@@ -199,9 +200,10 @@ def real_capacity(dashboard, portfolio_data=None):
     return {
         "positions": len(accounting_positions), "positions_verified": positions_verified,
         "reserved_positions": len(accounting_positions) + len(pending),
-        "pending": len(pending),
+        "pending": len(pending), "pending_capital": float(pending_cost),
         "max_positions": int(worker.get("real_max_open_positions") or cfg.MAX_OPEN_POSITIONS),
-        "cap": float(cap), "deployed": float(deployed), "available": float(available),
+        "cap": float(cap), "deployed_open": float(deployed_open),
+        "deployed": float(deployed), "available": float(available),
         "next_buy": float(worker.get("real_buy_size_sda") or cfg.position_sda()),
         "held": set(accounting_positions) | _held_tokens(pending),
         "sync_status": worker.get("syncStatus"),
@@ -603,6 +605,27 @@ def _status_icon(value, healthy=("VERIFIED", "COMPLETE", "HEALTHY", "ACTIVE"),
     return "⚪"
 
 
+def _capacity_display_lines(real):
+    if not isinstance(real, dict):
+        return ["REAL capital: UNVERIFIED", "Pending BUY reserve: UNVERIFIED",
+                "Available capital: UNVERIFIED", "Next BUY: UNVERIFIED"]
+    verified = real.get("admission_verified") is True
+    if verified:
+        deployed = _n(real.get("deployed_open", real.get("deployed")), None)
+        pending = _n(real.get("pending_capital"), 0.0)
+        cap = _n(real.get("cap"), None)
+        available = _n(real.get("available"), None)
+        capital = (f"{_sda(deployed)} / {_sda(cap)}" if deployed is not None and cap is not None
+                   else "UNVERIFIED")
+        pending_line = _sda(pending) if pending is not None else "UNVERIFIED"
+        free = _sda(available) if available is not None else "UNVERIFIED"
+    else:
+        capital, pending_line, free = "UNVERIFIED", "UNVERIFIED", "UNVERIFIED"
+    next_buy = _sda(_n(real.get("next_buy"), None)) if real.get("next_buy") is not None else "UNVERIFIED"
+    return [f"REAL capital: {capital}", f"Pending BUY reserve: {pending_line}",
+            f"Available capital: {free}", f"Next BUY: {next_buy}"]
+
+
 def real_trading_text(model, title="🤖 REAL TRADING"):
     data = model.get("data") if isinstance(model, dict) else None
     if not isinstance(data, dict) or data.get("source") == "unavailable":
@@ -629,9 +652,11 @@ def real_trading_text(model, title="🤖 REAL TRADING"):
     return "\n".join([
         title, f"Portfolio: {portfolio}", f"Available SDA: {native_text}",
         f"Positions: {model['positions_label']}",
+        *_capacity_display_lines(model.get("real")),
         f"Accounting: {_status_icon(model['accounting_status'])} {model['accounting_status']}",
         f"Valuation: {_status_icon(model['valuation_status'])} {model['valuation_status']}",
         f"BUY: {buy_icon} {buy}",
+        f"REAL admission: {buy}",
         f"SELL: {_status_icon(sell)} {sell}",
         f"Market: {_status_icon(market)} {market}",
     ])
@@ -674,7 +699,9 @@ def portfolio_text(model):
         lines.append(f"{symbol}: {value:.2f} SDA" if value is not None else f"{symbol}: UNPRICED")
     if not bot_positions:
         lines.append("No verified BOT positions")
-    lines += ["", f"Valuation: {model['valuation_status']}",
+    lines += [""] + _capacity_display_lines(model.get("real"))
+    lines += [f"REAL admission: {model.get('buy_status', 'UNVERIFIED')}",
+              f"Valuation: {model['valuation_status']}",
               f"Accounting: {model['accounting_status']}"]
     return "\n".join(lines)
 
@@ -754,8 +781,11 @@ def buy_scanner_text_from_model(model, detail=False):
         "NO QUALIFYING SIGNAL", "DATA STALE"
     } else "⚪")
     lines.append(f"REAL BUY: {buy_icon} {buy}")
-    lines.append(f"Free capital: {_sda(real['available'])}" if real is not None and real.get("admission_verified") else "Free capital: UNVERIFIED")
-    lines.append(f"Next BUY: {_sda(real['next_buy'])}" if real is not None else "Next BUY: UNVERIFIED")
+    if real is not None and real.get("positions_verified", True) is True:
+        lines.append(f"REAL positions: {real['positions']}/{real['max_positions']}")
+    else:
+        lines.append("REAL positions: UNVERIFIED")
+    lines.extend(_capacity_display_lines(real))
     watch_rows = [row for row in rows if row.get("status") == "WATCH"]
     lines += ["", "Top WATCH candidates"]
     if diagnostics.get("buy_data") != "FRESH":

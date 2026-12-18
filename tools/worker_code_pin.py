@@ -340,7 +340,8 @@ def write_status(cwd=None, output=STATUS_FILE):
         import real_trading_config as cfg
         status.update({"real_buy_size_sda": cfg.position_sda(),
                        "real_capital_cap_sda": cfg.TRADING_WALLET_CAPITAL_SDA,
-                       "real_max_open_positions": cfg.MAX_OPEN_POSITIONS})
+                       "real_max_open_positions": cfg.MAX_OPEN_POSITIONS,
+                       "real_capacity_expansion_enabled": cfg.REAL_CAPACITY_EXPANSION_ENABLED})
     except Exception:
         pass
     record = load_record(root) or {}

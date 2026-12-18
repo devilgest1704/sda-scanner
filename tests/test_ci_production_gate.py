@@ -114,7 +114,8 @@ class TradingLogicUnchangedTests(unittest.TestCase):
         for line in ('REAL_MAX_OPEN_POSITIONS: "10"', 'REAL_TRADING_CAPITAL_SDA: "300"',
                      'REAL_POSITION_MAX_SDA: "30"', 'REAL_POSITION_DEFAULT_SDA: "30"', 'SDA_PAPER_TP4: "1"',
                      'SDA_PAPER_BUY_MODE: "temporal_recovery"',
-                     'REAL_TRADING_ENABLED: "true"', 'REAL_TRADING_DRY_RUN: "false"'):
+                     'REAL_TRADING_ENABLED: "true"', 'REAL_TRADING_DRY_RUN: "false"',
+                     'REAL_CAPACITY_EXPANSION_ENABLED: "false"'):
             self.assertIn(line, workflow)
         self.assertIn("MAX_OPEN=10 if PAPER_TP4 else 4", text(ROOT / "v30_pump_hunter.py"))
         self.assertIn('"tp4_single_quote_swing_v11"', text(ROOT / "tools/temporal_recovery_buy.py"))

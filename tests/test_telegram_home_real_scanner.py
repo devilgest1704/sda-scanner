@@ -208,7 +208,7 @@ def test_buy_scanner_screen_shows_real_signals_without_paper_summary(env, monkey
     text = _home(env, monkeypatch, _rows(_row("IDM", "WATCH", 77), _row("AGFU", "NO", 52, phase="NO")))
     assert "🔥 REAL BUY SCANNER" in text
     assert "BUY-ready: 0 | WATCH: 1" in text
-    assert "Free capital: 140 SDA" in text
+    assert "Available capital: 140 SDA" in text
     assert "Next BUY: 30 SDA" in text
     assert "REAL BUY: 🟡 NO QUALIFYING SIGNAL" in text
     assert "🧪 PAPER" not in text and "🎯" not in text and "IDM" in text
@@ -235,7 +235,7 @@ def test_ready_signal_blocked_by_capital(env, monkeypatch):
     _set_state(env, _state(count=8, cost=35))  # 280 + 30 > 300
     text = _home(env, monkeypatch, _rows(_row("ACV", "BUY", 89, blocked=False, phase="CONFIRMATION")))
     assert "REAL BUY: 🟡 BLOCKED — CAPITAL LIMIT" in text
-    assert "Free capital: 20 SDA" in text
+    assert "Available capital: 20 SDA" in text
 
 
 def test_real_held_token_blocks_but_paper_capacity_is_irrelevant(env, monkeypatch):
@@ -252,7 +252,7 @@ def test_pending_buy_is_pending(env, monkeypatch):
     _set_state(env, _state(count=8, pending={"0x" + "a" * 40: {"position_sda": 30.0}}))
     text = _home(env, monkeypatch, _rows(_row("IDM", "WATCH", 77)))
     assert "REAL BUY: ⚪ UNVERIFIED" in text
-    assert "Free capital: 110 SDA" in text
+    assert "Available capital: 110 SDA" in text
     capacity = telegram_home.real_capacity(env.dashboard)
     assert capacity["positions"] == 8
     assert capacity["reserved_positions"] == 9

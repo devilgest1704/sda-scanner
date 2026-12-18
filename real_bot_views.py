@@ -9,6 +9,7 @@ from decimal import Decimal
 import real_bot_menu as rb
 import real_accounting_health
 import real_pnl_stats
+import real_trader
 import real_trading_config as cfg
 
 _CACHE={"at":0.0,"data":None}
@@ -713,6 +714,27 @@ def _build_dashboard_data(dashboard):
     runtime_positions_match=(isinstance(runtime_positions,dict) and runtime_open_count==len(positions))
     real_positions_verified=bool(accounting_current and complete and runtime_positions_match
         and all(p.get("balance_matches") is True for p in positions))
+    capacity_max_positions=int((worker or {}).get("real_max_open_positions") or cfg.MAX_OPEN_POSITIONS)
+    capacity_cap_sda=float((worker or {}).get("real_capital_cap_sda") or cfg.TRADING_WALLET_CAPITAL_SDA)
+    capacity_buy_sda=float((worker or {}).get("real_buy_size_sda") or cfg.position_sda())
+    pending_buys=(runtime_state.get("pending_buys") or {}) if isinstance(runtime_state,dict) else {}
+    try:
+        deployed_open_sda=float(real_trader.deployed_cost_basis({
+            "positions":runtime_positions if isinstance(runtime_positions,dict) else {},
+            "pending_buys":{},
+        }))
+        pending_buy_sda=float(real_trader.deployed_cost_basis({
+            "positions":{}, "pending_buys":pending_buys if isinstance(pending_buys,dict) else {},
+        }))
+    except Exception:
+        deployed_open_sda=None
+        pending_buy_sda=None
+    capacity_verified=bool(real_positions_verified and accounting_current
+                            and (worker or {}).get("syncStatus")=="FRESH"
+                            and native is not None and deployed_open_sda is not None
+                            and pending_buy_sda is not None)
+    available_capital_sda=(max(0.0,min(capacity_cap_sda-deployed_open_sda-pending_buy_sda,native))
+                           if capacity_verified else None)
     buy_records=[{"symbol":x.get("symbol") or "UNKNOWN","at":x.get("at"),
         "invested_sda":rb._finite_number(x.get("invested_sda")),"tx":x.get("tx"),
         "token":str(x.get("contract") or "").lower()}
@@ -857,10 +879,18 @@ def _build_dashboard_data(dashboard):
         "native_sda":native,"holdings":holdings,
         "bot_reconciliation_status":accounting.get("bot_reconciliation_status"),
         "bot_unresolved_transactions":unresolved,"pnl_model":pnl_model,
-        "max_positions":int((worker or {}).get("real_max_open_positions") or 10),
+        "max_positions":capacity_max_positions,
         "real_positions_verified":real_positions_verified,
+        "real_capacity_verified":capacity_verified,
+        "real_capital_deployed_sda":deployed_open_sda,
+        "real_pending_buy_reservations":len(pending_buys) if isinstance(pending_buys,dict) else None,
+        "real_pending_buy_capital_sda":pending_buy_sda,
+        "real_capital_cap_sda":capacity_cap_sda,
+        "real_capital_available_sda":available_capital_sda,
+        "real_buy_size_sda":capacity_buy_sda,
         "capacity_status":("POSITION LIMIT" if real_positions_verified
-            and len(positions)>=int((worker or {}).get("real_max_open_positions") or 10) else "UNVERIFIED"),
+            and sum(1 for p in positions if str(p.get("source") or "").upper()=="BOT")>=capacity_max_positions
+            else "UNVERIFIED"),
         "real_sell_status":real_sell_status,
         "accounting_verified":verified,"accounting_current":accounting_current,
         "accounting_generated_at":accounting.get("generated_at"),
@@ -963,6 +993,33 @@ def _fmt(value,signed=False):
     if value is None:return "N/A"
     return f"{float(value):+.2f}" if signed else f"{float(value):.2f}"
 
+def _capacity_presentation_lines(data):
+    verified=data.get("real_capacity_verified") is True
+    positions=data.get("positions") or []
+    bot_positions=[p for p in positions if str(p.get("source") or "").upper()=="BOT"]
+    maximum=int(data.get("max_positions") or cfg.MAX_OPEN_POSITIONS)
+    position_line=(f"REAL positions: {len(bot_positions)}/{maximum}" if data.get("real_positions_verified")
+                   else "REAL positions: UNVERIFIED")
+    if verified:
+        deployed=rb._finite_number(data.get("real_capital_deployed_sda"))
+        pending=rb._finite_number(data.get("real_pending_buy_capital_sda"))
+        cap=rb._finite_number(data.get("real_capital_cap_sda"))
+        available=rb._finite_number(data.get("real_capital_available_sda"))
+        capital_line=(f"REAL capital: {deployed:.2f} / {cap:.2f} SDA"
+                      if deployed is not None and cap is not None else "REAL capital: UNVERIFIED")
+        pending_line=(f"Pending BUY: {pending:.2f} SDA" if pending is not None else "Pending BUY: UNVERIFIED")
+        available_line=(f"Available capital: {available:.2f} SDA"
+                        if available is not None else "Available capital: UNVERIFIED")
+    else:
+        capital_line="REAL capital: UNVERIFIED"
+        pending_line="Pending BUY: UNVERIFIED"
+        available_line="Available capital: UNVERIFIED"
+    buy_size=rb._finite_number(data.get("real_buy_size_sda"))
+    next_line=f"Next BUY: {buy_size:.2f} SDA" if buy_size is not None else "Next BUY: UNVERIFIED"
+    return [position_line,capital_line,pending_line,available_line,next_line,
+            "REAL admission: UNVERIFIED" if not verified else "REAL admission: CAPACITY VERIFIED; signal gates still apply"]
+
+
 def _main_text(data):
     status=data.get("worker_status") or "⚪ UNKNOWN"
     status_icon=("🟠" if "BUY DATA DEGRADED" in status else
@@ -1012,8 +1069,7 @@ def _main_text(data):
         ("📦 Tokeny: N/A (wallet balances unavailable)" if live_wallet_available else None),
         f"📈 BOT PnL: {total}" if data.get("total_pnl") is not None else "📈 BOT PnL: N/A",
         f"   Realized: {realized} • Unrealized: {open_pnl}",
-        f"📦 REAL positions: {len(data.get('positions') or [])}/{int(data.get('max_positions') or 10)} "
-        f"({'verified' if data.get('real_positions_verified') else 'unverified'})",
+        *_capacity_presentation_lines(data),
         f"🚫 REAL capacity: {data.get('capacity_status') or 'UNVERIFIED'}",
         f"🔴 REAL SELL: {data.get('real_sell_status') or 'UNVERIFIED'}",
         f"🔗 FULL WALLET reconciliation: {data.get('accounting_full_wallet_reconciliation_status') or 'UNKNOWN'}",
@@ -1046,6 +1102,7 @@ def _portfolio_text(data):
     native=data.get("native_sda")
     lines.append(f"💵 Native SDA: {native:.4f} SDA" if native is not None else "💵 Native SDA: UNVERIFIED")
     lines.append(f"🪙 WSDA: {_fmt(data.get('wsda_balance_sda'))} SDA")
+    lines += [""] + _capacity_presentation_lines(data)
     lines += ["","Verified open BOT positions"]
     for p in data.get("positions") or []:
         value,pnl=p.get("value_sda"),p.get("pnl_sda")
