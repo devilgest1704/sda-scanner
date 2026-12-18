@@ -299,7 +299,7 @@ def _indicative_portfolio_valuation(accounting, positions, accounting_current):
         "bot_portfolio_value": None, "bot_portfolio_complete": False,
         "full_wallet_valued_count": 0, "full_wallet_total_count": 0,
         "bot_positions_valued_count": 0, "bot_positions_total_count": len(positions or []),
-        "unpriced_assets": [],
+        "unpriced_assets": [], "native_balance_verified": False,
     }
     if not accounting_current or not isinstance(accounting, dict):
         return result
@@ -337,6 +337,7 @@ def _indicative_portfolio_valuation(accounting, positions, accounting_current):
         wsda_verified = False
         wsda_quantity = Decimal(0)
 
+    result["native_balance_verified"] = native_verified
     base_verified = native_verified and wsda_verified
     full_total = native + wsda_quantity
     full_unpriced = []
@@ -748,6 +749,7 @@ def _build_dashboard_data(dashboard):
         "indicative_full_wallet_total_count":indicative_valuation["full_wallet_total_count"],
         "indicative_unpriced_assets":indicative_valuation["unpriced_assets"],
         "indicative_valuation_status":("COMPLETE" if indicative_valuation["full_wallet_complete"] else "PARTIAL"),
+        "native_balance_verified":indicative_valuation["native_balance_verified"],
         "portfolio_mark_value":portfolio_mark_value,
         "portfolio_mark_complete":portfolio_mark_complete,
         "open_pnl_mark":live_mark_open_pnl,
