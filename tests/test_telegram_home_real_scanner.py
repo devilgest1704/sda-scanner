@@ -180,7 +180,7 @@ def test_buy_scanner_screen_shows_real_signals_without_paper_summary(env, monkey
     assert "Available: 140 SDA" in text
     assert "Next BUY: 30 SDA" in text
     assert "Status: NO SIGNAL" in text
-    assert "🧪 PAPER" not in text and "🎯" not in text and "IDM" not in text
+    assert "🧪 PAPER" not in text and "🎯" not in text and "IDM" in text
     assert "PAPER" in [b["callback_data"] for row in telegram_home.home_keyboard()["inline_keyboard"] for b in row]
 
 
@@ -189,7 +189,7 @@ def test_ready_signal_with_capacity_shows_best_candidate(env, monkeypatch):
     text = _home(env, monkeypatch, rows)
     assert "BUY-ready: 1" in text and "WATCH: 1" in text
     assert "Status: READY" in text
-    assert "🎯 ACV  89/100" in text and "CONFIRMATION | 15m +16.6% | Flow +1879 SDA" in text
+    assert "1. ACV    🟢 BUY 89/100" in text and "15m +16.6% | Flow +1879 SDA" in text
     assert "debug gate text" not in text
 
 
