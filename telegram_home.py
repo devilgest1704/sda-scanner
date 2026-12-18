@@ -192,8 +192,13 @@ def real_capacity(dashboard, portfolio_data=None):
     cap = Decimal(str(worker.get("real_capital_cap_sda") or cfg.TRADING_WALLET_CAPITAL_SDA))
     native = Decimal(str(accounting.get("native_balance_sda") or 0))
     available = max(Decimal("0"), min(cap - deployed, native))
+    bot_positions = [p for p in (portfolio_data.get("positions") or [])
+                     if isinstance(p, dict) and str(p.get("source") or "").upper() == "BOT"] if isinstance(portfolio_data, dict) else []
+    positions_verified = (portfolio_data.get("real_positions_verified") is True
+                          and len(bot_positions) == len(accounting_positions)) if isinstance(portfolio_data, dict) else True
     return {
-        "positions": len(accounting_positions), "reserved_positions": len(accounting_positions) + len(pending),
+        "positions": len(accounting_positions), "positions_verified": positions_verified,
+        "reserved_positions": len(accounting_positions) + len(pending),
         "pending": len(pending),
         "max_positions": int(worker.get("real_max_open_positions") or cfg.MAX_OPEN_POSITIONS),
         "cap": float(cap), "deployed": float(deployed), "available": float(available),
@@ -205,8 +210,8 @@ def real_capacity(dashboard, portfolio_data=None):
 
 def real_gate(real, token=None):
     """(state, reason) for a REAL-owned BUY-ready signal."""
-    if real is None:
-        return "UNVERIFIED", "REAL capacity unavailable"
+    if real is None or real.get("positions_verified", True) is not True:
+        return "UNVERIFIED", "REAL position evidence unavailable"
     if real["pending"]:
         return "UNVERIFIED", "BUY intent in flight"
     if real["reserved_positions"] >= real["max_positions"]:
@@ -228,7 +233,7 @@ def real_buy_status(rows, real, data_status):
         return "DATA UNAVAILABLE", None, None
     if data_status in (True, "STALE"):
         return "DATA STALE", None, None
-    if real is None:
+    if real is None or real.get("positions_verified", True) is not True:
         return "UNVERIFIED", "REAL position evidence unavailable", None
     ready = [row for row in rows if row["status"] == "BUY"]
     if real["pending"]:
@@ -392,8 +397,13 @@ def _scanner_inputs(dashboard, portfolio_data=None):
     worker_count = worker.get("real_positions_total")
     worker_limit = worker.get("real_max_open_positions")
     if real is not None:
-        positions = f"{real['positions']}/{real['max_positions']} (verified)"
-        if real["reserved_positions"] >= real["max_positions"]:
+        positions_verified = real.get("positions_verified", True) is True
+        positions = (f"{real['positions']}/{real['max_positions']} (verified)" if positions_verified
+                     else f"{real['positions']}/{real['max_positions']} (unverified)")
+        if not positions_verified:
+            admission = "UNVERIFIED"
+            capacity_detail = "position count evidence incomplete"
+        elif real["reserved_positions"] >= real["max_positions"]:
             admission = "POSITION LIMIT"
             capacity_detail = "verified position limit reached"
         elif not real.get("admission_verified", False):
@@ -544,6 +554,7 @@ def presentation_model(dashboard, data=None):
     bot_positions = [p for p in positions if str(p.get("source") or "").upper() == "BOT"]
     maximum = int(data.get("max_positions") or (real or {}).get("max_positions") or 10)
     count_verified = bool(data.get("real_positions_verified") is True and real is not None
+                          and real.get("positions_verified", True) is True
                           and real.get("positions") == len(bot_positions))
     positions_label = (f"{len(bot_positions)}/{maximum} (verified)" if count_verified
                        else f"{len(bot_positions)}/{maximum} (unverified)")

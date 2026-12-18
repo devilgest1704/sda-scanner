@@ -213,6 +213,25 @@ def test_dashboard_real_trading_portfolio_and_scanner_share_one_snapshot(ui, rea
     assert "REAL BUY: 🟡 NO QUALIFYING SIGNAL" in scanner
 
 
+def test_unverified_position_count_never_claims_position_limit(ui, real_data, monkeypatch):
+    real_data["accounting_current"] = True
+    real_data["accounting_verified"] = True
+    real_data["real_positions_verified"] = False
+    real_data["positions"] = [
+        {"token": f"0x{i:040x}", "symbol": f"T{i}", "source": "BOT"}
+        for i in range(10)
+    ]
+    monkeypatch.setattr(views, "_get_data", lambda _d, refresh=False, cache_only=False: real_data)
+    monkeypatch.setattr(telegram_home, "real_capacity",
+                        lambda _d, portfolio_data=None: {
+                            **_real(positions=10), "positions_verified": False
+                        })
+    text = telegram_home.home_text(ui.dashboard)
+    assert "Positions: 10/10 (unverified)" in text
+    assert "BUY: ⚪ UNVERIFIED" in text
+    assert "POSITION LIMIT" not in text
+
+
 def test_partial_or_stale_valuation_is_never_labelled_complete(ui, real_data, monkeypatch):
     monkeypatch.setattr(views, "_get_data", lambda _d, refresh=False, cache_only=False: real_data)
     monkeypatch.setattr(telegram_home, "real_capacity",
