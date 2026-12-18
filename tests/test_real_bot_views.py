@@ -173,7 +173,7 @@ def portfolio_dashboard(monkeypatch):
         "last_verified_block":state["blockchain_range"]["latest_block"],
         "bot_reconciliation_status":"COMPLETE",
         "snapshot_sha256":real_accounting_health.snapshot_digest(state),
-        "bot_reconciliation_status":"COMPLETE","full_wallet_reconciliation_status":"INCOMPLETE",
+"full_wallet_reconciliation_status":"INCOMPLETE",
         "wallet_value_complete":False}
     monkeypatch.setattr(rb,"_remote_json",lambda _d,_path:health)
     fresh_stamp = datetime.now(timezone.utc).isoformat()
@@ -221,7 +221,7 @@ def test_indicative_market_marks_do_not_replace_executable_sell_values(portfolio
         "last_verified_block":state["blockchain_range"]["latest_block"],
         "bot_reconciliation_status":"COMPLETE",
         "snapshot_sha256":real_accounting_health.snapshot_digest(state),
-        "bot_reconciliation_status":"COMPLETE","full_wallet_reconciliation_status":"INCOMPLETE",
+"full_wallet_reconciliation_status":"INCOMPLETE",
         "wallet_value_complete":False}
     monkeypatch.setattr(rb,"_remote_json",lambda _d,_path:health)
     holdings=[]
@@ -793,7 +793,7 @@ def test_multiple_open_lots_for_one_token_render_as_one_aggregated_position(monk
         "last_verified_block":state["blockchain_range"]["latest_block"],
         "bot_reconciliation_status":"COMPLETE",
         "snapshot_sha256":real_accounting_health.snapshot_digest(state),
-        "bot_reconciliation_status":"COMPLETE","full_wallet_reconciliation_status":"INCOMPLETE"}
+"full_wallet_reconciliation_status":"INCOMPLETE"}
     monkeypatch.setattr(rb,"_remote_json",lambda _d,_path:health)
     monkeypatch.setattr(rb, "_load_worker_status", lambda _d: {"enabled": True, "dry_run": False})
     monkeypatch.setattr(rb, "_status", lambda _w: "🟢 LIVE")
