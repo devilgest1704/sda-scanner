@@ -312,6 +312,32 @@ def test_degraded_health_with_incomplete_bot_reconciliation_fails_closed(tmp_pat
     assert trader.saved == 0
 
 
+def test_verified_block_mismatch_fails_closed(tmp_path, monkeypatch):
+    source = snapshot()
+    path = tmp_path / "real_accounting_state.json"
+    path.write_text(json.dumps(source), encoding="utf-8")
+    health = matching_health(source)
+    health["last_verified_block"] += 1
+    monkeypatch.setattr(reconciliation, "_load_sync_health", lambda _: health)
+    trader = FakeTrader()
+    result = reconciliation.reconcile_manual_buys(trader, snapshot_path=path)
+    assert result["ok"] is False
+    assert "verified block does not match" in result["syncError"]
+    assert trader.saved == 0
+
+
+def test_unverified_wallet_token_balances_fail_closed(tmp_path, monkeypatch):
+    source = snapshot()
+    source["validation"]["wallet_balances_verified"] = False
+    path = tmp_path / "real_accounting_state.json"
+    path.write_text(json.dumps(source), encoding="utf-8")
+    trader = FakeTrader()
+    result = reconciliation.reconcile_manual_buys(trader, snapshot_path=path)
+    assert result["ok"] is False
+    assert "wallet token balances are not verified" in result["syncError"]
+    assert trader.saved == 0
+
+
 @pytest.mark.parametrize("failure", ["missing", "mismatch", "stale"])
 def test_invalid_sync_health_fails_closed(tmp_path, monkeypatch, failure):
     source = snapshot()
