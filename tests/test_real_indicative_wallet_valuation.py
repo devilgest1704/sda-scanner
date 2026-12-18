@@ -3,6 +3,7 @@ from datetime import datetime, timezone
 import pytest
 
 import real_bot_views as views
+import real_accounting_health
 
 
 TOKEN = "0x" + "1" * 40
@@ -32,6 +33,21 @@ def _accounting(assets):
     }
 
 
+
+def _health(accounting, *, status="COMPLETE", bot_status="COMPLETE", latest="COMPLETE"):
+    generated = accounting["generated_at"]
+    return {
+        "schema_version": 1,
+        "status": status,
+        "snapshot_sha256": real_accounting_health.snapshot_digest(accounting),
+        "snapshot_generated_at": generated,
+        "last_verified_generated_at": generated,
+        "updated_at": datetime.now(timezone.utc).isoformat(),
+        "bot_reconciliation_status": bot_status,
+        "latest_rebuild_status": latest,
+    }
+
+
 def test_indicative_wallet_and_bot_scopes_are_independent_and_use_spot_marks_only():
     assets = [
         _asset(TOKEN, "BOT", "BOT", "10", "2", "20"),
@@ -41,7 +57,7 @@ def test_indicative_wallet_and_bot_scopes_are_independent_and_use_spot_marks_onl
                user_zero_value_classified=True),
     ]
     result = views._indicative_portfolio_valuation(
-        _accounting(assets), [{"token": TOKEN, "symbol": "BOT", "amount": "5"}], True
+        _accounting(assets), [{"token": TOKEN, "symbol": "BOT", "amount": "5"}], _health(_accounting(assets))
     )
     assert result["full_wallet_value"] == pytest.approx(132.5)
     assert result["bot_portfolio_value"] == pytest.approx(110.5)
@@ -57,7 +73,7 @@ def test_sell_quote_cannot_fill_missing_indicative_price():
     ]
     assets[0]["value_sda"] = "9999"
     result = views._indicative_portfolio_valuation(
-        _accounting(assets), [{"token": TOKEN, "symbol": "BOT", "amount": "5"}], True
+        _accounting(assets), [{"token": TOKEN, "symbol": "BOT", "amount": "5"}], _health(_accounting(assets))
     )
     assert result["full_wallet_value"] == pytest.approx(100.5)
     assert result["bot_portfolio_value"] == pytest.approx(100.5)
@@ -73,8 +89,43 @@ def test_stale_indicative_mark_is_not_presented_as_current():
         _asset(WSDA, "WSDA", "WSDA", "0.5", "1", "0.5"),
     ]
     result = views._indicative_portfolio_valuation(
-        _accounting(assets), [{"token": TOKEN, "symbol": "BOT", "amount": "5"}], True
+        _accounting(assets), [{"token": TOKEN, "symbol": "BOT", "amount": "5"}], _health(_accounting(assets))
     )
     assert result["full_wallet_complete"] is False
     assert result["bot_portfolio_complete"] is False
     assert "BOT" in result["unpriced_assets"]
+
+def test_verified_snapshot_remains_valued_when_latest_ledger_rebuild_fails():
+    assets = [
+        _asset(TOKEN, "BOT", "BOT", "10", "2", "20"),
+        _asset(WSDA, "WSDA", "WSDA", "0.5", "1", "0.5"),
+    ]
+    accounting = _accounting(assets)
+    health = _health(accounting, status="DEGRADED", latest="FAILED")
+    result = views._indicative_portfolio_valuation(
+        accounting, [{"token": TOKEN, "symbol": "BOT", "amount": "5"}], health
+    )
+    assert result["snapshot_current"] is True
+    assert result["full_wallet_value"] == pytest.approx(120.5)
+    assert result["full_wallet_complete"] is True
+    assert result["native_balance_verified"] is True
+    assert result["native_balance_sda"] == pytest.approx(100.0)
+    assert result["bot_portfolio_value"] == pytest.approx(110.5)
+    assert result["bot_portfolio_complete"] is True
+
+
+def test_indicative_snapshot_hash_mismatch_fails_closed():
+    assets = [
+        _asset(TOKEN, "BOT", "BOT", "10", "2", "20"),
+        _asset(WSDA, "WSDA", "WSDA", "0.5", "1", "0.5"),
+    ]
+    accounting = _accounting(assets)
+    health = _health(accounting)
+    health["snapshot_sha256"] = "0" * 64
+    result = views._indicative_portfolio_valuation(
+        accounting, [{"token": TOKEN, "symbol": "BOT", "amount": "5"}], health
+    )
+    assert result["snapshot_current"] is False
+    assert result["full_wallet_value"] is None
+    assert result["native_balance_verified"] is False
+
