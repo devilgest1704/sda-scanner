@@ -91,6 +91,7 @@ def snapshot(at=None):
 def matching_health(source):
     return {"schema_version": 1, "status": "COMPLETE", "bot_reconciliation_status": "COMPLETE",
             "latest_rebuild_unresolved_transactions": [],
+            "latest_rebuild_status": "COMPLETE",
             "last_verified_block": source["blockchain_range"]["latest_block"],
             "last_verified_generated_at": source["generated_at"],
             "updated_at": source["generated_at"],
@@ -287,6 +288,7 @@ def test_degraded_health_with_verified_bot_reconciliation_allows_sync(tmp_path, 
     path.write_text(json.dumps(source), encoding="utf-8")
     monkeypatch.setattr(reconciliation, "_load_sync_health", lambda _: {
         **matching_health(source), "status": "DEGRADED",
+        "latest_rebuild_status": "IN_PROGRESS",
         "wallet_value_complete": False,
     })
     trader = FakeTrader()
@@ -303,6 +305,7 @@ def test_degraded_health_with_incomplete_bot_reconciliation_fails_closed(tmp_pat
     path.write_text(json.dumps(source), encoding="utf-8")
     monkeypatch.setattr(reconciliation, "_load_sync_health", lambda _: {
         **matching_health(source), "status": "DEGRADED",
+        "latest_rebuild_status": "IN_PROGRESS",
         "bot_reconciliation_status": "INCOMPLETE",
     })
     trader = FakeTrader()
