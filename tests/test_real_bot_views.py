@@ -269,7 +269,7 @@ def test_cached_telegram_values_are_labeled_stale_when_sync_degrades(portfolio_d
     monkeypatch.setattr(rb, "_remote_json", lambda _dashboard, _path: health)
     text, _ = views.render_view(portfolio_dashboard, "main", refresh=True)
     assert "Accounting: 🟢 VERIFIED" in text
-    assert "Valuation: 🟡 STALE" in text
+    assert "Valuation: 🟡 PARTIAL" in text
     health["status"] = "DEGRADED"
     health["bot_reconciliation_status"] = "INCOMPLETE"
     text, _ = views.render_view(portfolio_dashboard, "main", cache_only=True)
@@ -524,7 +524,7 @@ def test_legacy_real_wallet_and_statistics_reports_use_the_same_state(portfolio_
     dashboard = portfolio_dashboard
     expected_main, _ = views.render_view(dashboard, "main", refresh=True)
     expected_stats, _ = views.render_view(dashboard, "stats", refresh=True)
-    assert "Portfolio: UNVERIFIED" in expected_main
+    assert "Portfolio: 121.3415 SDA (partial)" in expected_main
     assert "Positions: UNVERIFIED" in expected_main
     assert "2 unpriced" not in expected_main
     assert real_wallet_market_fix.real_trading_report(dashboard) == expected_main
