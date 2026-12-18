@@ -889,7 +889,8 @@ def _build_dashboard_data(dashboard):
         "real_capital_available_sda":available_capital_sda,
         "real_buy_size_sda":capacity_buy_sda,
         "capacity_status":("POSITION LIMIT" if real_positions_verified
-            and len(positions)>=capacity_max_positions else "UNVERIFIED"),
+            and sum(1 for p in positions if str(p.get("source") or "").upper()=="BOT")>=capacity_max_positions
+            else "UNVERIFIED"),
         "real_sell_status":real_sell_status,
         "accounting_verified":verified,"accounting_current":accounting_current,
         "accounting_generated_at":accounting.get("generated_at"),

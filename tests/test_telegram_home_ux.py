@@ -320,7 +320,7 @@ def test_interactive_home_is_concise(ui):
                      "SELL: ⚪ UNVERIFIED", "Market: 🟢 HEALTHY"):
         assert expected in text
     for removed in ("FULL WALLET", "BOT PORTFOLIO", "BOT PnL", "REAL BUY SCANNER",
-                    "BUY-ready", "WATCH", "Unrealized", "Realized", "Next BUY",
+                    "BUY-ready", "WATCH", "Unrealized", "Realized",
                     "PINE", "ACV", "blocked:"):
         assert removed not in text
     assert callbacks(screen) == [
