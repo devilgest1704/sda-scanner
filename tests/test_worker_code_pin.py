@@ -146,9 +146,16 @@ class WorkerCodePinTests(unittest.TestCase):
             "whale_source_health": "HEALTHY"}))
         write(self.root, "paper_stats.json", json.dumps({"updated_at": stamp}))
         write(self.root, "real_trade_state.json", json.dumps({
-            "updated_at": stamp, "positions": {"a": {}, "b": {}}}))
+            "updated_at": stamp, "positions": {"a": {}, "b": {}},
+            "lastBlockchainSnapshotGeneratedAt": stamp,
+            "lastBlockchainSnapshotSha256": "a" * 64,
+            "lastBlockchainSnapshotBlock": 12345}))
         write(self.root, "real_paper_bridge_state.json", json.dumps({
-            "last_run": stamp, "last_real_reconciliation_at": stamp,
+            "last_run": stamp, "wallet_sync": {
+                "lastBlockchainSnapshotGeneratedAt": stamp,
+                "lastBlockchainSnapshotSha256": "a" * 64,
+                "lastBlockchainSnapshotBlock": 12345},
+            "last_real_reconciliation_at": stamp,
             "last_real_sell_evaluation_at": stamp, "real_positions_evaluated": 2,
             "sell_health": {"at": stamp, "evaluated": 2, "health": "SELL_HOLD"}}))
         write(self.root, "strategy_lab/lane_research_state.json", json.dumps({"updated_at": stamp}))
@@ -161,6 +168,9 @@ class WorkerCodePinTests(unittest.TestCase):
         self.assertEqual(status["last_successful_whale_at"], stamp)
         self.assertEqual(status["last_real_sell_evaluation_at"], stamp)
         self.assertEqual(status["last_real_reconciliation_at"], stamp)
+        self.assertEqual(status["lastBlockchainSnapshotGeneratedAt"], stamp)
+        self.assertEqual(status["lastBlockchainSnapshotSha256"], "a" * 64)
+        self.assertEqual(status["lastBlockchainSnapshotBlock"], 12345)
         self.assertEqual(status["last_lane_research_update_at"], stamp)
         self.assertEqual(status["real_positions_evaluated"], 2)
         self.assertEqual(status["real_sell_protection"], "ACTIVE")
