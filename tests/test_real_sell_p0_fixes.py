@@ -574,15 +574,16 @@ if __name__ == "__main__":
     unittest.main()
 
 
-def test_sell_health_counts_unique_positions_not_action_rows():
-    actions = [
-        {"action": "MANUAL_SELL_RECONCILIATION", "status": "ERROR", "token": "0x" + "a" * 40},
-        {"action": "SELL_DECISION", "status": "NO_THRESHOLD", "token": "0x" + "a" * 40},
-        {"action": "SELL_DECISION", "status": "ERROR", "token": "0x" + "b" * 40},
-    ]
+def test_sell_health_counts_all_15_unique_positions_not_action_rows():
+    actions = []
+    for index in range(15):
+        token = "0x" + f"{index + 1:040x}"
+        actions.append({"action": "SELL_DECISION", "status": "NO_THRESHOLD", "token": token})
+        if index == 0:
+            actions.append({"action": "MANUAL_SELL_RECONCILIATION", "status": "ERROR", "token": token})
     result = bridge.sell_health(actions)
-    assert result["evaluated"] == 2
+    assert result["evaluated"] == 15
     assert result["health"] == "SELL_ERROR"
-    assert len(result["errors"]) == 2
+    assert len(result["errors"]) == 1
 
 
