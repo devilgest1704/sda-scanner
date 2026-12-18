@@ -163,8 +163,9 @@ def labels(screen):
 
 
 def test_home_keeps_fresh_indicative_wallet_when_accounting_is_degraded(real_data, ui):
-    real_data["accounting_current"] = False
+    real_data["accounting_current"] = True
     real_data["accounting_verified"] = True
+    real_data["accounting_health_status"] = "DEGRADED"
     real_data["indicative_snapshot_current"] = True
     real_data["indicative_full_wallet_value"] = 122.0
     real_data["indicative_full_wallet_complete"] = True
