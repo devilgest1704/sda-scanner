@@ -1,4 +1,4 @@
-"""HOME REAL BUY scanner reflects only the independent REAL signal and capacity state."""
+"""Dedicated BUY Scanner screen retains independent REAL signal and capacity diagnostics."""
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 import re
@@ -119,7 +119,7 @@ def _home(env, monkeypatch, rows):
     _set_signals(env, rows)
     monkeypatch.setattr(telegram_home, "scanner_candidates", lambda _d: rows)
     monkeypatch.setattr(telegram_home.real_bot_views, "_get_data", lambda _d: None)
-    text = telegram_home.home_text(env.dashboard)
+    text = telegram_home.buy_scanner_text(env.dashboard)
     env.forbidden.assert_not_called()
     return text
 
@@ -173,7 +173,7 @@ def test_next_buy_and_cap_follow_running_worker_config_not_hardcoded(env, monkey
     assert not re.search(r"\b(30|300|20|200)(\.0)?\b", source.replace("V30", ""))
 
 
-def test_home_shows_real_buy_scanner_and_no_paper_summary(env, monkeypatch):
+def test_buy_scanner_screen_shows_real_signals_without_paper_summary(env, monkeypatch):
     text = _home(env, monkeypatch, _rows(_row("IDM", "WATCH", 77), _row("AGFU", "NO", 52, phase="NO")))
     assert "🔥 REAL BUY SCANNER" in text
     assert "🟢 BUY-ready   0" in text and "🟡 WATCH       1" in text
@@ -451,7 +451,7 @@ def test_qualifying_buy_signal_remains_visible_when_real_capacity_is_full(env, m
     signal.update(ready=False, signal_qualifying=True, reason="REAL_POSITION_LIMIT")
     monkeypatch.setattr(telegram_home, "scanner_candidates", lambda _d: rows)
     monkeypatch.setattr(telegram_home.real_bot_views, "_get_data", lambda _d: None)
-    text = telegram_home.home_text(env.dashboard)
+    text = telegram_home.buy_scanner_text(env.dashboard)
     assert "BUY signal: QUALIFYING" in text
     assert "REAL capacity: POSITION LIMIT" in text
     assert "REAL BUY: BLOCKED" in text
