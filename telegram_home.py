@@ -781,6 +781,10 @@ def buy_scanner_text_from_model(model, detail=False):
         "NO QUALIFYING SIGNAL", "DATA STALE"
     } else "⚪")
     lines.append(f"REAL BUY: {buy_icon} {buy}")
+    if real is not None and real.get("positions_verified", True) is True:
+        lines.append(f"REAL positions: {real['positions']}/{real['max_positions']}")
+    else:
+        lines.append("REAL positions: UNVERIFIED")
     lines.extend(_capacity_display_lines(real))
     watch_rows = [row for row in rows if row.get("status") == "WATCH"]
     lines += ["", "Top WATCH candidates"]
