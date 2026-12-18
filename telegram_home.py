@@ -368,7 +368,7 @@ def _scanner_inputs(dashboard, portfolio_data=None):
         wallet_status = str(portfolio_data.get("indicative_valuation_status") or "UNVERIFIED")
         unpriced = portfolio_data.get("indicative_unpriced_assets") or []
     else:
-        sync_health = dashboard.load("real_accounting_sync_health.json", {})
+        sync_health = _safe_load(dashboard, "real_accounting_sync_health.json", {})
         validation = accounting.get("validation") if isinstance(accounting, dict) else None
         if (not isinstance(accounting, dict)
                 or accounting.get("bot_reconciliation_status") != "COMPLETE"
@@ -472,6 +472,8 @@ def _scanner_inputs(dashboard, portfolio_data=None):
         "real_sell_evaluated": worker.get("real_positions_evaluated"),
         "accounting_snapshot_at": ((portfolio_data or {}).get("accounting_generated_at")
                                    if isinstance(portfolio_data, dict) else accounting.get("generated_at")),
+        "accounting_health_updated_at": ((portfolio_data or {}).get("accounting_sync_health", {}).get("updated_at")
+                                         if isinstance(portfolio_data, dict) else sync_health.get("updated_at")),
         "worker_updated_at": worker.get("updated_at"),
         "wallet_sync_at": worker.get("lastSuccessfulWalletSync"),
         "market_updated_at": market_stamp,
@@ -498,8 +500,13 @@ def _scanner_diagnostic_lines(diagnostics):
         f"SELL protection: {diagnostics.get('real_sell', 'UNVERIFIED')} "
         f"({diagnostics.get('real_sell_evaluated') if diagnostics.get('real_sell_evaluated') is not None else '?'} evaluated)",
         f"Source times: accounting {diagnostics.get('accounting_snapshot_at') or 'N/A'}; "
+        f"accounting health {diagnostics.get('accounting_health_updated_at') or 'N/A'}; "
+        f"worker {diagnostics.get('worker_updated_at') or 'N/A'}; "
+        f"wallet sync {diagnostics.get('wallet_sync_at') or 'N/A'}; "
         f"market {diagnostics.get('market_updated_at') or 'N/A'}; "
-        f"signal {diagnostics.get('signal_updated_at') or 'N/A'}",
+        f"whale {diagnostics.get('whale_updated_at') or 'N/A'}; "
+        f"signal {diagnostics.get('signal_updated_at') or 'N/A'}; "
+        f"scanner {diagnostics.get('scanner_updated_at') or 'N/A'}",
     ]
 
 
@@ -634,8 +641,13 @@ def portfolio_diagnostics_text(model):
         f"Snapshot current: {'YES' if data.get('indicative_snapshot_current') is True else 'NO'}",
         f"Snapshot generated: {data.get('accounting_generated_at') or 'UNAVAILABLE'}",
         f"Last verified: {data.get('accounting_last_verified_generated_at') or 'UNAVAILABLE'}",
+        f"Accounting health: {diagnostics.get('accounting_health_updated_at') or 'UNAVAILABLE'}",
+        f"Worker status: {diagnostics.get('worker_updated_at') or 'UNAVAILABLE'}",
+        f"Wallet sync: {diagnostics.get('wallet_sync_at') or 'UNAVAILABLE'}",
         f"Market snapshot: {diagnostics.get('market_updated_at') or 'UNAVAILABLE'}",
+        f"Whale snapshot: {diagnostics.get('whale_updated_at') or 'UNAVAILABLE'}",
         f"BUY signal snapshot: {diagnostics.get('signal_updated_at') or 'UNAVAILABLE'}",
+        f"Scanner snapshot: {diagnostics.get('scanner_updated_at') or 'UNAVAILABLE'}",
         f"SELL protection: {diagnostics.get('real_sell', 'UNVERIFIED')}",
         "", f"Unpriced / unverified assets: {len(unpriced)}"]
     lines.extend(f"• {str(name)[:24]}" for name in unpriced[:30])
@@ -714,6 +726,9 @@ def buy_scanner_text_from_model(model, detail=False):
                 lines.append(f"{row['symbol']}: {gate}" +
                              (f" — {reason.upper()}" if reason else ""))
         lines += ["", "Diagnostics"] + _scanner_diagnostic_lines(diagnostics)
+        lines.append(f"Accounting health: {diagnostics.get('accounting_health_updated_at') or 'UNAVAILABLE'}")
+        lines.append(f"Worker status: {diagnostics.get('worker_updated_at') or 'UNAVAILABLE'}")
+        lines.append(f"Wallet sync: {diagnostics.get('wallet_sync_at') or 'UNAVAILABLE'}")
         lines.append(f"Whale snapshot: {diagnostics.get('whale_updated_at') or 'UNAVAILABLE'}")
         lines.append(f"Scanner snapshot: {diagnostics.get('scanner_updated_at') or 'UNAVAILABLE'}")
     return "\n".join(lines)
