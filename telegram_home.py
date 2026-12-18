@@ -478,7 +478,7 @@ def home_text(dashboard):
         print(f"Home REAL data error: {type(exc).__name__}: {exc}")
         data = None
     if not data or data.get("source") == "unavailable":
-        return "\\n".join(lines + [
+        return "\n".join(lines + [
             "Portfolio: UNVERIFIED",
             "Available SDA: UNVERIFIED",
             "Positions: UNVERIFIED",

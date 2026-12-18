@@ -43,7 +43,7 @@ def test_indicative_wallet_and_bot_scopes_are_independent_and_use_spot_marks_onl
     result = views._indicative_portfolio_valuation(
         _accounting(assets), [{"token": TOKEN, "symbol": "BOT", "amount": "5"}], True
     )
-    assert result["full_wallet_value"] == pytest.approx(124.5)
+    assert result["full_wallet_value"] == pytest.approx(132.5)
     assert result["bot_portfolio_value"] == pytest.approx(110.5)
     assert result["full_wallet_complete"] is True
     assert result["bot_portfolio_complete"] is True

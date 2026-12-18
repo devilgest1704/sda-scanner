@@ -131,7 +131,7 @@ def patch_dashboard(dashboard):
                 keyboard = telegram_home.home_keyboard()
             except Exception as exc:
                 print(f"Compact Telegram home error: {type(exc).__name__}: {exc}")
-                text = "🤖 SDA TRADING BOT\n\n⚠️ Compact overview temporarily unavailable."
+                text = "🤖 SDA REAL TRADING\n\n⚠️ Compact overview temporarily unavailable."
                 keyboard = dashboard.menu_keyboard()
             _safe_edit(chat_id, message_id, text, keyboard)
             return state
