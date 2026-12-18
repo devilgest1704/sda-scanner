@@ -200,6 +200,7 @@ def test_dashboard_real_trading_portfolio_and_scanner_share_one_snapshot(ui, rea
     portfolio, _ = views.render_view(ui.dashboard, "portfolio")
     portfolio_diagnostics, _ = views.render_view(ui.dashboard, "portfolio_diagnostics")
     scanner = telegram_home.buy_scanner_text(ui.dashboard)
+    scanner_detail = telegram_home.buy_scanner_text(ui.dashboard, detail=True)
 
     for screen in (home, real):
         assert "Portfolio: 127.0000 SDA" in screen
@@ -215,7 +216,7 @@ def test_dashboard_real_trading_portfolio_and_scanner_share_one_snapshot(ui, rea
     assert "0x" not in portfolio and "PnL" not in portfolio
     assert "Valuation: COMPLETE" in portfolio_diagnostics
     assert "FULL WALLET reconciliation: INCOMPLETE" in portfolio_diagnostics
-    assert "Indicative valuation: COMPLETE" in portfolio_diagnostics
+    assert "Indicative valuation: COMPLETE" in scanner_detail
     assert "PnL" not in portfolio_diagnostics
     assert "REAL BUY: 🟡 NO QUALIFYING SIGNAL" in scanner
 
