@@ -53,7 +53,11 @@ def _accounting():
 @pytest.fixture
 def real_data(monkeypatch):
     accounting = _accounting()
-    source = SimpleNamespace(load=lambda path, default: accounting if path == "real_accounting_state.json" else default)
+    runtime = {"positions": {BOT_TOKEN: {"source": "BOT", "remaining_quantity": "100000000000000000000"}},
+               "trades": [{"action": "BUY", "tx": "0xbuy", "token": BOT_TOKEN}]}
+    source = SimpleNamespace(load=lambda path, default: (
+        accounting if path == "real_accounting_state.json" else
+        runtime if path == "real_trade_state.json" else default))
     monkeypatch.setattr(rb, "_load_worker_status", lambda _d: {
         "enabled": True, "dry_run": False, "syncStatus": "FRESH",
         "lastSuccessfulWalletSync": datetime.now(timezone.utc).isoformat(),
@@ -100,7 +104,8 @@ def _real(positions=8, max_positions=10, deployed=160.0, cap=300.0, next_buy=30.
     return {"positions": positions, "reserved_positions": positions + pending,
             "max_positions": max_positions, "deployed": deployed, "cap": cap,
             "available": max(0.0, cap - deployed), "next_buy": next_buy, "pending": pending,
-            "held": set(held), "paper_held": set(paper_held), "paper_full": paper_full}
+            "held": set(held), "paper_held": set(paper_held), "paper_full": paper_full,
+            "admission_verified": True}
 
 
 @pytest.fixture
@@ -126,8 +131,8 @@ def ui(monkeypatch, real_data):
     monkeypatch.setattr(dashboard, "load", lambda path, default: (
         states[path] if path in states else original_load(path, default)))
     rows = _rows(_candidate("ACV", "WATCH", 89, 16.6, 1879), _candidate("GMAI", "WATCH", 65, 14.8, 4))
-    monkeypatch.setattr(telegram_home, "scanner_candidates", lambda _d: rows)
-    monkeypatch.setattr(telegram_home, "real_capacity", lambda _d: _real())
+    monkeypatch.setattr(telegram_home, "scanner_candidates", lambda _d, signal_state=None: rows)
+    monkeypatch.setattr(telegram_home, "real_capacity", lambda _d, portfolio_data=None: _real(positions=1) if portfolio_data and portfolio_data.get("accounting_current") else _real())
     events = []
     monkeypatch.setattr(dashboard, "api", lambda method, payload: events.append((method, payload)) or {"ok": True})
     monkeypatch.setattr(dashboard, "answer_callback", lambda *a, **k: events.append(("answer", a)))
@@ -169,8 +174,57 @@ def test_home_keeps_fresh_indicative_wallet_when_accounting_is_degraded(real_dat
     text = telegram_home.home_text(ui.dashboard)
     assert "Portfolio: 122.00 SDA" in text
     assert "Available SDA: 100.0000 SDA" in text
-    assert "Accounting: DEGRADED" in text
-    assert "Valuation: COMPLETE" in text
+    assert "Accounting: 🟡 DEGRADED" in text
+    assert "Valuation: 🟢 COMPLETE" in text
+
+
+def test_dashboard_real_trading_portfolio_and_scanner_share_one_snapshot(ui, real_data, monkeypatch):
+    real_data.update({
+        "accounting_current": True, "accounting_verified": True,
+        "real_positions_verified": True, "indicative_snapshot_current": True,
+        "indicative_full_wallet_value": 127.0, "indicative_full_wallet_complete": True,
+        "indicative_bot_portfolio_value": 122.0, "indicative_bot_portfolio_complete": True,
+        "indicative_native_sda": 100.0, "native_balance_verified": True,
+        "indicative_wsda_sda": 0.5, "indicative_valuation_status": "COMPLETE",
+    })
+    real_data["positions"][0]["source"] = "BOT"
+    real_data["positions"][0]["indicative_value_sda"] = 21.5
+    monkeypatch.setattr(views, "_get_data", lambda _d, refresh=False, cache_only=False: real_data)
+    monkeypatch.setattr(telegram_home, "real_capacity",
+                        lambda _d, portfolio_data=None: _real(positions=1))
+    
+    home = telegram_home.home_text(ui.dashboard)
+    real, _ = views.render_view(ui.dashboard, "main")
+    portfolio, _ = views.render_view(ui.dashboard, "portfolio")
+    scanner = telegram_home.buy_scanner_text(ui.dashboard)
+
+    for screen in (home, real):
+        assert "Portfolio: 127.00 SDA" in screen
+        assert "Available SDA: 100.0000 SDA" in screen
+        assert "Positions: 1/10 (verified)" in screen
+        assert "BUY: 🟡 NO QUALIFYING SIGNAL" in screen
+        assert "SELL: 🟡 DEGRADED" in screen
+    assert "Full wallet: 127.00 SDA" in portfolio
+    assert "BOT portfolio: 122.00 SDA" in portfolio
+    assert "Native SDA: 100.0000 SDA" in portfolio
+    assert "WSDA: 0.5000 SDA" in portfolio
+    assert "BOT: 21.50 SDA" in portfolio
+    assert "0x" not in portfolio and "PnL" not in portfolio
+    assert "REAL BUY: 🟡 NO QUALIFYING SIGNAL" in scanner
+
+
+def test_partial_or_stale_valuation_is_never_labelled_complete(ui, real_data, monkeypatch):
+    monkeypatch.setattr(views, "_get_data", lambda _d, refresh=False, cache_only=False: real_data)
+    monkeypatch.setattr(telegram_home, "real_capacity",
+                        lambda _d, portfolio_data=None: _real(positions=1))
+    real_data["indicative_snapshot_current"] = True
+    real_data["indicative_full_wallet_complete"] = False
+    partial = telegram_home.home_text(ui.dashboard)
+    assert "Valuation: 🟡 PARTIAL" in partial
+    real_data["indicative_snapshot_current"] = False
+    stale = telegram_home.home_text(ui.dashboard)
+    assert "Portfolio: UNVERIFIED" in stale
+    assert "Valuation: 🟡 STALE" in stale
 
 
 def test_automatic_dashboard_push_disabled(monkeypatch):
@@ -190,8 +244,9 @@ def test_interactive_home_is_concise(ui):
     text = screen["text"]
     assert text.startswith("🤖 SDA REAL TRADING")
     for expected in ("Portfolio: 122.00 SDA", "Available SDA: 100.0000 SDA",
-                     "Positions: 1/10 (unverified)", "Accounting: VERIFIED",
-                     "Valuation: COMPLETE", "BUY: BLOCKED", "SELL: DEGRADED", "Market: HEALTHY"):
+                     "Positions: 1/10 (verified)", "Accounting: 🟢 VERIFIED",
+                     "Valuation: 🟢 COMPLETE", "BUY: 🟡 NO QUALIFYING SIGNAL",
+                     "SELL: 🟡 DEGRADED", "Market: 🟢 HEALTHY"):
         assert expected in text
     for removed in ("FULL WALLET", "BOT PORTFOLIO", "BOT PnL", "REAL BUY SCANNER",
                     "BUY-ready", "WATCH", "Unrealized", "Realized", "Next BUY",
@@ -216,10 +271,12 @@ def test_webhook_main_renders_home(ui):
 
 def test_real_trading_menu_and_all_submenus_with_back(ui):
     real = press(ui, "REAL_BOT")
-    assert real["text"].startswith("🤖 REAL TRADING 🟢")
+    assert real["text"].startswith("🤖 REAL TRADING")
     assert callbacks(real) == ["REAL_BOT_PORTFOLIO", "REAL_BOT_SELL_V2", "REAL_BOT_BUY", "REAL_BOT_SELL",
                                "REAL_BOT_STATS", "REAL_BOT_PNL", "REAL_BOT_REFRESH", "MAIN"]
-    checks = {"REAL_BOT_PORTFOLIO": "📊 REAL PORTFOLIO", "REAL_BOT_BUY": "🟢 CONFIRMED REAL BUY HISTORY",
+    checks = {"REAL_BOT_PORTFOLIO": "📊 REAL PORTFOLIO",
+              "REAL_BOT_PORTFOLIO_DIAGNOSTICS": "🔎 PORTFOLIO VALUATION DIAGNOSTICS",
+              "REAL_BOT_BUY": "🟢 CONFIRMED REAL BUY HISTORY",
               "REAL_BOT_SELL": "🔴 MATCHED REAL SELL HISTORY", "REAL_BOT_STATS": "📈 REAL STATISTICS",
               "REAL_BOT_PNL": "📈 REAL PNL", "REAL_BOT_PNL_DAILY": "📅 DAILY PNL",
               "REAL_BOT_PNL_WEEKLY": "📆 WEEKLY PNL", "REAL_BOT_PNL_MONTHLY": "🗓 MONTHLY PNL"}
@@ -251,8 +308,9 @@ def test_buy_scanner_short_list_detail_and_back(ui):
     text = screen["text"]
     assert text.startswith("🔥 REAL BUY SCANNER")
     assert "BUY-ready: 0" in text and "WATCH: 2" in text
-    for expected in ("REAL SIGNAL", "REAL\nAvailable: 140 SDA", "Next BUY: 30 SDA",
-                     "Status: NO SIGNAL", "Production admission: independent REAL state"):
+    for expected in ("Market: 🟢 HEALTHY", "BUY-ready: 0 | WATCH: 2",
+                     "REAL BUY: 🟡 NO QUALIFYING SIGNAL", "Free capital: 140 SDA",
+                     "Next BUY: 30 SDA", "Top WATCH candidates"):
         assert expected in text
     assert "1. ACV" in text and "89/100" in text and "15m +16.6% | Flow +1879 SDA" in text
     assert "waiting for flow confirmation" not in text and "REAL: READY" not in text
