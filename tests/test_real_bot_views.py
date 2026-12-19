@@ -237,6 +237,7 @@ def portfolio_dashboard(monkeypatch):
 def test_approved_worker_fixture_is_fresh_and_sell_cycle_complete(portfolio_dashboard):
     worker=rb._load_worker_status(portfolio_dashboard)
     assert real_accounting_health.worker_ready(worker,datetime.now(timezone.utc),max_age=900)
+    assert views._worker_timestamp_fresh(worker["last_real_sell_evaluation_at"],views.SELL_HEALTH_MAX_AGE_SECONDS)
     assert worker["real_positions_evaluated"] == worker["real_positions_total"] == 9
     assert worker["real_sell_protection"] == "ACTIVE"
 
