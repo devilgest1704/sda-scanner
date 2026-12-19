@@ -72,7 +72,8 @@ def _use_last_verified_values(data, accounting_current=False):
     )
     # BOT portfolio completeness and coverage are based on indicative spot marks,
     # never on the executable SELL quote values retained for PnL calculations.
-    portfolio_complete=bool(indicative["bot_portfolio_complete"] and complete)
+    portfolio_complete=bool(indicative["bot_portfolio_complete"]
+                              and data.get("bot_reconciliation_status") == "COMPLETE")
     portfolio_token_value=sum(
         (Decimal(str(value)) for value in (indicative.get("bot_position_values") or {}).values()),
         Decimal(0))
