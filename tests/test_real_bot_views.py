@@ -1121,3 +1121,28 @@ def test_stale_snapshot_with_old_position_marks_remains_stale_and_unvalued():
     assert result["open_pnl"] is None
     assert result["total_pnl"] is None
     assert result["valuation_status"] == "STALE"
+
+
+
+def test_fresh_sell_cycle_verifies_runtime_positions_when_accounting_is_degraded(portfolio_dashboard, monkeypatch):
+    state = portfolio_dashboard.load("real_accounting_state.json", {})
+    health = {
+        "schema_version": 1, "status": "DEGRADED",
+        "bot_reconciliation_status": "INCOMPLETE",
+        "full_wallet_reconciliation_status": "INCOMPLETE",
+        "latest_rebuild_status": "FAILED",
+        "latest_rebuild_unresolved_transactions": ["manual disposal proceeds unknown"],
+        "snapshot_generated_at": state["generated_at"],
+        "last_verified_generated_at": state["generated_at"],
+        "last_verified_block": state["blockchain_range"]["latest_block"],
+        "updated_at": datetime.now(timezone.utc).isoformat(),
+        "snapshot_sha256": real_accounting_health.snapshot_digest(state),
+    }
+    monkeypatch.setattr(rb, "_remote_json", lambda _d, _path: health)
+
+    data = views._build_dashboard_data(portfolio_dashboard)
+
+    assert data["accounting_current"] is False
+    assert data["real_positions_verified"] is True
+    assert len(data["positions"]) == 9
+    assert data["real_capacity_verified"] is False
