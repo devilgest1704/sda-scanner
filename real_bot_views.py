@@ -675,6 +675,7 @@ def _indicative_portfolio_valuation(accounting, positions, health):
             token=str(asset.get("contract") or asset.get("token") or "").lower()
             if token not in bot_position_tokens:
                 bot_unpriced.append(str(asset.get("token") or token or "UNKNOWN"))
+    bot_unpriced=list(dict.fromkeys(bot_unpriced))
     bot_value_delta=None
     if not bot_unpriced and bot_valued == len(bot_positions):
         bot_value_delta=abs((bot_total-(native+wsda_quantity))-bot_token_total)
