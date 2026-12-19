@@ -226,30 +226,31 @@ def _capacity(real, sync_health=None, accounting_snapshot=None, worker_status=No
         return False,"REAL_SELL_COVERAGE_UNVERIFIED:"+str(sell_reason),None
     if sell_count!=len(positions):
         return False,"REAL_POSITION_COUNT_MISMATCH",None
-    sync_status=str(worker_status.get("syncStatus") or "").upper()
-    last_sync_error=str(worker_status.get("lastSyncError") or "")
+    sync_status=str(worker_status.get("botWalletSyncStatus") or worker_status.get("syncStatus") or "").upper()
+    last_sync_error=str(worker_status.get("botWalletSyncError")
+                        if worker_status.get("botWalletSyncStatus") else worker_status.get("lastSyncError") or "")
     if sync_status=="DEGRADED":
-        allowed_errors={
-            "FULL_WALLET_BALANCE_VERIFICATION_INCOMPLETE",
-        }
-        if last_sync_error not in allowed_errors:
-            return False,"REAL_WALLET_SYNC_DEGRADED",None
+        if last_sync_error!="FULL_WALLET_BALANCE_VERIFICATION_INCOMPLETE":
+            return False,"REAL_BOT_WALLET_SYNC_DEGRADED",None
     elif sync_status=="STALE":
         prefix="stale blockchain snapshot ("
         suffix="s old)"
         age_text=last_sync_error[len(prefix):-len(suffix)] if last_sync_error.startswith(prefix) and last_sync_error.endswith(suffix) else ""
         if not age_text.isdigit() or int(age_text)>wallet_reconciliation.MAX_SNAPSHOT_AGE_SECONDS:
-            return False,"REAL_WALLET_SYNC_STALE",None
+            return False,"REAL_BOT_WALLET_SYNC_STALE",None
     elif sync_status!="FRESH":
-        return False,"REAL_WALLET_SYNC_NOT_FRESH",None
+        return False,"REAL_BOT_WALLET_SYNC_NOT_FRESH",None
     try:
         worker_max=int(worker_status.get("real_max_open_positions"))
         worker_cap=Decimal(str(worker_status.get("real_capital_cap_sda")))
         worker_buy=Decimal(str(worker_status.get("real_buy_size_sda")))
     except (TypeError,ValueError,ArithmeticError):
         return False,"REAL_CAPACITY_PROFILE_UNVERIFIED",None
-    if (worker_max!=cfg.MAX_OPEN_POSITIONS
-            or worker_cap!=Decimal(str(cfg.TRADING_WALLET_CAPITAL_SDA))
+    expansion_enabled=worker_status.get("real_capacity_expansion_enabled") is True
+    expected_max=(cfg.REAL_CAPACITY_TARGET_MAX_POSITIONS if expansion_enabled else cfg.MAX_OPEN_POSITIONS)
+    expected_cap=(cfg.REAL_CAPACITY_TARGET_CAPITAL_SDA if expansion_enabled else cfg.TRADING_WALLET_CAPITAL_SDA)
+    if (worker_max!=expected_max
+            or worker_cap!=Decimal(str(expected_cap))
             or worker_buy!=Decimal(str(cfg.position_sda()))):
         return False,"REAL_CAPACITY_PROFILE_MISMATCH",None
     count=sell_count+len(pending)
