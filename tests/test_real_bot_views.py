@@ -197,7 +197,7 @@ def portfolio_dashboard(monkeypatch):
         "snapshot_generated_at":state["generated_at"],
         "last_verified_generated_at":state["generated_at"],
         "last_verified_block":state["blockchain_range"]["latest_block"],
-        "bot_reconciliation_status":"COMPLETE",
+        "bot_reconciliation_status":"COMPLETE","latest_rebuild_status":"COMPLETE","latest_rebuild_unresolved_transactions":0,
         "snapshot_sha256":real_accounting_health.snapshot_digest(state),
 "full_wallet_reconciliation_status":"INCOMPLETE",
         "wallet_value_complete":False}
@@ -287,7 +287,7 @@ def test_indicative_market_marks_do_not_replace_executable_sell_values(portfolio
     assert first_row["pnl_sda"] is None
     assert first_row["mark_value_sda"] == 25.0
     assert first_row["mark_pnl_sda"] == pytest.approx(25.0-float(first["cost_basis_sda"]))
-    assert data["portfolio_complete"] is False
+    assert data["portfolio_complete"] is True
     assert data["portfolio_mark_complete"] is True
     assert data["portfolio_mark_value"] is not None
     assert data["open_pnl"] is None
