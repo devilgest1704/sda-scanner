@@ -760,8 +760,11 @@ def _build_dashboard_data(dashboard):
                                   and math.isfinite(capacity_native) and capacity_native>=0)
         except (OSError,RuntimeError,TypeError,ValueError):
             capacity_native=None
-    worker_sync_status=str((worker or {}).get("syncStatus") or "").upper()
-    worker_sync_error=str((worker or {}).get("lastSyncError") or "")
+    worker_sync_status=str((worker or {}).get("botWalletSyncStatus")
+                            or (worker or {}).get("syncStatus") or "").upper()
+    worker_sync_error=str((worker or {}).get("botWalletSyncError")
+                          if (worker or {}).get("botWalletSyncStatus")
+                          else (worker or {}).get("lastSyncError") or "")
     allowed_degraded_errors={
         "FULL_WALLET_BALANCE_VERIFICATION_INCOMPLETE",
     }
@@ -1391,9 +1394,11 @@ def accounting_status_lines(data):
                    "STALE" if data.get("accounting_verified") else "INCOMPLETE")
     worker_data=data.get("worker") or {}
     worker_sync=str(worker_data.get("syncStatus") or "").upper()
-    bot_sync_error=str(worker_data.get("lastSyncError") or "")
-    bot_sync_healthy=(worker_sync=="FRESH"
-        or (worker_sync=="DEGRADED"
+    bot_sync_status=str(worker_data.get("botWalletSyncStatus") or worker_sync).upper()
+    bot_sync_error=str(worker_data.get("botWalletSyncError")
+                       if worker_data.get("botWalletSyncStatus") else worker_data.get("lastSyncError") or "")
+    bot_sync_healthy=(bot_sync_status=="FRESH"
+        or (bot_sync_status=="DEGRADED"
             and bot_sync_error=="FULL_WALLET_BALANCE_VERIFICATION_INCOMPLETE"
             and worker_data.get("lastSuccessfulBotWalletSync")))
     bot_sync_stamp=(worker_data.get("lastSuccessfulBotWalletSync")
