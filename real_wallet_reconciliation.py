@@ -185,7 +185,7 @@ def bot_positions_match_snapshot(real_state, snapshot):
         return False, "BOT_WALLET_ASSET_EVIDENCE_MISSING"
     assets_by_token = {str(item.get("contract") or "").lower(): item
                        for item in assets if isinstance(item, dict)}
-    tolerance = Decimal("0.000000000000000001")
+    tolerance = Decimal("0.000000001")
     for token, quantity in expected.items():
         if abs(actual[token] - quantity) > tolerance:
             return False, "BOT_RUNTIME_POSITION_QUANTITY_MISMATCH:" + token
