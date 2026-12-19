@@ -108,6 +108,20 @@ def _use_last_verified_values(data, accounting_current=None):
     data["indicative_bot_unpriced_count"] = len(data["indicative_bot_unpriced_assets"])
     data["indicative_full_wallet_unpriced_assets"] = list(indicative.get("unpriced_assets") or [])
     data["indicative_full_wallet_unpriced_count"] = len(data["indicative_full_wallet_unpriced_assets"])
+    # Canonical valuation fields now represent indicative spot marks. Executable
+    # SELL quote completeness remains isolated in open_complete / liquidation fields.
+    data["full_wallet_value"] = indicative.get("full_wallet_value")
+    data["full_wallet_complete"] = indicative.get("full_wallet_complete") is True
+    data["full_wallet_lower_bound"] = indicative.get("full_wallet_lower_bound") is True
+    data["full_wallet_unpriced_count"] = len(data["indicative_full_wallet_unpriced_assets"])
+    data["full_wallet_valued_count"] = indicative.get("full_wallet_valued_count",0)
+    data["full_wallet_total_count"] = indicative.get("full_wallet_total_count",0)
+    data["portfolio_value"] = indicative.get("bot_portfolio_value")
+    data["portfolio_complete"] = indicative.get("bot_portfolio_complete") is True
+    data["bot_portfolio_lower_bound"] = indicative.get("bot_portfolio_lower_bound") is True
+    data["portfolio_unpriced_count"] = len(data["indicative_bot_unpriced_assets"])
+    data["portfolio_valued_count"] = indicative.get("bot_positions_valued_count",0)+2
+    data["portfolio_total_count"] = indicative.get("bot_positions_total_count",0)+2
     verified_snapshot=indicative["snapshot_verified"] is True
     data["indicative_value_method"] = accounting.get("wallet_value_method") if verified_snapshot else None
     data["wallet_executable_sell_value_sda"] = rb._finite_number(accounting.get("wallet_executable_sell_value_partial_sda")) if verified_snapshot else None
