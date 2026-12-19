@@ -457,6 +457,11 @@ def test_bot_portfolio_scope_excludes_manual_external_and_dust_wallet_assets(por
     assert data["portfolio_value"] < data["full_wallet_value"]
     assert data["portfolio_complete"] is True
     assert data["full_wallet_complete"] is False
+    assert data["indicative_manual_holdings_value"] == pytest.approx(2.5)
+    assert data["indicative_external_holdings_value"] == pytest.approx(12.5)
+    assert data["indicative_dust_holdings_value"] == pytest.approx(0.0001)
+    assert data["indicative_bot_token_value"] == pytest.approx(
+        float(bot_value)-float(state["native_balance_sda"])-float(state["residual_wsda_sda"]))
     assert "AIRDROP" not in [p["symbol"] for p in data["positions"]]
     assert "MANUAL" not in [p["symbol"] for p in data["positions"]]
 
