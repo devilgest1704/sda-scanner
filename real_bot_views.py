@@ -100,28 +100,12 @@ def _use_last_verified_values(data, accounting_current=False):
         "indicative_bot_positions_valued_count": indicative["bot_positions_valued_count"],
         "indicative_bot_positions_total_count": indicative["bot_positions_total_count"],
     })
-    # Canonical dashboard portfolio fields use indicative marks, while each
-    # position's value_sda/open_pnl_sda remain executable-SELL based for PnL.
-    data["full_wallet_value"] = indicative["full_wallet_value"]
-    data["full_wallet_complete"] = indicative["full_wallet_complete"]
-    data["full_wallet_lower_bound"] = indicative["full_wallet_lower_bound"]
-    data["portfolio_value"] = indicative["bot_portfolio_value"]
-    data["portfolio_complete"] = bool(indicative["bot_portfolio_complete"]
-                                      and data.get("bot_reconciliation_status") == "COMPLETE")
-    data["bot_portfolio_lower_bound"] = indicative["bot_portfolio_lower_bound"]
-    data["portfolio_token_value"] = sum(
-        (Decimal(str(value)) for value in (indicative.get("bot_position_values") or {}).values()),
-        Decimal(0))
-    data["portfolio_total_count"] = 1+int(indicative.get("bot_positions_total_count") or 0)+int(
-        indicative.get("wsda_balance_sda") is not None)
-    data["portfolio_valued_count"] = int(indicative.get("native_balance_verified") is True)+int(
-        indicative.get("bot_positions_valued_count") or 0)+int(indicative.get("wsda_balance_sda") is not None)
-    data["full_wallet_valued_count"] = int(indicative.get("full_wallet_valued_count") or 0)
-    data["full_wallet_total_count"] = int(indicative.get("full_wallet_total_count") or 0)
-    data["full_wallet_unpriced_assets"] = list(indicative.get("unpriced_assets") or [])
-    data["full_wallet_unpriced_count"] = len(data["full_wallet_unpriced_assets"])
-    data["portfolio_unpriced_assets"] = list(indicative.get("bot_unpriced_assets") or [])
-    data["portfolio_unpriced_count"] = len(data["portfolio_unpriced_assets"])
+    # Keep executable liquidation fields separate from indicative market marks.
+    # The indicative fields above are the only source for portfolio display values.
+    data["indicative_bot_unpriced_assets"] = list(indicative.get("bot_unpriced_assets") or [])
+    data["indicative_bot_unpriced_count"] = len(data["indicative_bot_unpriced_assets"])
+    data["indicative_full_wallet_unpriced_assets"] = list(indicative.get("unpriced_assets") or [])
+    data["indicative_full_wallet_unpriced_count"] = len(data["indicative_full_wallet_unpriced_assets"])
     for position in data.get("positions") or []:
         token = str(position.get("token") or "").lower()
         position["indicative_value_sda"] = indicative["bot_position_values"].get(token)
@@ -510,12 +494,14 @@ def _indicative_portfolio_valuation(accounting, positions, health):
         full_total += mark_value
         valued_count += 1
 
-    full_available = base_verified and valued_count > 0
+    # Verified native + WSDA balances alone form a valid non-negative lower bound.
+    # Do not require a separately priced token before publishing that lower bound.
+    full_available = base_verified
     result.update({
         "full_wallet_value": float(full_total) if full_available else None,
         "full_wallet_complete": bool(full_available and not full_unpriced
                                      and valued_count == total_count),
-        "full_wallet_lower_bound": bool(full_available and base_verified),
+        "full_wallet_lower_bound": bool(full_available and not full_wallet_complete),
         "full_wallet_valued_count": int(native_verified)+valued_count,
         "full_wallet_total_count": 1+total_count,
         "unpriced_assets": full_unpriced,
@@ -557,7 +543,7 @@ def _indicative_portfolio_valuation(accounting, positions, health):
         "bot_portfolio_value": float(bot_total) if bot_available else None,
         "bot_portfolio_complete": bool(bot_available and not bot_unpriced
                                        and bot_valued == len(bot_positions)),
-        "bot_portfolio_lower_bound": bool(bot_available and base_verified),
+        "bot_portfolio_lower_bound": bool(bot_available and not bot_portfolio_complete),
         "bot_positions_valued_count": bot_valued,
         "bot_positions_total_count": len(bot_positions),
         "bot_unpriced_assets": bot_unpriced,
@@ -753,12 +739,13 @@ def _build_dashboard_data(dashboard):
         native=accounting_native
         full_wallet_value=accounting_full_wallet if valuation_method_verified else None
         full_wallet_complete=bool(valuation_method_verified and accounting_complete)
-        portfolio=bot_portfolio_raw if valuation_method_verified else None
-        portfolio_complete=bool(bot_portfolio_complete and complete)
-        portfolio_token_value=sum(Decimal(str(p.get("indicative_value_sda"))) for p in positions
-                                  if p.get("indicative_value_sda") is not None)
+        portfolio_complete=bool(bot_portfolio_complete and complete
+                                and all(p.get("value_sda") is not None for p in positions))
+        portfolio=bot_portfolio_raw if portfolio_complete else None
+        portfolio_token_value=sum(Decimal(str(p.get("value_sda"))) for p in positions
+                                  if p.get("value_sda") is not None)
         portfolio_total_count=1+len(positions)+int(any(x.get("category")=="WSDA" for x in wallet_assets))
-        portfolio_valued_count=(1+sum(p.get("indicative_value_sda") is not None for p in positions)
+        portfolio_valued_count=(1+sum(p.get("value_sda") is not None for p in positions)
                                 +int(any(x.get("category")=="WSDA" and x.get("valuation_status")=="VERIFIED"
                                          for x in wallet_assets)))
         full_wallet_total_count=1+int(accounting_valuation.get("total_assets_count") or 0)
@@ -898,17 +885,23 @@ def _build_dashboard_data(dashboard):
         "total_pnl":(realized_pnl+live_open_pnl) if live_open_pnl is not None else None,
         "total_partial":bool(pnl_model["realized_partial"]) or not live_open_complete,
         "portfolio_value":portfolio,"portfolio_complete":portfolio_complete,
+        "indicative_snapshot_verified":indicative_valuation["snapshot_verified"],
         "indicative_full_wallet_value":indicative_valuation["full_wallet_value"],
         "indicative_full_wallet_complete":indicative_valuation["full_wallet_complete"],
+        "indicative_full_wallet_lower_bound":indicative_valuation["full_wallet_lower_bound"],
         "indicative_bot_portfolio_value":indicative_valuation["bot_portfolio_value"],
         "indicative_bot_portfolio_complete":indicative_valuation["bot_portfolio_complete"],
+        "indicative_bot_portfolio_lower_bound":indicative_valuation["bot_portfolio_lower_bound"],
+        "indicative_bot_unpriced_assets":indicative_valuation["bot_unpriced_assets"],
+        "indicative_bot_unpriced_count":len(indicative_valuation["bot_unpriced_assets"]),
         "indicative_wsda_sda":indicative_valuation["wsda_balance_sda"],
         "indicative_bot_positions_valued_count":indicative_valuation["bot_positions_valued_count"],
         "indicative_bot_positions_total_count":indicative_valuation["bot_positions_total_count"],
         "indicative_full_wallet_valued_count":indicative_valuation["full_wallet_valued_count"],
         "indicative_full_wallet_total_count":indicative_valuation["full_wallet_total_count"],
         "indicative_unpriced_assets":indicative_valuation["unpriced_assets"],
-        "indicative_valuation_status":("COMPLETE" if indicative_valuation["full_wallet_complete"] else "PARTIAL"),
+        "indicative_valuation_status":("UNVERIFIED" if not indicative_valuation["snapshot_verified"]
+            else "COMPLETE" if indicative_valuation["full_wallet_complete"] else "PARTIAL"),
         "native_balance_verified":indicative_valuation["native_balance_verified"],
         "indicative_snapshot_current":indicative_valuation["snapshot_current"],
         "indicative_native_sda":indicative_valuation["native_balance_sda"],
@@ -918,6 +911,8 @@ def _build_dashboard_data(dashboard):
         "open_mark_complete":live_mark_open_complete,
         "portfolio_mark_method":snapshot.get("market_price_method"),
         "portfolio_valued_count":portfolio_valued_count,"portfolio_total_count":portfolio_total_count,
+        "portfolio_unpriced_assets":list(bot_unpriced),
+        "portfolio_unpriced_count":len(bot_unpriced),
         "portfolio_token_value":portfolio_token_value,"portfolio_missing_contracts":[],
         "portfolio_unpriced_assets":bot_unpriced,"portfolio_unpriced_count":len(bot_unpriced),
         "full_wallet_value":full_wallet_value,"full_wallet_complete":full_wallet_complete,
