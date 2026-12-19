@@ -127,9 +127,11 @@ def _status(worker_state=None):
         return f"⚪ STATUS UNKNOWN — completed scan stale ({int(scan_age)}s)"
     if worker_state.get("worker_health") == "CRITICAL_FAILURE":
         return "🔴 CRITICAL FAILURE"
-    if enabled and not dry_run and worker_state.get("syncStatus") != "FRESH":
-        sync_status = worker_state.get("syncStatus") or "UNKNOWN"
-        reason = worker_state.get("lastSyncError") or f"wallet sync {sync_status.lower()}"
+    bot_sync_status=worker_state.get("botWalletSyncStatus") or worker_state.get("syncStatus")
+    if enabled and not dry_run and bot_sync_status != "FRESH":
+        sync_status = bot_sync_status or "UNKNOWN"
+        reason = (worker_state.get("botWalletSyncError")
+                  or worker_state.get("lastSyncError") or f"BOT wallet sync {sync_status.lower()}")
         return f"🟠 WORKER ACTIVE — BUY DATA DEGRADED — {reason}"
     if worker_state.get("worker_health") == "BUY_DATA_DEGRADED":
         if worker_state.get("whale_source_health") == "SOURCE_UNAVAILABLE":
