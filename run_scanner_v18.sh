@@ -232,6 +232,21 @@ run_one_scan() {
   echo "🚀 SDA SCAN START $(date -u '+%Y-%m-%d %H:%M:%S UTC')"
   echo "════════════════════════════════════════════════════════════"
 
+  # P0: evaluate REAL wallet reconciliation and SELL V2 before any BUY-data
+  # discovery stage. A slow/unavailable whale or market source must never
+  # delay position-level SELL protection. This remains the same read-only
+  # quote/reconciliation path; no transaction is sent here.
+  local real_sell_started real_sell_elapsed
+  real_sell_started="$(date +%s)"
+  if ! timeout --kill-after=15s 300s python -c 'from real_paper_bridge import reconcile; print("REAL wallet/SELL reconciliation:", reconcile())'; then
+    echo "::warning::REAL wallet/SELL reconciliation failed or timed out; preserve DEGRADED/FAILING status and keep REAL BUY fail-closed." >&2
+  fi
+  real_sell_elapsed=$(( $(date +%s) - real_sell_started ))
+  echo "⏱️ SCAN STAGE real_wallet_sell_reconciliation: ${real_sell_elapsed}s"
+  if [ "$real_sell_elapsed" -gt 120 ]; then
+    echo "⚠️ SCAN STAGE SLOW: REAL wallet/SELL reconciliation took ${real_sell_elapsed}s (>120s)." >&2
+  fi
+
   # Supabase can return transient 5xx errors. If whale data remains unavailable
   # after bounded retries, keep BUY discovery fail-closed but continue all
   # market, PAPER, REAL SELL, wallet-reconciliation and checkpoint stages.
@@ -289,12 +304,8 @@ run_one_scan() {
     buy_data_available=false
   fi
 
-  # Reconcile the REAL wallet and run the unchanged SELL V2 engine before
-  # evaluating a fresh independent REAL BUY signal.
-  if ! python -c 'from real_paper_bridge import reconcile; print("REAL wallet/SELL reconciliation:", reconcile())'; then
-    echo "::warning::REAL wallet/SELL reconciliation failed; REAL BUY pipeline remains fail-closed." >&2
-  fi
-
+  # SELL V2 already ran at the beginning of this scan, before BUY-data stages.
+  # REAL BUY remains an independent, fail-closed admission path.
   # Independent REAL BUY admission; this stage runs from market data and
   # REAL-owned state before/independently of the PAPER engine.
   # The REAL BUY signal state is not a trading ledger. Initialize only a
