@@ -86,6 +86,7 @@ class BridgeTests(unittest.TestCase):
         self.trader.load_state.return_value = {
             "positions": {}, "lastBlockchainSnapshotGeneratedAt": fresh,
             "lastSuccessfulWalletSync": fresh,
+            "lastSuccessfulBotWalletSync": fresh,
             "lastSuccessfulReconciliation": fresh,
             "syncStatus": "FRESH",
         }
@@ -152,7 +153,7 @@ class BridgeTests(unittest.TestCase):
         old = (now - timedelta(minutes=8)).isoformat()
         generated = (now - timedelta(minutes=1)).isoformat()
         stale_bot_sync = (now - timedelta(minutes=30)).isoformat()
-        attempted = (now - timedelta(minutes=3)).isoformat()
+        attempted = (now - timedelta(seconds=30)).isoformat()
         self.trader.load_state.return_value = {
             "positions": {}, "lastBlockchainSnapshotGeneratedAt": generated,
             "accounting_refresh_requested_from_snapshot_at": old,
@@ -195,6 +196,7 @@ class BridgeTests(unittest.TestCase):
             "positions": {}, "lastBlockchainSnapshotGeneratedAt": generated,
             "accounting_refresh_requested_from_snapshot_at": old,
             "lastSuccessfulWalletSync": now.isoformat(),
+            "lastSuccessfulBotWalletSync": now.isoformat(),
             "lastSuccessfulReconciliation": now.isoformat(),
             "syncStatus": "FRESH",
         }
