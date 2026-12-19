@@ -612,9 +612,13 @@ def presentation_model(dashboard, data=None):
     count_verified = bool(real is not None and real.get("positions_verified", True) is True)
     positions_label = (f"{real['positions']}/{real['max_positions']} (verified)"
                        if count_verified else "UNVERIFIED")
+    # BOT accounting integrity is independent from FULL WALLET completeness
+    # and a concurrent read-only rebuild. Keep the verified BOT ledger green
+    # while the separate full-wallet/valuation diagnostics remain explicit.
     accounting_status = ("UNVERIFIED" if data.get("accounting_verified") is not True
                          else "VERIFIED" if data.get("accounting_current") is True
-                         and data.get("accounting_health_status") == "COMPLETE" else "DEGRADED")
+                         and data.get("accounting_bot_reconciliation_status") == "COMPLETE"
+                         else "DEGRADED")
     if data.get("indicative_snapshot_current") is True:
         valuation_status = ("COMPLETE" if data.get("indicative_full_wallet_complete") is True
                             else "PARTIAL")
