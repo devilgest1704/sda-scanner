@@ -182,24 +182,32 @@ def _reserved_real(state,real,at):
             reserved["pending_buys"][token]={"position_sda":claim["position_sda"]}
     return reserved
 
-def _capacity(real, sync_health=None):
+def _capacity(real, sync_health=None, accounting_snapshot=None, worker_status=None):
     from decimal import Decimal
     positions=real.get("positions"); pending=real.get("pending_buys")
     if not isinstance(positions,dict) or not isinstance(pending,dict):
         return False,"REAL_POSITION_STATE_INVALID",None
-    if str(real.get("syncStatus") or "").upper() != "FRESH":
-        return False,"REAL_WALLET_SYNC_NOT_FRESH",None
-    synced=stamp(real.get("lastSuccessfulWalletSync"))
-    if synced is None or not 0 <= (now()-synced).total_seconds() <= wallet_reconciliation.MAX_SNAPSHOT_AGE_SECONDS:
-        return False,"REAL_WALLET_SYNC_STALE",None
     if isinstance(sync_health,dict) and sync_health.get("fetch_error"):
         return False,"REAL_ACCOUNTING_SYNC_UNAVAILABLE:"+str(sync_health["fetch_error"]),None
-    healthy,reason=real_accounting_health.sync_status(
-        real.get("lastBlockchainSnapshotSha256"),real.get("lastBlockchainSnapshotGeneratedAt"),
-        sync_health,now(),wallet_reconciliation.MAX_SNAPSHOT_AGE_SECONDS,
-        verified_block=real.get("lastBlockchainSnapshotBlock"))
+    if accounting_snapshot is None:
+        try:
+            accounting_snapshot=json.loads(Path("real_accounting_state.json").read_text(encoding="utf-8"))
+        except (OSError,ValueError,TypeError):
+            return False,"REAL_BOT_SNAPSHOT_UNAVAILABLE",None
+    if worker_status is None:
+        try:
+            worker_status=json.loads(Path("real_worker_status.json").read_text(encoding="utf-8"))
+        except (OSError,ValueError,TypeError):
+            return False,"REAL_WORKER_STATUS_UNAVAILABLE",None
+    healthy,reason=wallet_reconciliation.bot_admission_health(
+        accounting_snapshot,sync_health,worker_status,now(),
+        wallet_reconciliation.MAX_SNAPSHOT_AGE_SECONDS)
     if not healthy:
-        return False,"REAL_ACCOUNTING_SYNC_UNVERIFIED:"+str(reason),None
+        return False,"REAL_BOT_ADMISSION_UNVERIFIED:"+str(reason),None
+    positions_match,position_reason=wallet_reconciliation.bot_positions_match_snapshot(
+        real,accounting_snapshot)
+    if not positions_match:
+        return False,"REAL_BOT_POSITION_RECONCILIATION_REQUIRED:"+str(position_reason),None
     count=len(positions)+len(pending)
     if count>=cfg.MAX_OPEN_POSITIONS: return False,"REAL_POSITION_LIMIT",None
     deployed=real_trader.deployed_cost_basis(real)
@@ -212,9 +220,14 @@ def _capacity(real, sync_health=None):
     except Exception as exc:  # noqa: BLE001 - RPC failure must fail closed
         return False,"REAL_BALANCE_UNAVAILABLE:"+type(exc).__name__,None
     if balance<int(amount*10**18): return False,"REAL_NATIVE_BALANCE_INSUFFICIENT",None
-    return True,"REAL_CAPACITY_AVAILABLE",{"positions":count,"max_positions":cfg.MAX_OPEN_POSITIONS,
+    available=max(Decimal("0"),min(
+        Decimal(str(cfg.TRADING_WALLET_CAPITAL_SDA))-deployed,
+        Decimal(balance)/Decimal(10**18)))
+    return True,"REAL_CAPACITY_AVAILABLE",{
+        "positions":count,"max_positions":cfg.MAX_OPEN_POSITIONS,
         "deployed_sda":float(deployed),"capital_cap_sda":cfg.TRADING_WALLET_CAPITAL_SDA,
-        "wallet_balance_sda":balance/10**18}
+        "wallet_balance_sda":balance/10**18,"available_capital_sda":float(available),
+    }
 
 def _market_gates(token, analysis, signal, temporal, at):
     age=signal["data_age_sec"]; trades=signal["trades_1h"]
@@ -366,7 +379,11 @@ def _prepare_scan(tokens,execute,state_path):
                 ready+=1
                 actions.append({"token":token,"status":"BUY_READY_ONLY","signal_id":signal_id})
                 continue
-            cap_ok,cap_reason,_capacity_data=_capacity(_reserved_real(state,real,at),_read_sync_health())
+            accounting_snapshot=real_trader.load_json("real_accounting_state.json",{})
+            worker_status=real_trader.load_json("real_worker_status.json",{})
+            cap_ok,cap_reason,_capacity_data=_capacity(
+                _reserved_real(state,real,at),_read_sync_health(),
+                accounting_snapshot,worker_status)
             if not cap_ok:
                 state["buy_ready"][token]={"ready":False,"signal_qualifying":True,
                     "reason":cap_reason,"signal_id":signal_id,"at":at.isoformat()}
