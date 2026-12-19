@@ -165,7 +165,7 @@ def test_real_buy_capacity_fails_closed_when_runtime_position_is_missing():
          patch.object(real_buy_pipeline.real_trader, "native_balance", return_value=244 * 10**18):
         ok, reason, _ = real_buy_pipeline._capacity(runtime, health, snapshot, worker)
     assert not ok
-    assert "POSITION_RECONCILIATION_REQUIRED" in reason
+    assert reason == "REAL_SELL_COVERAGE_UNVERIFIED:SELL_RUNTIME_POSITION_SET_MISMATCH"
 
 
 
@@ -224,6 +224,8 @@ def test_live_sell_coverage_rejects_stale_cycle():
     _, _, worker, runtime, _ = _evidence()
     old = datetime.now(UTC) - timedelta(minutes=10)
     trace = _sell_trace(worker, runtime, old)
+    # Keep worker liveness fresh so this test isolates stale SELL-cycle evidence.
+    worker["lastWorkerHeartbeat"] = datetime.now(UTC).isoformat()
     ok, count, reason = reconciliation.verified_sell_position_count(
         runtime, worker, trace, datetime.now(UTC))
     assert not ok
