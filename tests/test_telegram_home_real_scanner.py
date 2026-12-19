@@ -618,5 +618,4 @@ def test_positions_remain_verified_from_live_sell_trace_when_bot_accounting_is_i
     assert real["positions_verified"] is True
     assert real["max_positions"] == 15
     assert real["admission_verified"] is False
-    assert real["available"] is None
-    assert real["next_buy"] is None
+    assert real["native_available"] == 1000.0
