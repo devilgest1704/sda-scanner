@@ -21,6 +21,7 @@ from pathlib import Path
 
 import requests
 from eth_account import Account
+from eth_utils import to_checksum_address
 
 import real_trading_config as cfg
 
