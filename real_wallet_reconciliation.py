@@ -72,8 +72,16 @@ def snapshot_health(snapshot, now=None, max_age=MAX_SNAPSHOT_AGE_SECONDS):
         return False, "REAL accounting ledger not loaded"
     if validation.get("native_balance_verified") is not True:
         return False, "native wallet balance is not verified"
-    if validation.get("wallet_balances_verified") is not True:
-        return False, "wallet token balances are not verified"
+    # BOT admission/reconciliation depends on verified BOT-owned token quantities.
+    # A separately classified EXTERNAL/MANUAL/DUST balance mismatch keeps FULL
+    # WALLET valuation unverified, but must not invalidate an otherwise complete
+    # BOT ledger. Legacy snapshots without the scoped field retain the strict
+    # all-wallet check for backwards compatibility.
+    bot_balances_verified = validation.get("bot_wallet_balances_verified")
+    if bot_balances_verified is None:
+        bot_balances_verified = validation.get("wallet_balances_verified") is True
+    if bot_balances_verified is not True:
+        return False, "BOT wallet token balances are not verified"
     # BOT accounting/balance evidence is independent from token valuation.
     # A verified lower bound proves the BOT-owned balances; unpriced positions
     # keep capacity degraded but must not hide a valid accounting snapshot.
