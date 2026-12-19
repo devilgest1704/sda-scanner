@@ -1093,9 +1093,16 @@ def _main_text(data):
         if complete:return f"{value:.2f} SDA"
         if lower_bound:return f"≥{value:.2f} SDA (partial)"
         return "PARTIAL / UNVERIFIED"
-    full_wallet=scoped_value(data.get("full_wallet_value"),data.get("full_wallet_complete"),
-                             data.get("full_wallet_lower_bound"))
-    live_wallet_available=not data.get("accounting_current") and any(
+    snapshot_verified=data.get("indicative_snapshot_verified") is True
+    snapshot_current=data.get("indicative_snapshot_current") is True
+    freshness="STALE · " if snapshot_verified and not snapshot_current else ""
+    full_wallet=scoped_value(
+        data.get("indicative_full_wallet_value") if snapshot_verified else data.get("full_wallet_value"),
+        data.get("indicative_full_wallet_complete") if snapshot_verified else data.get("full_wallet_complete"),
+        data.get("indicative_full_wallet_lower_bound") if snapshot_verified else data.get("full_wallet_lower_bound"))
+    if full_wallet!="PARTIAL / UNVERIFIED":
+        full_wallet=f"{freshness}{full_wallet}"
+    live_wallet_available=not snapshot_verified and not data.get("accounting_current") and any(
         data.get(key) is not None for key in ("live_wallet_native_sda","live_wallet_wsda",
             "live_wallet_value","live_wallet_token_value_sda"))
     if live_wallet_available:
@@ -1108,9 +1115,14 @@ def _main_text(data):
             full_wallet=f"≥{live_total:.2f} SDA (live lower bound{suffix})"
         else:
             full_wallet="PARTIAL / UNVERIFIED"
-    bot_portfolio=scoped_value(data.get("portfolio_value"),data.get("portfolio_complete"),
-                               data.get("bot_portfolio_lower_bound"))
-    full_unpriced=int(data.get("full_wallet_unpriced_count") or 0)
+    bot_portfolio=scoped_value(
+        data.get("indicative_bot_portfolio_value") if snapshot_verified else data.get("portfolio_value"),
+        data.get("indicative_bot_portfolio_complete") if snapshot_verified else data.get("portfolio_complete"),
+        data.get("indicative_bot_portfolio_lower_bound") if snapshot_verified else data.get("bot_portfolio_lower_bound"))
+    if bot_portfolio!="PARTIAL / UNVERIFIED":
+        bot_portfolio=f"{freshness}{bot_portfolio}"
+    full_unpriced=int((data.get("indicative_full_wallet_unpriced_count") if snapshot_verified
+                       else data.get("full_wallet_unpriced_count")) or 0)
     if full_unpriced:full_wallet+=f" • {full_unpriced} unpriced"
     total=f"{_fmt(data.get('total_pnl'),signed=True)} SDA"
     if data.get("total_pnl") is not None and data.get("total_partial"):total+=" (partial)"
