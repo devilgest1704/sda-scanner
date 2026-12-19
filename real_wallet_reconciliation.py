@@ -625,21 +625,32 @@ def reconcile_manual_buys(real_trader, *, snapshot_path=None,
             # BOT valuation is reported independently and cannot make verified
             # balances stale merely because an executable price is unavailable.
             bot_valuation_complete = snapshot.get("bot_portfolio_value_complete") is True
+            # REAL BUY/SELL admission consumes the BOT-owned scope. An unrelated
+            # external wallet token mismatch must remain visible as FULL WALLET
+            # degradation, but must not stale a fully verified BOT checkpoint.
             if skipped:
                 sync_error = "; ".join(item["reason"] for item in skipped)
-            elif not full_wallet_balances_verified:
-                sync_error = "FULL_WALLET_BALANCE_VERIFICATION_INCOMPLETE"
+            elif not bot_wallet_balances_verified:
+                sync_error = "BOT_WALLET_BALANCE_VERIFICATION_INCOMPLETE"
             else:
                 sync_error = None
-            sync_status = ("FRESH" if not skipped and full_wallet_balances_verified
+            sync_status = ("FRESH" if not skipped and bot_wallet_balances_verified
                            else "DEGRADED")
+            full_wallet_sync_status = "FRESH" if full_wallet_balances_verified and not skipped else "DEGRADED"
+            full_wallet_sync_error = (None if full_wallet_sync_status == "FRESH" else
+                "FULL_WALLET_BALANCE_VERIFICATION_INCOMPLETE" if not skipped else sync_error)
             state["syncStatus"] = sync_status
             state["lastSyncError"] = sync_error
+            state["botWalletSyncStatus"] = sync_status
+            state["fullWalletSyncStatus"] = full_wallet_sync_status
+            state["fullWalletSyncError"] = full_wallet_sync_error
             state["lastSyncValuationStatus"] = "COMPLETE" if bot_valuation_complete else "PARTIAL"
             state["walletSyncSource"] = snapshot_source
             real_trader.save_state(state)
             return {"ok": sync_status == "FRESH", "syncStatus": state["syncStatus"],
                     "syncError": state["lastSyncError"],
+                    "fullWalletSyncStatus": full_wallet_sync_status,
+                    "fullWalletSyncError": full_wallet_sync_error,
                     "valuationStatus": state["lastSyncValuationStatus"],
                     "lastSyncAttemptAt": attempted,
                     "lastSuccessfulWalletSync": state.get("lastSuccessfulWalletSync"),
