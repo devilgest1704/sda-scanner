@@ -314,7 +314,7 @@ def test_indicative_market_marks_do_not_replace_executable_sell_values(portfolio
     assert data["portfolio_mark_value"] is not None
     assert data["open_pnl"] is None
     assert data["open_pnl_mark"] is not None
-    assert "BOT PORTFOLIO MARK" in views._main_text(data)
+    assert "BOT PORTFOLIO:" in views._main_text(data)
     portfolio_text=views._portfolio_text(data)
     assert "indicative mark only; SELL quote unavailable" in portfolio_text
     assert "BOT executable SELL valuation" in portfolio_text
@@ -470,7 +470,10 @@ def test_portfolio_contains_only_nine_blockchain_fifo_positions(built_data):
     assert "BOT PORTFOLIO: 297.4708 SDA" in text
     assert "Native SDA: 120.4992 SDA" in text
     assert "HAQ" not in text and "PINE" not in text
-    assert "JOINIT" in text and "NXS" in text
+    # Detailed external/unpriced token names live in the diagnostics data/view,
+    # not in the compact portfolio summary.
+    assert {"JOINIT", "NXS"} <= set(built_data.get("indicative_full_wallet_unpriced_assets") or [])
+    assert "JOINIT" not in text and "NXS" not in text
     assert len(built_data["positions"]) == 9
     assert "XEN 18.86 SDA -1.23" in text
 
