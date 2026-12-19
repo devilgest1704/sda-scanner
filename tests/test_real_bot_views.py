@@ -167,14 +167,16 @@ def isolated_views(monkeypatch):
 def portfolio_dashboard(monkeypatch):
     state = _accounting_state()
     runtime = {
-        "positions": {p["token"]: {"source": "BOT","remaining_quantity":str(100*10**18)}
+        "positions": {p["token"]: {"source": "BOT","remaining_quantity":str(100*10**18),
+                                   "remaining_cost_basis":p["cost_basis_sda"],"decimals":18}
                        for p in state["open_positions"]},
         "trades": [{"action": "BUY", "tx": p["buy_tx"], "token": p["token"]}
                    for p in state["open_positions"]],
     }
     dashboard = SimpleNamespace(load=lambda path, default: (
         state if path == "real_accounting_state.json" else
-        runtime if path == "real_trade_state.json" else default))
+        runtime if path == "real_trade_state.json" else
+        sell_trace if path == "real_sell_cycle_trace.json" else default))
     health={"schema_version":1,"status":"COMPLETE","updated_at":state["generated_at"],
         "snapshot_generated_at":state["generated_at"],
         "last_verified_generated_at":state["generated_at"],
@@ -200,6 +202,26 @@ def portfolio_dashboard(monkeypatch):
                      "real_sell_protection": "ACTIVE",
                      "real_positions_evaluated": len(state["open_positions"]),
                      "real_positions_total": len(state["open_positions"])}
+    sell_evidence = {
+        token: {
+            "failure_category": None, "status": "NO_THRESHOLD",
+            "wallet_verification_status": "UNCHANGED",
+            "last_successful_evaluation": fresh_stamp,
+            "timestamp": fresh_stamp, "price_age_seconds": 0,
+        }
+        for token in runtime["positions"]
+    }
+    sell_trace = {
+        "updated_at": fresh_stamp,
+        "current": {
+            "cycle_id": fresh_stamp, "worker_sha": worker_status["worker_code_sha"],
+            "worker_head_sha": worker_status["worker_head_sha"],
+            "sell_stage_completion": fresh_stamp, "sell_stage_exit_code": 0,
+            "positions_total": len(sell_evidence), "positions_evaluated": len(sell_evidence),
+            "positions_skipped": 0, "rpc_failures": 0, "pending_intents": 0,
+            "sell_health": "ACTIVE", "position_evidence": sell_evidence,
+        },
+    }
     monkeypatch.setattr(rb, "_load_worker_status", lambda _d: dict(worker_status))
     monkeypatch.setattr(rb, "_status", lambda _w: "🟢 LIVE")
     tracked_snapshot = {
