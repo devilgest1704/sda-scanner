@@ -178,6 +178,8 @@ def portfolio_dashboard(monkeypatch):
     monkeypatch.setattr(rb,"_remote_json",lambda _d,_path:health)
     fresh_stamp = datetime.now(timezone.utc).isoformat()
     worker_status = {"enabled": True, "dry_run": False, "syncStatus": "FRESH",
+                     "accounting_sync_health_version": 1, "worker_code_approval": "APPROVED",
+                     "code_integrity": "OK", "worker_code_sha": "a" * 40, "worker_head_sha": "a" * 40,
                      "lastSuccessfulWalletSync": fresh_stamp,
                      "lastBlockchainSnapshotGeneratedAt": state["generated_at"],
                      "lastBlockchainSnapshotSha256": real_accounting_health.snapshot_digest(state),
@@ -278,12 +280,13 @@ def test_cached_telegram_values_are_unverified_when_sync_degrades(portfolio_dash
     text, _ = views.render_view(portfolio_dashboard, "main", cache_only=True)
     assert "Accounting: 🟡 DEGRADED" in text
     assert "Portfolio: UNVERIFIED" in text
-    assert "Valuation: 🟡 PARTIAL" in text
+    assert "Valuation: ⚪ UNVERIFIED" in text
+    assert "Portfolio: PARTIAL / UNVERIFIED" in text
     assert "Unrealized" not in text and "Realized" not in text
     assert "BOT PORTFOLIO MARK" not in text
     assert "FULL WALLET reconciliation" not in text
     assert "REAL capacity:" not in text
-    assert "Positions: UNVERIFIED" in text
+    assert "Positions: 9/10 evaluated" in text
 
 
 def test_live_full_wallet_remains_visible_when_bot_accounting_is_stale(portfolio_dashboard, monkeypatch):
@@ -390,7 +393,8 @@ def test_portfolio_contains_only_nine_blockchain_fifo_positions(built_data):
     for symbol, _value, _pnl in POSITION_ROWS:
         assert symbol in text
     assert "BOT PORTFOLIO:" in text
-    assert "FULL WALLET: 351.3083 SDA (partial lower bound)" in text
+    assert "FULL WALLET: ≥121.3415 SDA (partial lower bound)" in text
+    assert "BOT PORTFOLIO: ≥121.3415 SDA (partial lower bound)" in text
     assert "Native SDA: 120.4992 SDA" in text
     assert "HAQ" not in text and "PINE" not in text
     assert "JOINIT" in text and "NXS" in text
@@ -527,8 +531,8 @@ def test_legacy_real_wallet_and_statistics_reports_use_the_same_state(portfolio_
     dashboard = portfolio_dashboard
     expected_main, _ = views.render_view(dashboard, "main", refresh=True)
     expected_stats, _ = views.render_view(dashboard, "stats", refresh=True)
-    assert "Portfolio: 121.3415 SDA (partial)" in expected_main
-    assert "Positions: 9/10 (verified)" in expected_main
+    assert "Portfolio: ≥121.3415 SDA (partial)" in expected_main
+    assert "Positions: 9/10 evaluated" in expected_main
     assert "2 unpriced" not in expected_main
     assert real_wallet_market_fix.real_trading_report(dashboard) == expected_main
     assert real_wallet_market_fix.real_statistics_report(dashboard) == expected_stats
