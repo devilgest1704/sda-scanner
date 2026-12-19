@@ -86,8 +86,10 @@ changed.
    A known FULL WALLET-only degradation or an unresolved proceeds amount for
    an already-closed manual disposal may leave accounting/valuation DEGRADED,
    but must not block admission when live SELL coverage and native SDA proof
-   are complete. Generic RPC failures, stale SELL evidence, unresolved SELL
-   intents, or any open-position balance mismatch remain fail-closed.
+   are complete. Stale blockchain snapshots may support BUY admission only
+   while their age is at most 20 minutes; older snapshots fail closed. Generic
+   RPC failures, stale SELL evidence, unresolved SELL intents, or any
+   open-position balance mismatch also remain fail-closed.
 5. Confirm the verified REAL BOT position count, remaining cost basis,
    pending BUY reservations/claims, native SDA balance, no conflicting BUY
    or SELL intent, and active SELL V2 protection.
