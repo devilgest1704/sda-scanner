@@ -524,3 +524,59 @@ def test_qualifying_buy_signal_remains_visible_when_real_capacity_is_full(env, m
     assert diagnostics["buy_signal"] == "QUALIFYING"
     assert diagnostics["admission"] == "POSITION LIMIT"
     assert "REAL BUY: 🟡 BLOCKED — POSITION LIMIT" in text
+
+
+
+def test_positions_remain_verified_from_live_sell_trace_when_bot_accounting_is_incomplete(env):
+    _set_state(env, count=9)
+    now = datetime.now(timezone.utc)
+    stamp = now.isoformat()
+    accounting = env.files["real_accounting_state.json"]
+    accounting["bot_reconciliation_status"] = "INCOMPLETE"
+    health = env.files["real_accounting_sync_health.json"]
+    health["status"] = "DEGRADED"
+    health["bot_reconciliation_status"] = "INCOMPLETE"
+    health["full_wallet_reconciliation_status"] = "INCOMPLETE"
+    worker = env.worker
+    worker.update({
+        "syncStatus": "DEGRADED",
+        "lastSyncError": "BOT_WALLET_BALANCE_VERIFICATION_INCOMPLETE",
+        "real_max_open_positions": 15,
+        "real_capital_cap_sda": 450,
+        "lastWorkerHeartbeat": stamp,
+        "last_real_sell_evaluation_at": stamp,
+        "real_positions_total": 9,
+        "real_positions_evaluated": 9,
+    })
+    state = env.files["real_trade_state.json"]
+    evidence = {
+        token: {
+            "failure_category": None, "status": "NO_THRESHOLD",
+            "wallet_verification_status": "UNCHANGED",
+            "last_successful_evaluation": stamp, "timestamp": stamp,
+            "price_age_seconds": 0,
+        }
+        for token in state["positions"]
+    }
+    env.files["real_sell_cycle_trace.json"] = {
+        "updated_at": stamp,
+        "current": {
+            "cycle_id": stamp, "worker_sha": worker["worker_code_sha"],
+            "worker_head_sha": worker["worker_head_sha"],
+            "sell_stage_completion": stamp, "sell_stage_exit_code": 0,
+            "positions_total": 9, "positions_evaluated": 9,
+            "positions_skipped": 0, "rpc_failures": 0,
+            "pending_intents": 0, "sell_health": "ACTIVE",
+            "position_evidence": evidence,
+        },
+    }
+
+    real = telegram_home.real_capacity(env.dashboard)
+
+    assert real is not None
+    assert real["positions"] == 9
+    assert real["positions_verified"] is True
+    assert real["max_positions"] == 15
+    assert real["admission_verified"] is False
+    assert real["available"] is None
+    assert real["next_buy"] is None
