@@ -348,6 +348,7 @@ def test_external_wallet_balance_mismatch_does_not_block_verified_bot_sync(tmp_p
     source["validation"]["wallet_balances_verified"] = False
     source["validation"]["bot_wallet_balances_verified"] = True
     source["wallet_value_complete"] = False
+    source["bot_portfolio_value_complete"] = False
     path = tmp_path / "real_accounting_state.json"
     path.write_text(json.dumps(source), encoding="utf-8")
     trader = FakeTrader()
