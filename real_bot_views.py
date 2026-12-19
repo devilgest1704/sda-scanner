@@ -114,8 +114,8 @@ def _use_last_verified_values(data, accounting_current=False):
         data["bot_portfolio_lower_bound"]=False
         data["native_sda"]=None
         data["wsda_balance_sda"]=None
-        data["real_positions_verified"]=False
-        data["capacity_status"]="UNVERIFIED"
+        # Fresh SELL-cycle evidence and live native-capacity proof are independent
+        # of stale accounting valuation; do not erase them here.
         for position in data.get("positions") or []:
             position.update({"value_sda":None,"pnl_sda":None,"price_sda":None,
                              "mark_value_sda":None,"mark_pnl_sda":None,
