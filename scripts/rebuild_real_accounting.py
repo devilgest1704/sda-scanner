@@ -223,6 +223,8 @@ def wallet_asset_valuations(priced, open_contracts, ledger_contracts, wsda, retr
             "onchain_decimals":holding.get("onchain_decimals"),
             "onchain_balance_raw":holding.get("onchain_balance_raw"),
             "explorer_balance_raw":holding.get("explorer_balance_raw"),
+            "explorer_balance_matches":holding.get("explorer_balance_matches"),
+            "integrity_error":holding.get("integrity_error"),
             "balance_verified":balance_verified,"decimals_verified":decimals_verified,
             "category":category,"valuation_status":status,
             "price_sda":str(price) if price is not None else None,
