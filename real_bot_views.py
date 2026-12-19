@@ -750,11 +750,36 @@ def _build_dashboard_data(dashboard):
     except Exception:
         deployed_open_sda=None
         pending_buy_sda=None
-    capacity_verified=bool(real_positions_verified and accounting_current and bot_admission_verified
-                            and native is not None and deployed_open_sda is not None
-                            and pending_buy_sda is not None)
+    live_native_verified=False
+    if sell_positions_verified:
+        try:
+            native=real_trader.native_balance(real_trader.wallet_address())/10**18
+            live_native_verified=(isinstance(native,(int,float)) and math.isfinite(native) and native>=0)
+        except (OSError,RuntimeError,TypeError,ValueError):
+            native=None
+    worker_sync_status=str((worker or {}).get("syncStatus") or "").upper()
+    worker_sync_error=str((worker or {}).get("lastSyncError") or "")
+    allowed_degraded_errors={
+        "FULL_WALLET_BALANCE_VERIFICATION_INCOMPLETE",
+        "ValueError: wallet balance below blockchain open-lot quantity",
+    }
+    stale_prefix="stale blockchain snapshot ("
+    stale_suffix="s old)"
+    stale_age=(worker_sync_error[len(stale_prefix):-len(stale_suffix)]
+               if worker_sync_error.startswith(stale_prefix) and worker_sync_error.endswith(stale_suffix) else "")
+    sync_admission_ok=(worker_sync_status=="FRESH"
+        or (worker_sync_status=="DEGRADED" and worker_sync_error in allowed_degraded_errors)
+        or (worker_sync_status=="STALE" and stale_age.isdigit()))
+    profile_ok=bool(
+        capacity_max_positions==cfg.MAX_OPEN_POSITIONS
+        and abs(capacity_cap_sda-cfg.TRADING_WALLET_CAPITAL_SDA)<1e-9
+        and abs(capacity_buy_sda-cfg.position_sda())<1e-9)
+    capacity_verified=bool(sell_positions_verified and sync_admission_ok and profile_ok
+                            and live_native_verified and deployed_open_sda is not None
+                            and pending_buy_sda is not None and not pending_buys)
     available_capital_sda=(max(0.0,min(capacity_cap_sda-deployed_open_sda-pending_buy_sda,native))
-                           if capacity_verified else None)
+                           if native is not None and deployed_open_sda is not None
+                           and pending_buy_sda is not None else None)
     buy_records=[{"symbol":x.get("symbol") or "UNKNOWN","at":x.get("at"),
         "invested_sda":rb._finite_number(x.get("invested_sda")),"tx":x.get("tx"),
         "token":str(x.get("contract") or "").lower()}
