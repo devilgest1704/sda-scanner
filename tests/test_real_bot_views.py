@@ -519,6 +519,9 @@ def test_current_verified_bot_pnl_survives_missing_live_marks(portfolio_dashboar
         "market_complete": False,
     })
 
+    # Simulate a cold Telegram process: the health cache is empty until this
+    # dashboard build loads the current remote health document.
+    views._ACCOUNTING_HEALTH.clear()
     data = views._build_dashboard_data(portfolio_dashboard)
 
     assert data["accounting_current"] is True

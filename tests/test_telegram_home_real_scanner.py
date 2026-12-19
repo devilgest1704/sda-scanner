@@ -700,3 +700,42 @@ def test_stale_accounting_snapshot_does_not_block_fresh_sell_and_native_admissio
     assert telegram_home.real_gate(real, "0x" + "1" * 40) == (
         "UNVERIFIED", "wallet admission evidence degraded"
     )
+
+def test_home_valuation_uses_authoritative_full_wallet_completeness(monkeypatch):
+    data = {
+        "source": "live",
+        "positions": [],
+        "max_positions": 15,
+        "accounting_verified": True,
+        "accounting_current": True,
+        "accounting_bot_reconciliation_status": "COMPLETE",
+        "full_wallet_complete": False,
+        # Indicative marks may cover priced assets while the full wallet remains partial.
+        "indicative_full_wallet_complete": True,
+        "indicative_full_wallet_value": 504.701,
+        "indicative_snapshot_current": True,
+        "native_balance_verified": True,
+        "indicative_native_sda": 276.4525,
+        "real_sell_status": "ACTIVE",
+        "market_status": "HEALTHY",
+    }
+    real = {
+        "positions": 9, "max_positions": 15, "positions_verified": True,
+        "admission_status": "READY", "native_available": 276.4525,
+        "capacity_values_verified": True, "deployed_open": 250.0,
+        "cap": 450.0, "pending_capital": 0.0, "available": 200.0,
+        "next_buy": 30.0,
+    }
+    monkeypatch.setattr(telegram_home.real_bot_views, "_get_data", lambda _dashboard: data)
+    monkeypatch.setattr(telegram_home, "_scanner_inputs",
+                        lambda _dashboard, portfolio_data=None: ([], real, {"buy_data": {}}))
+    monkeypatch.setattr(telegram_home, "real_buy_status",
+                        lambda *_args: ("NO QUALIFYING SIGNAL", None, None))
+    monkeypatch.setattr(telegram_home, "_buy_label", lambda *_args: "NO QUALIFYING SIGNAL")
+
+    model = telegram_home.presentation_model(SimpleNamespace())
+    rendered = telegram_home.real_trading_text(model)
+    assert model["valuation_status"] == "PARTIAL"
+    assert "Portfolio: 504.7010 SDA (partial)" in rendered
+    assert "Valuation: 🟡 PARTIAL" in rendered
+

@@ -532,9 +532,6 @@ def _build_dashboard_data(dashboard):
     validation=accounting.get("validation")
     if not isinstance(validation,dict):
         validation={}
-    verified=(accounting.get("bot_reconciliation_status")=="COMPLETE"
-              and validation.get("router_evidence_verified") is True)
-    accounting_current=bool(verified and _accounting_is_current(dashboard,accounting))
     try:
         accounting_health=rb._remote_json(dashboard,"real_accounting_sync_health.json")
         accounting_health=accounting_health if isinstance(accounting_health,dict) else {}
@@ -542,7 +539,14 @@ def _build_dashboard_data(dashboard):
         _ACCOUNTING_HEALTH.update(accounting_health)
     except Exception as exc:
         _log(f"Accounting rebuild health unavailable: {type(exc).__name__}: {exc}")
+        _ACCOUNTING_HEALTH.clear()
         accounting_health={}
+    verified=(accounting.get("bot_reconciliation_status")=="COMPLETE"
+              and validation.get("router_evidence_verified") is True)
+    # Load the current health document before evaluating freshness. On a cold
+    # process the module cache is empty; evaluating first incorrectly labels a
+    # newly published, fresh snapshot as STALE for the first Telegram render.
+    accounting_current=bool(verified and _accounting_is_current(dashboard,accounting))
     try:
         worker=rb._load_worker_status(dashboard)
     except Exception:
