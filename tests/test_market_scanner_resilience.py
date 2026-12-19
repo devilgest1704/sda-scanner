@@ -136,7 +136,7 @@ def test_market_source_alert_is_concise_and_rate_limited(monkeypatch, tmp_path):
     text = post.call_args.kwargs["json"]["text"]
     assert "BUY data degraded" in text
     assert "HTTP 521" in text
-    assert "REAL SELL protection: UNKNOWN" in text
+    assert "REAL SELL protection: UNVERIFIED" in text
     assert "Traceback" not in text
 
 
