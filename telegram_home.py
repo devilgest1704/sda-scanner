@@ -804,7 +804,7 @@ def portfolio_diagnostics_text(model):
             return f"{label}: UNVERIFIED"
         prefix="" if complete else "≥"
         suffix="" if complete else " (partial)"
-        return f"{label}: {prefix}{value:.4f} SDA{suffix}"
+        return f"{label}: {freshness}{prefix}{value:.4f} SDA{suffix}"
     def executable_line(label,value,complete,lower):
         if value is None:
             return f"{label}: UNVERIFIED"
