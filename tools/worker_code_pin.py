@@ -413,7 +413,8 @@ def write_status(cwd=None, output=STATUS_FILE):
     status["health"] = "CODE_SHA_DRIFT" if status["code_integrity"] == "CODE_SHA_DRIFT" else "OK"
     if status["health"] == "CODE_SHA_DRIFT" or sell_protection != "ACTIVE":
         status["worker_health"] = "CRITICAL_FAILURE"
-    elif (sync_status != "FRESH" or reconciliation_health != "ACTIVE" or whale_health != "HEALTHY"
+    elif (sync_status in {"STALE", "FAILED", "DEGRADED", "IN_PROGRESS"}
+          or reconciliation_health != "ACTIVE" or whale_health != "HEALTHY"
           or market_health != "HEALTHY" or market_analysis_health != "HEALTHY"):
         status["worker_health"] = "BUY_DATA_DEGRADED"
     else:
