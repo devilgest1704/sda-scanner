@@ -257,6 +257,23 @@ def test_wallet_asset_valuations_distinguish_verified_external_and_unpriced():
     assert by_contract[dust]["value_sda"] == "0.00008"
 
 
+def test_transaction_detail_fetch_skips_complete_address_index_rows():
+    complete = {
+        "from": "0x" + "1" * 40,
+        "to": "0x" + "2" * 40,
+        "value": "0",
+        "status": "ok",
+        "result": "success",
+        "fee": {"value": "123"},
+        "method": "transfer",
+    }
+    incomplete = {**complete, "fee": None}
+    txmap = {"complete": complete, "incomplete": incomplete}
+    assert accounting.transaction_hashes_requiring_detail(
+        ["complete", "missing", "incomplete"], txmap
+    ) == ["missing", "incomplete"]
+
+
 @pytest.mark.parametrize("onchain_decimals,onchain_balance,expected", [
     (18, 123456, (True, True, True)),
     (6, 123456, (False, True, True)),
