@@ -265,6 +265,36 @@ def test_partial_or_stale_valuation_is_never_labelled_complete(ui, real_data, mo
 
 
 
+def test_stale_accounting_keeps_last_verified_values_and_independent_sell_cycle(ui, real_data):
+    now = datetime.now(timezone.utc).isoformat()
+    worker = {
+        "enabled": True, "dry_run": False, "accounting_sync_health_version": 1,
+        "worker_code_approval": "APPROVED", "code_integrity": "OK", "code_drift": [],
+        "worker_code_sha": "a" * 40, "worker_head_sha": "b" * 40,
+        "worker_pinned_fingerprint": "c" * 64, "worker_run_id": "123",
+        "lastWorkerHeartbeat": now, "last_real_sell_evaluation_at": now,
+        "real_sell_protection": "ACTIVE", "real_positions_evaluated": 10,
+        "real_positions_total": 10, "syncStatus": "STALE",
+    }
+    real_data.update({
+        "worker": worker, "real_sell_status": "ACTIVE",
+        "accounting_current": False, "accounting_verified": True,
+        "accounting_health_status": "DEGRADED", "real_positions_verified": False,
+        "indicative_snapshot_verified": True, "indicative_snapshot_current": False,
+        "indicative_full_wallet_value": 122.0, "indicative_full_wallet_complete": False,
+        "indicative_native_sda": 100.0, "native_balance_verified": True,
+    })
+    model = telegram_home.presentation_model(ui.dashboard, data=real_data)
+    rendered = telegram_home.real_trading_text(model)
+    assert "Portfolio: STALE · 122.0000 SDA (partial)" in rendered
+    assert "Available SDA: STALE · 100.0000 SDA" in rendered
+    assert "Positions: 10/10 evaluated" in rendered
+    assert "Accounting: 🟡 DEGRADED" in rendered
+    assert "Valuation: 🟡 PARTIAL" in rendered
+    assert "SELL: 🟢 ACTIVE" in rendered
+    assert "BUY: 🟢 READY" not in rendered
+
+
 def test_staged_capacity_values_render_consistently_across_telegram_views():
     real = _real(positions=10, max_positions=15, deployed=280.0, cap=450.0, next_buy=30.0)
     real["deployed_open"] = 280.0
