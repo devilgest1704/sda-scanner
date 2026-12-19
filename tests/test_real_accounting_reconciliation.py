@@ -920,11 +920,20 @@ def test_accounting_watchdog_ignores_state_only_sha_drift():
     assert "if (!codeOutdated) continue;" in watchdog
 
 
+def test_accounting_rebuild_retriggers_for_wallet_sync_contract_changes():
+    workflow = Path(".github/workflows/real-accounting-readonly.yml").read_text(encoding="utf-8")
+    assert '"real_wallet_reconciliation.py"' in workflow
+    assert '"real_paper_bridge.py"' in workflow
+
+
 def test_accounting_publisher_watchdog_has_immediate_recovery_triggers():
     watchdog = Path(".github/workflows/real-accounting-publisher-watchdog.yml").read_text(encoding="utf-8")
     assert "async function cancelWorkflowRunSafely" in watchdog
     assert "[404, 409, 422].includes(error.status)" in watchdog
     assert '"POST /repos/{owner}/{repo}/actions/runs/{run_id}/force-cancel"' in watchdog
+    assert "let queuedCancelFallback = false;" in watchdog
+    assert "normal cancellation fallback for verified obsolete queued accounting run" in watchdog
+    assert "runnerAcquired" in watchdog
     assert "github.request(" in watchdog
     assert 'expectedStatus === "queued"' in watchdog
     assert "github.rest.actions.getWorkflowRun" in watchdog
