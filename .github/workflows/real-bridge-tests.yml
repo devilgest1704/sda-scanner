@@ -226,10 +226,18 @@ jobs:
           runtime_tokens={str(t).lower() for t,p in (runtime.get("positions") or {}).items()
                           if isinstance(p,dict) and float(p.get("remaining_quantity") or p.get("token_amount_raw") or 0)>0
                           and not views._runtime_dust(t,p,metadata)}
-          assert {str(p["token"]).lower() for p in data["positions"]} == accounting_tokens
-          missing_runtime_tokens=accounting_tokens-runtime_tokens
-          assert all(p["source"]=="MANUAL" for p in data["positions"]
-                     if str(p["token"]).lower() in missing_runtime_tokens)
+          displayed_tokens={str(p["token"]).lower() for p in data["positions"]}
+          if data.get("real_positions_verified"):
+              # A fresh SELL-cycle wallet proof is newer than the accounting snapshot and
+              # correctly excludes tokens already sold on-chain after that snapshot.
+              assert displayed_tokens == runtime_tokens
+          else:
+              # Without a fresh SELL proof, retain the conservative accounting view;
+              # unmatched runtime positions must be explicitly manual imports.
+              assert displayed_tokens == accounting_tokens
+              missing_runtime_tokens=accounting_tokens-runtime_tokens
+              assert all(p["source"]=="MANUAL" for p in data["positions"]
+                         if str(p["token"]).lower() in missing_runtime_tokens)
           runtime_buy_txs={str(trade.get("tx") or trade.get("tx_hash") or "").lower()
                            for trade in runtime.get("trades") or []
                            if isinstance(trade,dict)
