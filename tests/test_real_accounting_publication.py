@@ -35,7 +35,6 @@ def paths(monkeypatch, tmp_path):
     return evidence
 
 
-@pytest.mark.parametrize("failure", ["start", "failure", "missing", "incomplete", "logs"])
 def test_bot_snapshot_health_accepts_index_lag_when_latest_rpc_cash_is_verified():
     now = datetime.now(timezone.utc)
     candidate = _candidate()
@@ -70,6 +69,7 @@ def test_bot_snapshot_health_accepts_index_lag_when_latest_rpc_cash_is_verified(
     )[0] is True
 
 
+@pytest.mark.parametrize("failure", ["start", "failure", "missing", "incomplete", "logs"])
 def test_incomplete_rebuild_never_replaces_snapshot(paths, failure):
     original = publication.SNAPSHOT.read_bytes()
     candidate = _candidate()
