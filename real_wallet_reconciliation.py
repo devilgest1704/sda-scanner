@@ -158,7 +158,7 @@ def bot_positions_match_snapshot(real_state, snapshot):
             return False, "BOT_SNAPSHOT_POSITION_INVALID"
         if not token.startswith("0x") or not quantity.is_finite() or quantity <= 0 or not 0 <= decimals <= 36:
             return False, "BOT_SNAPSHOT_POSITION_INVALID"
-        expected[token] = expected.get(token, Decimal("0")) + quantity
+        expected[token] = expected.get(token, Decimal(0)) + quantity
         decimals_by_token[token] = decimals
     actual = {}
     for key, position in runtime.items():
