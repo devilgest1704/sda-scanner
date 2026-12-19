@@ -638,5 +638,8 @@ def test_stale_accounting_snapshot_does_not_block_fresh_sell_and_native_admissio
     real = telegram_home.real_capacity(env.dashboard)
     assert real is not None
     assert real["positions_verified"] is True
-    assert real["admission_verified"] is True
+    assert real["admission_verified"] is False
     assert real["available"] == 140.0
+    assert telegram_home.real_gate(real, "0x" + "1" * 40) == (
+        "UNVERIFIED", "wallet admission evidence degraded"
+    )
