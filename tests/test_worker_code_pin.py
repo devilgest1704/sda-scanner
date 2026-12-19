@@ -6,6 +6,7 @@ import unittest
 from pathlib import Path
 
 from tools import worker_code_pin as pin
+import real_accounting_health
 
 
 def git(cwd, *args):
@@ -212,6 +213,71 @@ class WorkerCodePinTests(unittest.TestCase):
         status = pin.write_status(cwd=self.root)
         self.assertEqual(status["whale_source_health"], "SOURCE_UNAVAILABLE")
         self.assertEqual(status["worker_health"], "BUY_DATA_DEGRADED")
+
+    def test_bot_reconciliation_stays_active_for_matching_full_wallet_only_degradation(self):
+        self.do_pin(runs((self.h.S2, "completed", "success")), run_id="557")
+        stamp = pin._now()
+        accounting = {
+            "schema_version": 1,
+            "generated_at": stamp,
+            "blockchain_range": {"latest_block": 12345},
+            "bot_reconciliation_status": "COMPLETE",
+            "bot_unresolved_transactions": [],
+            "bot_portfolio_value_lower_bound": True,
+            "validation": {
+                "router_evidence_verified": True,
+                "cash_reconciliation_zero": True,
+                "native_balance_verified": True,
+                "ledger_loaded": True,
+                "all_pagination_exhausted": True,
+                "detail_fetch_errors": {},
+                "log_fetch_errors": {},
+                "unmatched_sell_count": 0,
+                "bot_wallet_balances_verified": True,
+                "wallet_balances_verified": False,
+            },
+        }
+        digest = real_accounting_health.snapshot_digest(accounting)
+        wallet_sync = {
+            "syncStatus": "DEGRADED",
+            "lastSyncError": "FULL_WALLET_BALANCE_VERIFICATION_INCOMPLETE",
+            "lastSuccessfulWalletSync": "2026-12-19T07:23:53+00:00",
+            "lastSuccessfulBotWalletSync": stamp,
+            "lastBlockchainSnapshotGeneratedAt": stamp,
+            "lastBlockchainSnapshotSha256": digest,
+            "lastBlockchainSnapshotBlock": 12345,
+            "lastSuccessfulReconciliation": "2026-12-19T07:23:57+00:00",
+        }
+        write(self.root, "real_accounting_state.json", json.dumps(accounting))
+        write(self.root, "real_trade_state.json", json.dumps({
+            "syncStatus": "DEGRADED",
+            "lastSyncError": wallet_sync["lastSyncError"],
+            "lastSuccessfulWalletSync": wallet_sync["lastSuccessfulWalletSync"],
+            "lastSuccessfulBotWalletSync": stamp,
+            "positions": {},
+        }))
+        bridge = {"wallet_sync": wallet_sync, "last_actions": []}
+        write(self.root, "real_paper_bridge_state.json", json.dumps(bridge))
+
+        status = pin.write_status(cwd=self.root)
+        self.assertEqual(status["syncStatus"], "DEGRADED")
+        self.assertEqual(status["lastSuccessfulBotWalletSync"], stamp)
+        self.assertEqual(status["manual_reconciliation"], "ACTIVE")
+
+        # A stale/mismatched consumed snapshot or failed BOT balance check
+        # must retain FAILING rather than being hidden by the external-only code.
+        wallet_sync["lastBlockchainSnapshotSha256"] = "0" * 64
+        bridge["wallet_sync"] = wallet_sync
+        write(self.root, "real_paper_bridge_state.json", json.dumps(bridge))
+        status = pin.write_status(cwd=self.root)
+        self.assertEqual(status["manual_reconciliation"], "FAILING")
+
+        wallet_sync["lastBlockchainSnapshotSha256"] = digest
+        accounting["validation"]["bot_wallet_balances_verified"] = False
+        write(self.root, "real_accounting_state.json", json.dumps(accounting))
+        write(self.root, "real_paper_bridge_state.json", json.dumps(bridge))
+        status = pin.write_status(cwd=self.root)
+        self.assertEqual(status["manual_reconciliation"], "FAILING")
 
     def test_freshness_rejects_naive_and_future_observations(self):
         self.assertFalse(pin._freshness("2026-12-16T19:00:00"))
