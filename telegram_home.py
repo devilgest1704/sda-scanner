@@ -768,9 +768,20 @@ def portfolio_text(model):
     for position in bot_positions:
         symbol = str(position.get("symbol") or "UNKNOWN")[:12]
         value = position.get("indicative_value_sda") if snapshot_verified else None
-        if value is not None:
-            prefix = "STALE · " if stale else "≈"
-            lines.append(f"{symbol}: {prefix}{value:.2f} SDA")
+        sell_value=(position.get("value_sda") if snapshot_current else
+                    position.get("last_verified_value_sda"))
+        pnl_value=(position.get("pnl_sda") if snapshot_current else
+                   position.get("last_verified_pnl_sda"))
+        pnl_prefix="STALE · " if position.get("last_verified_pnl_sda") is not None and not snapshot_current else ""
+        if value is not None and sell_value is not None:
+            pnl_text=f" | PnL {pnl_prefix}{pnl_value:+.2f} SDA" if pnl_value is not None else " | PnL UNVERIFIED"
+            lines.append(f"{symbol}: ≈{value:.2f} SDA | SELL quote {sell_value:.2f} SDA{pnl_text}")
+        elif value is not None:
+            prefix = "STALE · " if stale else ""
+            lines.append(f"{symbol}: {prefix}≈{value:.2f} SDA | indicative mark only; SELL quote unavailable")
+        elif sell_value is not None:
+            pnl_text=f" | PnL {pnl_prefix}{pnl_value:+.2f} SDA" if pnl_value is not None else " | PnL UNVERIFIED"
+            lines.append(f"{symbol}: SELL quote {sell_value:.2f} SDA{pnl_text}")
         else:
             lines.append(f"{symbol}: UNPRICED")
     if not bot_positions:
