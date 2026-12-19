@@ -177,7 +177,7 @@ def bot_positions_match_snapshot(real_state, snapshot):
             return False, "BOT_RUNTIME_POSITION_INVALID"
         if raw == 0:
             continue
-        actual[token] = actual.get(token, Decimal("0")) + raw / (Decimal(10) ** decimals)
+        actual[token] = actual.get(token, Decimal(0)) + raw / (Decimal(10) ** decimals)
     if set(actual) != set(expected):
         return False, "BOT_RUNTIME_POSITION_SET_MISMATCH"
     assets = (snapshot.get("wallet_valuation") or {}).get("wallet_assets")
@@ -255,7 +255,7 @@ def verified_sell_position_count(real_state, worker, trace, now=None, max_age=5 
         try:
             if Decimal(str(raw)) > 0:
                 runtime_tokens.add(token)
-        except Exception:
+        except (TypeError, ValueError, ArithmeticError):
             return False, 0, "SELL_RUNTIME_POSITION_INVALID"
     evidence_tokens = {str(token).lower() for token in evidence}
     if runtime_tokens != evidence_tokens or len(evidence_tokens) != evaluated:
