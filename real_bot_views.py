@@ -1108,37 +1108,53 @@ def _main_text(data):
 
 def _portfolio_text(data):
     lines=["📊 REAL PORTFOLIO"]
-    full=data.get("full_wallet_value")
-    if full is None:lines.append("🌐 FULL WALLET: PARTIAL / UNVERIFIED")
+    snapshot_verified=data.get("indicative_snapshot_verified") is True
+    snapshot_current=data.get("indicative_snapshot_current") is True
+    stale=snapshot_verified and not snapshot_current
+    freshness="STALE · " if stale else ""
+    full=(data.get("indicative_full_wallet_value") if snapshot_verified else data.get("full_wallet_value"))
+    full_complete=(data.get("indicative_full_wallet_complete") if snapshot_verified else data.get("full_wallet_complete"))
+    full_lower=(data.get("indicative_full_wallet_lower_bound") if snapshot_verified else data.get("full_wallet_lower_bound"))
+    if full is None:
+        lines.append("🌐 FULL WALLET: PARTIAL / UNVERIFIED")
     else:
-        qualifier="" if data.get("full_wallet_complete") else " (partial lower bound)"
-        lines.append(f"🌐 FULL WALLET: {full:.4f} SDA{qualifier}")
-    bot=data.get("portfolio_value")
-    if bot is None:lines.append("🤖 BOT PORTFOLIO: PARTIAL / UNVERIFIED")
+        prefix="≥" if not full_complete and full_lower else ""
+        qualifier="" if full_complete else (" (partial lower bound)" if full_lower else " (partial / unverified)")
+        lines.append(f"🌐 FULL WALLET: {freshness}{prefix}{full:.4f} SDA{qualifier}")
+    bot=(data.get("indicative_bot_portfolio_value") if snapshot_verified else data.get("portfolio_value"))
+    bot_complete=(data.get("indicative_bot_portfolio_complete") if snapshot_verified else data.get("portfolio_complete"))
+    bot_lower=(data.get("indicative_bot_portfolio_lower_bound") if snapshot_verified else data.get("bot_portfolio_lower_bound"))
+    if bot is None:
+        lines.append("🤖 BOT PORTFOLIO: PARTIAL / UNVERIFIED")
     else:
-        qualifier="" if data.get("portfolio_complete") else " (partial lower bound)"
-        lines.append(f"🤖 BOT PORTFOLIO: {bot:.4f} SDA{qualifier}")
+        prefix="≥" if not bot_complete and bot_lower else ""
+        qualifier="" if bot_complete else (" (partial lower bound)" if bot_lower else " (partial / unverified)")
+        lines.append(f"🤖 BOT PORTFOLIO: {freshness}{prefix}{bot:.4f} SDA{qualifier}")
     mark=data.get("portfolio_mark_value")
     if mark is not None and not data.get("portfolio_complete"):
         lines.append(f"🧭 BOT PORTFOLIO MARK: ≈{mark:.4f} SDA (indicative)")
     if data.get("open_pnl_mark") is not None and data.get("open_pnl") is None:
         lines.append(f"📈 Indicative open PnL: {data['open_pnl_mark']:+.2f} SDA")
-    native=data.get("native_sda")
-    lines.append(f"💵 Native SDA: {native:.4f} SDA" if native is not None else "💵 Native SDA: UNVERIFIED")
-    lines.append(f"🪙 WSDA: {_fmt(data.get('wsda_balance_sda'))} SDA")
+    native=(data.get("indicative_native_sda") if snapshot_verified else data.get("native_sda"))
+    wsda=(data.get("indicative_wsda_sda") if snapshot_verified else data.get("wsda_balance_sda"))
+    lines.append(f"💵 Native SDA: {freshness}{native:.4f} SDA" if native is not None else "💵 Native SDA: UNVERIFIED")
+    lines.append(f"🪙 WSDA: {freshness}{_fmt(wsda)} SDA")
     lines += [""] + _capacity_presentation_lines(data)
-    lines += ["","Verified open BOT positions"]
+    lines += ["","Last verified BOT positions" if stale else "Verified open BOT positions"]
     for p in data.get("positions") or []:
         value,pnl=p.get("value_sda"),p.get("pnl_sda")
         if value is None:
-            mark,mark_pnl=p.get("mark_value_sda"),p.get("mark_pnl_sda")
-            if mark is not None:
-                mark_pnl_text=f" • mark PnL {mark_pnl:+.2f}" if mark_pnl is not None else ""
-                lines.append(f"🟡 {p['symbol']} ≈{mark:.2f} SDA{mark_pnl_text} • indicative mark only; SELL quote unavailable")
+            indicative=p.get("indicative_value_sda")
+            if indicative is not None:
+                mark_pnl_text=(f" • indicative PnL {p['mark_pnl_sda']:+.2f}"
+                    if p.get("mark_pnl_sda") is not None and not stale else "")
+                prefix="STALE · " if stale else "≈"
+                lines.append(f"🟡 {p['symbol']} {prefix}{indicative:.2f} SDA{mark_pnl_text} • indicative mark; executable SELL value unavailable")
             else:
                 lines.append(f"⚪ {p['symbol']} UNVERIFIED / UNPRICED")
             continue
-        if pnl is None:lines.append(f"⚪ {p['symbol']} {value:.2f} SDA • PnL UNAVAILABLE");continue
+        if pnl is None:
+            lines.append(f"⚪ {p['symbol']} {value:.2f} SDA • PnL UNAVAILABLE");continue
         icon="🟢" if pnl>=0 else "🔴"
         pct=f" ({p['pnl_pct']:+.1f}%)" if p.get("pnl_pct") is not None else ""
         price=f" @ {p['price_sda']:.6g}" if p.get("price_sda") is not None else ""
@@ -1148,7 +1164,7 @@ def _portfolio_text(data):
     if not data.get("open_complete"):
         valued=sum(p.get("value_sda") is not None for p in data.get("positions") or [])
         lines.append(f"⚠ BOT executable SELL valuation: {valued}/{len(data.get('positions') or [])} positions quoted")
-        marked=sum(p.get("mark_value_sda") is not None for p in data.get("positions") or [])
+        marked=sum(p.get("indicative_value_sda") is not None for p in data.get("positions") or [])
         if marked:
             lines.append(f"ℹ Indicative market marks: {marked}/{len(data.get('positions') or [])} positions")
     unpriced=data.get("full_wallet_unpriced_assets") or []
@@ -1160,6 +1176,7 @@ def _portfolio_text(data):
                              f"[{str(asset.get('contract') or '')[:10]}] "
                              f"qty {asset.get('quantity') or '0'} — {asset.get('valuation_status') or 'UNVERIFIED'}")
     return "\n".join(lines)
+
 
 def _date_short(value):
     stamp=rb._parse_utc(value)
