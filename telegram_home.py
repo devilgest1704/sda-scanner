@@ -745,21 +745,23 @@ def portfolio_text(model):
     snapshot_verified = data.get("indicative_snapshot_verified") is True
     snapshot_current = data.get("indicative_snapshot_current") is True
     stale = snapshot_verified and not snapshot_current
-    freshness = "STALE · " if stale else ""
-    full_value = data.get("indicative_full_wallet_value") if snapshot_verified else None
+    freshness = ("LIVE · " if model.get("portfolio_freshness") == "LIVE" else
+                 "STALE · " if model.get("portfolio_freshness") == "STALE" else "")
+    bot_freshness = "STALE · " if stale else ""
+    full_value = model.get("portfolio_value")
     bot_value = data.get("indicative_bot_portfolio_value") if snapshot_verified else None
     full_label, bot_label = _portfolio_value_labels(full_value, bot_value)
-    def amount(label, complete=False, lower_bound=False):
+    def amount(label, complete=False, lower_bound=False, prefix=""):
         if label == "UNVERIFIED":
             return label
         lower = "≥" if not complete and lower_bound else ""
         qualifier = "" if complete else " (partial)"
-        return f"{freshness}{lower}{label} SDA{qualifier}"
+        return f"{prefix}{lower}{label} SDA{qualifier}"
     lines = ["📊 REAL PORTFOLIO", "",
-        f"Full wallet: {amount(full_label, data.get('indicative_full_wallet_complete') is True, data.get('indicative_full_wallet_lower_bound') is True)}",
-        f"BOT portfolio: {amount(bot_label, data.get('indicative_bot_portfolio_complete') is True, data.get('indicative_bot_portfolio_lower_bound') is True)}",
-        f"Native SDA: {freshness}{data.get('indicative_native_sda'):.4f} SDA" if snapshot_verified and data.get("indicative_native_sda") is not None else "Native SDA: UNVERIFIED",
-        f"WSDA: {freshness}{data.get('indicative_wsda_sda'):.4f} SDA" if snapshot_verified and data.get("indicative_wsda_sda") is not None else "WSDA: UNVERIFIED",
+        f"Full wallet: {amount(full_label, model.get('portfolio_complete') is True, model.get('portfolio_lower_bound') is True, freshness)}",
+        f"BOT portfolio: {amount(bot_label, data.get('indicative_bot_portfolio_complete') is True, data.get('indicative_bot_portfolio_lower_bound') is True, bot_freshness)}",
+        f"Native SDA: {freshness}{model.get('portfolio_native_sda'):.4f} SDA" if model.get("portfolio_native_sda") is not None else "Native SDA: UNVERIFIED",
+        f"WSDA: {freshness}{model.get('portfolio_wsda_sda'):.4f} SDA" if model.get("portfolio_wsda_sda") is not None else "WSDA: UNVERIFIED",
         "", f"BOT positions ({model['positions_label']})"]
     bot_positions = [position for position in (data.get("positions") or [])
                      if str(position.get("source") or "").upper() == "BOT"]
