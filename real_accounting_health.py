@@ -84,7 +84,12 @@ def sync_status(snapshot_sha256, generated_at, health, now, max_age, verified_bl
     last_verified = health.get("last_verified_generated_at")
     if last_verified != generated_at:
         return False, "last verified timestamp does not match accounting snapshot"
-    if verified_block is None or health.get("last_verified_block") != verified_block:
+    health_block=health.get("last_verified_block")
+    try:
+        health_block=int(health_block,0) if isinstance(health_block,str) else int(health_block)
+    except (TypeError,ValueError,OverflowError):
+        return False, "verified block missing or invalid"
+    if verified_block is None or health_block != int(verified_block):
         return False, "verified block does not match accounting snapshot"
     generated = timestamp(generated_at)
     if generated is None or not 0 <= (now - generated).total_seconds() <= max_age:

@@ -26,6 +26,11 @@ def _accounting():
     return {
         "schema_version": 1,
         "generated_at": datetime.now(timezone.utc).isoformat(),
+        "blockchain_range": {"latest_block": 123},
+        "wallet_value_method": "PINETSWAP_1_SDA_BUY_SIDE_SPOT_MARK",
+        "wallet_value_sda": "122", "wallet_value_complete": True, "wallet_value_lower_bound": True,
+        "bot_portfolio_value_sda": "122", "bot_portfolio_value_complete": True,
+        "bot_portfolio_value_lower_bound": True,
         "validation": {"router_evidence_verified": True, "open_positions_valued": True, "native_balance_verified": True},
         "bot_reconciliation_status": "COMPLETE", "bot_unresolved_transactions": [],
         "native_balance_sda": "100",
@@ -69,6 +74,7 @@ def real_data(monkeypatch):
         "snapshot_sha256": real_accounting_health.snapshot_digest(accounting),
         "snapshot_generated_at": accounting["generated_at"],
         "last_verified_generated_at": accounting["generated_at"],
+        "last_verified_block": 123,
         "updated_at": datetime.now(timezone.utc).isoformat(),
         "bot_reconciliation_status": "COMPLETE",
         "full_wallet_reconciliation_status": "INCOMPLETE",
@@ -168,6 +174,7 @@ def test_home_keeps_fresh_indicative_wallet_when_accounting_is_degraded(real_dat
     real_data["accounting_verified"] = True
     real_data["accounting_health_status"] = "DEGRADED"
     real_data["indicative_snapshot_current"] = True
+    real_data["indicative_snapshot_verified"] = True
     real_data["indicative_full_wallet_value"] = 122.0
     real_data["indicative_full_wallet_complete"] = True
     real_data["indicative_native_sda"] = 100.0
@@ -184,7 +191,7 @@ def test_dashboard_real_trading_portfolio_and_scanner_share_one_snapshot(ui, rea
     real_data.update({
         "accounting_current": True, "accounting_verified": True,
         "real_positions_verified": True, "indicative_snapshot_current": True,
-        "indicative_full_wallet_value": 127.0, "indicative_full_wallet_complete": True,
+        "indicative_snapshot_verified": True, "indicative_full_wallet_value": 127.0, "indicative_full_wallet_complete": True,
         "indicative_bot_portfolio_value": 122.0, "indicative_bot_portfolio_complete": True,
         "indicative_native_sda": 100.0, "native_balance_verified": True,
         "indicative_wsda_sda": 0.5, "indicative_valuation_status": "COMPLETE",
@@ -245,14 +252,107 @@ def test_partial_or_stale_valuation_is_never_labelled_complete(ui, real_data, mo
     monkeypatch.setattr(telegram_home, "real_capacity",
                         lambda _d, portfolio_data=None: _real(positions=1))
     real_data["indicative_snapshot_current"] = True
+    real_data["indicative_snapshot_verified"] = True
     real_data["indicative_full_wallet_complete"] = False
     partial = telegram_home.home_text(ui.dashboard)
     assert "Valuation: 🟡 PARTIAL" in partial
     real_data["indicative_snapshot_current"] = False
+    real_data["indicative_snapshot_verified"] = True
     stale = telegram_home.home_text(ui.dashboard)
-    assert "Portfolio: UNVERIFIED" in stale
-    assert "Valuation: 🟡 STALE" in stale
+    assert "Portfolio: STALE · 122.0000 SDA (partial)" in stale
+    assert "Available SDA: STALE · 100.0000 SDA" in stale
+    assert "Valuation: 🟡 PARTIAL" in stale
 
+
+
+def test_fresh_live_wallet_lower_bound_is_distinct_from_stale_bot_accounting(real_data,ui):
+    real_data.update({
+        "accounting_verified":True,"accounting_current":False,
+        "accounting_health_status":"DEGRADED",
+        "live_wallet_lower_bound":True,"live_wallet_complete":False,
+        "live_wallet_value":502.01,"live_wallet_native_sda":247.50,
+        "live_wallet_wsda":0.84,"live_wallet_unpriced_tokens":["SRG","JOINIT"],
+        "indicative_snapshot_verified":True,"indicative_snapshot_current":False,
+        "indicative_full_wallet_value":351.30,"indicative_full_wallet_complete":False,
+        "indicative_full_wallet_lower_bound":True,"indicative_native_sda":244.10,
+    })
+    model=telegram_home.presentation_model(ui.dashboard,data=real_data)
+    rendered=telegram_home.real_trading_text(model)
+    assert "Portfolio: LIVE · ≥502.0100 SDA (partial)" in rendered
+    assert "Available SDA: LIVE · 247.5000 SDA" in rendered
+    assert "Accounting: 🟡 DEGRADED" in rendered
+    assert "Valuation: 🟡 PARTIAL" in rendered
+    assert "BUY: 🟢 READY" not in rendered
+    diagnostics=telegram_home.portfolio_diagnostics_text(model)
+    assert "Live wallet lower bound: ≥502.0100 SDA (2 unpriced)" in diagnostics
+    assert "Last verified wallet: STALE · ≥351.3000 SDA" in diagnostics
+
+
+def test_portfolio_diagnostics_separates_holding_categories(real_data,ui):
+    real_data.update({
+        "indicative_snapshot_verified":True,"indicative_snapshot_current":True,
+        "indicative_bot_portfolio_complete":True,"indicative_bot_token_value":260.0,
+        "indicative_manual_holdings_value":2.5,"indicative_manual_holdings_complete":True,
+        "indicative_external_holdings_value":5.4,"indicative_external_holdings_complete":False,
+        "indicative_dust_holdings_value":0.0001,"indicative_dust_holdings_complete":True,
+        "indicative_unclassified_holdings_value":0.0,"indicative_unclassified_unpriced_assets":[],
+    })
+    model=telegram_home.presentation_model(ui.dashboard,data=real_data)
+    diagnostics=telegram_home.portfolio_diagnostics_text(model)
+    assert "BOT token holdings (excl. native/WSDA): 260.0000 SDA" in diagnostics
+    assert "Manual holdings: 2.5000 SDA" in diagnostics
+    assert "External holdings: ≥5.4000 SDA (partial)" in diagnostics
+    assert "Dust: 0.0001 SDA" in diagnostics
+
+
+def test_stale_accounting_keeps_last_verified_values_and_independent_sell_cycle(ui, real_data):
+    now = datetime.now(timezone.utc).isoformat()
+    worker = {
+        "enabled": True, "dry_run": False, "accounting_sync_health_version": 1,
+        "worker_code_approval": "APPROVED", "code_integrity": "OK", "code_drift": [],
+        "worker_code_sha": "a" * 40, "worker_head_sha": "b" * 40,
+        "worker_pinned_fingerprint": "c" * 64, "worker_run_id": "123",
+        "lastWorkerHeartbeat": now, "last_real_sell_evaluation_at": now,
+        "real_sell_protection": "ACTIVE", "real_positions_evaluated": 10,
+        "real_positions_total": 10, "syncStatus": "STALE",
+    }
+    real_data.update({
+        "worker": worker, "real_sell_status": "ACTIVE",
+        "accounting_current": False, "accounting_verified": True,
+        "accounting_health_status": "DEGRADED", "real_positions_verified": False,
+        "indicative_snapshot_verified": True, "indicative_snapshot_current": False,
+        "indicative_full_wallet_value": 122.0, "indicative_full_wallet_complete": False,
+        "indicative_full_wallet_lower_bound": True,
+        "indicative_bot_portfolio_value": 120.0, "indicative_bot_portfolio_complete": False,
+        "indicative_bot_portfolio_lower_bound": True,
+        "indicative_native_sda": 100.0, "indicative_wsda_sda": 0.5, "native_balance_verified": True,
+        "indicative_value_method": "PINETSWAP_1_SDA_BUY_SIDE_SPOT_MARK",
+        "wallet_executable_sell_value_sda": 110.0, "wallet_executable_sell_value_complete": False,
+        "wallet_executable_sell_value_lower_bound": True,
+        "bot_executable_sell_value_sda": 100.0, "bot_executable_sell_value_complete": False,
+        "bot_executable_sell_value_lower_bound": True,
+        "realized_pnl":157.0,"realized_pnl_stale":True,"pnl_stale":True,"open_pnl":None,
+    })
+    model = telegram_home.presentation_model(ui.dashboard, data=real_data)
+    rendered = telegram_home.real_trading_text(model)
+    assert "Portfolio: STALE · 122.0000 SDA (partial)" in rendered
+    assert "Available SDA: STALE · 100.0000 SDA" in rendered
+    assert "Positions: 10/10 evaluated" in rendered
+    assert "Accounting: 🟡 DEGRADED" in rendered
+    assert "Valuation: 🟡 PARTIAL" in rendered
+    assert "SELL: 🟢 ACTIVE" in rendered
+    assert "BUY: 🟢 READY" not in rendered
+    portfolio = telegram_home.portfolio_text(model)
+    assert "Full wallet: STALE · ≥122.0000 SDA (partial)" in portfolio
+    assert "BOT portfolio: STALE · ≥120.0000 SDA (partial)" in portfolio
+    assert "Native SDA: STALE · 100.0000 SDA" in portfolio
+    diagnostics = telegram_home.portfolio_diagnostics_text(model)
+    assert "Snapshot verified: YES" in diagnostics
+    assert "Snapshot current: NO" in diagnostics
+    assert "FULL WALLET executable SELL: STALE · ≥110.0000 SDA (partial)" in diagnostics
+    assert "BOT executable SELL: STALE · ≥100.0000 SDA (partial)" in diagnostics
+    assert "Realized PnL: STALE · +157.00 SDA" in diagnostics
+    assert "Unrealized PnL: UNVERIFIED" in diagnostics
 
 
 def test_staged_capacity_values_render_consistently_across_telegram_views():
@@ -276,11 +376,10 @@ def test_staged_capacity_values_render_consistently_across_telegram_views():
     }
     expected = ("REAL capital: 280 SDA / 450 SDA", "Pending BUY reserve: 0 SDA",
                 "Available capital: 170 SDA", "Next BUY: 30 SDA")
-    for rendered in (
-        telegram_home.real_trading_text(model),
-        telegram_home.portfolio_text(model),
-        telegram_home.buy_scanner_text_from_model(model),
-    ):
+    main = telegram_home.real_trading_text(model)
+    assert "Positions: 10/15 (verified)" in main
+    assert "REAL capital:" not in main and "Pending BUY reserve:" not in main
+    for rendered in (telegram_home.portfolio_text(model), telegram_home.buy_scanner_text_from_model(model)):
         for line in expected:
             assert line in rendered
         assert "10/15" in rendered
@@ -316,7 +415,7 @@ def test_interactive_home_is_concise(ui):
     assert text.startswith("🤖 SDA REAL TRADING")
     for expected in ("Portfolio: 122.0000 SDA", "Available SDA: 100.0000 SDA",
                      "Positions: 1/10 (verified)", "Accounting: 🟢 VERIFIED",
-                     "Valuation: 🟢 COMPLETE", "BUY: 🟡 NO QUALIFYING SIGNAL", "REAL admission: NO QUALIFYING SIGNAL",
+                     "Valuation: 🟢 COMPLETE", "BUY: 🟡 NO QUALIFYING SIGNAL",
                      "SELL: ⚪ UNVERIFIED", "Market: 🟢 HEALTHY"):
         assert expected in text
     for removed in ("FULL WALLET", "BOT PORTFOLIO", "BOT PnL", "REAL BUY SCANNER",

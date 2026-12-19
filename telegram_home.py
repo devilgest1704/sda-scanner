@@ -589,21 +589,59 @@ def presentation_model(dashboard, data=None):
     count_verified = bool(data.get("real_positions_verified") is True and real is not None
                           and real.get("positions_verified", True) is True
                           and real.get("positions") == len(bot_positions))
-    positions_label = f"{len(bot_positions)}/{maximum} (verified)" if count_verified else "UNVERIFIED"
+    worker = data.get("worker") if isinstance(data.get("worker"), dict) else {}
+    try:
+        evaluated = int(worker.get("real_positions_evaluated"))
+        evaluated_total = int(worker.get("real_positions_total"))
+    except (TypeError, ValueError, OverflowError):
+        evaluated = evaluated_total = 0
+    sell_cycle_fresh = bool(
+        real_bot_views.real_accounting_health.worker_ready(
+            worker, datetime.now(timezone.utc), real_bot_views.SELL_HEALTH_MAX_AGE_SECONDS)
+        and str(worker.get("real_sell_protection") or "").upper() == "ACTIVE"
+        and evaluated_total > 0 and evaluated == evaluated_total
+        and real_bot_views._worker_timestamp_fresh(
+            worker.get("last_real_sell_evaluation_at"), real_bot_views.SELL_HEALTH_MAX_AGE_SECONDS))
+    if sell_cycle_fresh:
+        positions_label = f"{evaluated}/{maximum} evaluated"
+    else:
+        positions_label = f"{len(bot_positions)}/{maximum} (verified)" if count_verified else "UNVERIFIED"
     accounting_status = ("UNVERIFIED" if data.get("accounting_verified") is not True
                          else "VERIFIED" if data.get("accounting_current") is True
                          and data.get("accounting_health_status") == "COMPLETE" else "DEGRADED")
-    if data.get("indicative_snapshot_current") is True:
-        valuation_status = ("COMPLETE" if data.get("indicative_full_wallet_complete") is True
-                            else "PARTIAL")
+    live_wallet_available=bool(
+        data.get("accounting_current") is not True
+        and data.get("live_wallet_lower_bound") is True
+        and data.get("live_wallet_value") is not None)
+    if live_wallet_available:
+        portfolio_value=data.get("live_wallet_value")
+        portfolio_complete=data.get("live_wallet_complete") is True
+        portfolio_lower_bound=data.get("live_wallet_lower_bound") is True
+        portfolio_freshness="LIVE"
+        portfolio_source="LIVE WALLET"
+        portfolio_native_sda=data.get("live_wallet_native_sda")
+        portfolio_wsda_sda=data.get("live_wallet_wsda")
     else:
-        valuation_status = ("STALE" if data.get("accounting_verified") is True
-                            else "UNVERIFIED")
+        snapshot_verified=data.get("indicative_snapshot_verified") is True
+        portfolio_value=data.get("indicative_full_wallet_value") if snapshot_verified else None
+        portfolio_complete=data.get("indicative_full_wallet_complete") is True
+        portfolio_lower_bound=data.get("indicative_full_wallet_lower_bound") is True
+        portfolio_freshness=("CURRENT" if data.get("indicative_snapshot_current") is True else
+                             "STALE" if snapshot_verified else "UNVERIFIED")
+        portfolio_source="LAST VERIFIED SNAPSHOT" if snapshot_verified else "UNVERIFIED"
+        portfolio_native_sda=data.get("indicative_native_sda") if snapshot_verified else None
+        portfolio_wsda_sda=data.get("indicative_wsda_sda") if snapshot_verified else None
+    valuation_status=("UNVERIFIED" if portfolio_value is None else
+        "COMPLETE" if portfolio_complete else "PARTIAL")
     diagnostics["positions"] = positions_label
     return {"data": data, "rows": rows, "real": real, "diagnostics": diagnostics,
             "buy_state": state, "buy_reason": reason, "buy_status": buy_status,
             "positions_label": positions_label, "accounting_status": accounting_status,
-            "valuation_status": valuation_status}
+            "valuation_status": valuation_status, "portfolio_value": portfolio_value,
+            "portfolio_complete": portfolio_complete, "portfolio_lower_bound": portfolio_lower_bound,
+            "portfolio_freshness": portfolio_freshness, "portfolio_source": portfolio_source,
+            "portfolio_native_sda": portfolio_native_sda, "portfolio_wsda_sda": portfolio_wsda_sda,
+            "live_wallet_available": live_wallet_available}
 
 
 def _status_icon(value, healthy=("VERIFIED", "COMPLETE", "HEALTHY", "ACTIVE"),
@@ -636,37 +674,54 @@ def _capacity_display_lines(real):
             f"Available capital: {free}", f"Next BUY: {next_buy}"]
 
 
-def real_trading_text(model, title="🤖 REAL TRADING"):
+def real_trading_text(model, title="🤖 SDA REAL TRADING"):
     data = model.get("data") if isinstance(model, dict) else None
     if not isinstance(data, dict) or data.get("source") == "unavailable":
         return "\n".join([title, "Portfolio: UNVERIFIED", "Available SDA: UNVERIFIED",
             "Positions: UNVERIFIED", "Accounting: ⚪ UNVERIFIED", "Valuation: ⚪ UNVERIFIED",
             "BUY: ⚪ UNVERIFIED", "SELL: ⚪ UNVERIFIED", "Market: ⚪ UNVERIFIED"])
-    value = data.get("indicative_full_wallet_value")
-    if value is None or model.get("valuation_status") in {"STALE", "UNVERIFIED"}:
-        portfolio = "UNVERIFIED"
+    value = model.get("portfolio_value")
+    if value is None:
+        portfolio = "PARTIAL / UNVERIFIED"
     else:
-        portfolio = f"{value:.4f} SDA" + ("" if model["valuation_status"] == "COMPLETE" else " (partial)")
-    native = (data.get("indicative_native_sda")
-              if data.get("native_balance_verified") and data.get("indicative_snapshot_current") else None)
-    native_text = f"{native:.4f} SDA" if native is not None else "UNVERIFIED"
-    buy = model["buy_status"]
+        if model.get("portfolio_complete") is True:
+            qualifier = ""
+            lower_prefix = ""
+        elif model.get("portfolio_lower_bound") is True:
+            qualifier = " (partial)"
+            lower_prefix = "≥"
+        else:
+            portfolio = "PARTIAL / UNVERIFIED"
+            qualifier = None
+            lower_prefix = ""
+        freshness = ("LIVE · " if model.get("portfolio_freshness") == "LIVE" else
+                     "STALE · " if model.get("portfolio_freshness") == "STALE" else "")
+        if qualifier is not None:
+            portfolio = f"{freshness}{lower_prefix}{value:.4f} SDA{qualifier}"
+    native = model.get("portfolio_native_sda")
+    native_freshness = ("LIVE · " if model.get("portfolio_freshness") == "LIVE" else
+                        "STALE · " if model.get("portfolio_freshness") == "STALE" else "")
+    native_text = f"{native_freshness}{native:.4f} SDA" if native is not None else "UNVERIFIED"
+    raw_buy = str(model.get("buy_status") or "UNVERIFIED").upper()
+    if raw_buy == "NO QUALIFYING SIGNAL":
+        buy = "BLOCKED — NO SIGNAL"
+    elif raw_buy == "DATA STALE":
+        buy = "BLOCKED — DATA STALE"
+    elif raw_buy == "READY" or raw_buy == "UNVERIFIED" or raw_buy.startswith("BLOCKED"):
+        buy = raw_buy
+    else:
+        buy = "UNVERIFIED"
     sell_status = str(data.get("real_sell_status") or "UNVERIFIED").upper()
     sell = ("ACTIVE" if sell_status == "ACTIVE" else
             "DEGRADED" if sell_status in {"DEGRADED", "FAILED"} else "UNVERIFIED")
     market = model["diagnostics"].get("market_source", "DEGRADED")
-    buy_icon = ("🟢" if buy == "READY" else "🟡" if buy in {
-        "BLOCKED — POSITION LIMIT", "BLOCKED — CAPITAL LIMIT", "BLOCKED — ALREADY HELD",
-        "NO QUALIFYING SIGNAL", "DATA STALE"
-    } else "⚪")
+    buy_icon = "🟢" if buy == "READY" else "🟡" if buy.startswith("BLOCKED") else "⚪"
     return "\n".join([
         title, f"Portfolio: {portfolio}", f"Available SDA: {native_text}",
-        f"Positions: {model['positions_label']}",
-        *_capacity_display_lines(model.get("real")),
+        f"Positions: {str(model.get('positions_label') or 'UNVERIFIED').removesuffix(' (verified)').removesuffix(' evaluated')}",
         f"Accounting: {_status_icon(model['accounting_status'])} {model['accounting_status']}",
         f"Valuation: {_status_icon(model['valuation_status'])} {model['valuation_status']}",
         f"BUY: {buy_icon} {buy}",
-        f"REAL admission: {buy}",
         f"SELL: {_status_icon(sell)} {sell}",
         f"Market: {_status_icon(market)} {market}",
     ])
@@ -687,26 +742,48 @@ def portfolio_text(model):
     data = model.get("data") if isinstance(model, dict) else None
     if not isinstance(data, dict) or data.get("source") == "unavailable":
         return "📊 REAL PORTFOLIO\n\nFull wallet: UNVERIFIED\nBOT portfolio: UNVERIFIED\nNative SDA: UNVERIFIED\nWSDA: UNVERIFIED\nValuation: UNVERIFIED\nAccounting: UNVERIFIED"
+    snapshot_verified = data.get("indicative_snapshot_verified") is True
     snapshot_current = data.get("indicative_snapshot_current") is True
-    full_value = data.get("indicative_full_wallet_value") if snapshot_current else None
-    bot_value = data.get("indicative_bot_portfolio_value") if snapshot_current else None
+    stale = snapshot_verified and not snapshot_current
+    freshness = ("LIVE · " if model.get("portfolio_freshness") == "LIVE" else
+                 "STALE · " if model.get("portfolio_freshness") == "STALE" else "")
+    bot_freshness = "STALE · " if stale else ""
+    full_value = model.get("portfolio_value")
+    bot_value = data.get("indicative_bot_portfolio_value") if snapshot_verified else None
     full_label, bot_label = _portfolio_value_labels(full_value, bot_value)
-    def amount(label, complete=False):
+    def amount(label, complete=False, lower_bound=False, prefix=""):
         if label == "UNVERIFIED":
             return label
-        return f"{label} SDA" + ("" if complete else " (partial)")
+        lower = "≥" if not complete and lower_bound else ""
+        qualifier = "" if complete else " (partial)"
+        return f"{prefix}{lower}{label} SDA{qualifier}"
     lines = ["📊 REAL PORTFOLIO", "",
-        f"Full wallet: {amount(full_label, data.get('indicative_full_wallet_complete') is True)}",
-        f"BOT portfolio: {amount(bot_label, data.get('indicative_bot_portfolio_complete') is True)}",
-        f"Native SDA: {data.get('indicative_native_sda'):.4f} SDA" if snapshot_current and data.get("indicative_native_sda") is not None else "Native SDA: UNVERIFIED",
-        f"WSDA: {data.get('indicative_wsda_sda'):.4f} SDA" if snapshot_current and data.get("indicative_wsda_sda") is not None else "WSDA: UNVERIFIED",
+        f"Full wallet: {amount(full_label, model.get('portfolio_complete') is True, model.get('portfolio_lower_bound') is True, freshness)}",
+        f"BOT portfolio: {amount(bot_label, data.get('indicative_bot_portfolio_complete') is True, data.get('indicative_bot_portfolio_lower_bound') is True, bot_freshness)}",
+        f"Native SDA: {freshness}{model.get('portfolio_native_sda'):.4f} SDA" if model.get("portfolio_native_sda") is not None else "Native SDA: UNVERIFIED",
+        f"WSDA: {freshness}{model.get('portfolio_wsda_sda'):.4f} SDA" if model.get("portfolio_wsda_sda") is not None else "WSDA: UNVERIFIED",
         "", f"BOT positions ({model['positions_label']})"]
     bot_positions = [position for position in (data.get("positions") or [])
                      if str(position.get("source") or "").upper() == "BOT"]
     for position in bot_positions:
         symbol = str(position.get("symbol") or "UNKNOWN")[:12]
-        value = position.get("indicative_value_sda") if snapshot_current else None
-        lines.append(f"{symbol}: {value:.2f} SDA" if value is not None else f"{symbol}: UNPRICED")
+        value = position.get("indicative_value_sda") if snapshot_verified else None
+        sell_value=(position.get("value_sda") if snapshot_current else
+                    position.get("last_verified_value_sda"))
+        pnl_value=(position.get("pnl_sda") if snapshot_current else
+                   position.get("last_verified_pnl_sda"))
+        pnl_prefix="STALE · " if position.get("last_verified_pnl_sda") is not None and not snapshot_current else ""
+        if value is not None and sell_value is not None:
+            pnl_text=f" | PnL {pnl_prefix}{pnl_value:+.2f} SDA" if pnl_value is not None else " | PnL UNVERIFIED"
+            lines.append(f"{symbol}: ≈{value:.2f} SDA | SELL quote {sell_value:.2f} SDA{pnl_text}")
+        elif value is not None:
+            prefix = "STALE · " if stale else ""
+            lines.append(f"{symbol}: {prefix}≈{value:.2f} SDA | indicative mark only; SELL quote unavailable")
+        elif sell_value is not None:
+            pnl_text=f" | PnL {pnl_prefix}{pnl_value:+.2f} SDA" if pnl_value is not None else " | PnL UNVERIFIED"
+            lines.append(f"{symbol}: SELL quote {sell_value:.2f} SDA{pnl_text}")
+        else:
+            lines.append(f"{symbol}: UNPRICED")
     if not bot_positions:
         lines.append("No verified BOT positions")
     lines += [""] + _capacity_display_lines(model.get("real"))
@@ -715,18 +792,52 @@ def portfolio_text(model):
               f"Accounting: {model['accounting_status']}"]
     return "\n".join(lines)
 
-
 def portfolio_diagnostics_text(model):
     diagnostics = model.get("diagnostics") or {}
     data = model.get("data") or {}
     unpriced = diagnostics.get("unpriced_names") or []
+    snapshot_current=data.get("indicative_snapshot_current") is True
+    snapshot_verified=data.get("indicative_snapshot_verified") is True
+    freshness="STALE · " if snapshot_verified and not snapshot_current else ""
+    def category_line(label,value,complete):
+        if value is None:
+            return f"{label}: UNVERIFIED"
+        prefix="" if complete else "≥"
+        suffix="" if complete else " (partial)"
+        return f"{label}: {freshness}{prefix}{value:.4f} SDA{suffix}"
+    def executable_line(label,value,complete,lower):
+        if value is None:
+            return f"{label}: UNVERIFIED"
+        prefix="≥" if not complete and lower else ""
+        qualifier="" if complete else " (partial)"
+        return f"{label}: {freshness}{prefix}{value:.4f} SDA{qualifier}"
     lines = ["🔎 PORTFOLIO VALUATION DIAGNOSTICS", "",
         f"Valuation: {model.get('valuation_status', 'UNVERIFIED')}",
         f"Accounting: {model.get('accounting_status', 'DEGRADED')}",
+        f"Indicative method: {data.get('indicative_value_method') or 'UNVERIFIED'}",
+        category_line("BOT token holdings (excl. native/WSDA)",data.get("indicative_bot_token_value"),
+            data.get("indicative_bot_portfolio_complete") is True),
+        category_line("Manual holdings",data.get("indicative_manual_holdings_value"),
+            data.get("indicative_manual_holdings_complete") is True),
+        category_line("External holdings",data.get("indicative_external_holdings_value"),
+            data.get("indicative_external_holdings_complete") is True),
+        category_line("Dust",data.get("indicative_dust_holdings_value"),
+            data.get("indicative_dust_holdings_complete") is True),
+        category_line("Unclassified holdings",data.get("indicative_unclassified_holdings_value"),
+            not data.get("indicative_unclassified_unpriced_assets")),
+        executable_line("FULL WALLET executable SELL",data.get("wallet_executable_sell_value_sda"),
+            data.get("wallet_executable_sell_value_complete") is True,
+            data.get("wallet_executable_sell_value_lower_bound") is True),
+        executable_line("BOT executable SELL",data.get("bot_executable_sell_value_sda"),
+            data.get("bot_executable_sell_value_complete") is True,
+            data.get("bot_executable_sell_value_lower_bound") is True),
+        f"Executable SELL quote gaps: BOT {len(data.get('executable_sell_bot_unpriced_assets') or [])} / "
+        f"FULL WALLET {len(data.get('executable_sell_full_wallet_unpriced_assets') or [])}",
         f"BOT reconciliation: {diagnostics.get('bot_reconciliation', 'UNVERIFIED')}",
         f"FULL WALLET reconciliation: {diagnostics.get('full_wallet_reconciliation', 'UNVERIFIED')}",
         f"Rebuild health: {diagnostics.get('rebuild_health', 'UNVERIFIED')}",
-        f"Snapshot current: {'YES' if data.get('indicative_snapshot_current') is True else 'NO'}",
+        f"Snapshot verified: {'YES' if snapshot_verified else 'NO'}",
+        f"Snapshot current: {'YES' if snapshot_current else 'NO'}",
         f"Snapshot generated: {data.get('accounting_generated_at') or 'UNAVAILABLE'}",
         f"Last verified: {data.get('accounting_last_verified_generated_at') or 'UNAVAILABLE'}",
         f"Accounting health: {diagnostics.get('accounting_health_updated_at') or 'UNAVAILABLE'}",
@@ -738,6 +849,18 @@ def portfolio_diagnostics_text(model):
         f"Scanner snapshot: {diagnostics.get('scanner_updated_at') or 'UNAVAILABLE'}",
         f"SELL protection: {diagnostics.get('real_sell', 'UNVERIFIED')}",
         "", f"Unpriced / unverified assets: {len(unpriced)}"]
+    if model.get("live_wallet_available") and data.get("live_wallet_value") is not None:
+        lines.insert(5,f"Live wallet lower bound: ≥{data['live_wallet_value']:.4f} SDA "
+                         f"({len(data.get('live_wallet_unpriced_tokens') or [])} unpriced)")
+    if snapshot_verified and not snapshot_current and data.get("indicative_full_wallet_value") is not None:
+        lines.insert(5,f"Last verified wallet: STALE · ≥{data['indicative_full_wallet_value']:.4f} SDA")
+    realized=data.get("realized_pnl")
+    if realized is not None:
+        prefix="STALE · " if data.get("realized_pnl_stale") or data.get("pnl_stale") else ""
+        lines.insert(8,f"Realized PnL: {prefix}{realized:+.2f} SDA")
+    open_pnl=data.get("open_pnl")
+    lines.insert(9,f"Unrealized PnL: {open_pnl:+.2f} SDA" if open_pnl is not None
+                 else "Unrealized PnL: UNVERIFIED")
     lines.extend(f"• {str(name)[:24]}" for name in unpriced[:SCANNER_LIMIT * 6])
     if not unpriced:
         lines.append("None")
@@ -786,10 +909,8 @@ def buy_scanner_text_from_model(model, detail=False):
     else:
         lines.append(f"Signals: {_buy_label('DATA STALE' if diagnostics.get('buy_data') == 'STALE' else 'UNVERIFIED', None)}")
     buy = model.get("buy_status", "UNVERIFIED")
-    buy_icon = ("🟢" if buy == "READY" else "🟡" if buy in {
-        "BLOCKED — POSITION LIMIT", "BLOCKED — CAPITAL LIMIT", "BLOCKED — ALREADY HELD",
-        "NO QUALIFYING SIGNAL", "DATA STALE"
-    } else "⚪")
+    buy_icon = ("🟢" if buy == "READY" else
+                "🟡" if buy.startswith("BLOCKED") or buy in {"NO QUALIFYING SIGNAL", "DATA STALE"} else "⚪")
     lines.append(f"REAL BUY: {buy_icon} {buy}")
     if real is not None and real.get("positions_verified", True) is True:
         lines.append(f"REAL positions: {real['positions']}/{real['max_positions']}")

@@ -52,8 +52,19 @@ def _accounting_is_current(dashboard, accounting):
         return False
 
 
-def _use_last_verified_values(data, accounting_current=False):
+def _use_last_verified_values(data, accounting_current=None):
     data=dict(data)
+    if accounting_current is None:
+        accounting_current=bool(data.get("accounting_current"))
+    else:
+        accounting_current=bool(accounting_current)
+    data.setdefault("open_complete",False)
+    data.setdefault("open_pnl",None)
+    data.setdefault("total_pnl",None)
+    data.setdefault("realized_pnl",None)
+    data.setdefault("realized_partial",True)
+    data.setdefault("total_partial",True)
+    data.setdefault("pnl_stale",False)
     accounting=data["state"]
     data["accounting_current"]=accounting_current
     data["accounting_health_status"]=_ACCOUNTING_HEALTH.get("status","DEGRADED")
@@ -70,23 +81,78 @@ def _use_last_verified_values(data, accounting_current=False):
         accounting, data.get("positions") or [],
         data.get("accounting_sync_health") or _ACCOUNTING_HEALTH,
     )
+    # BOT portfolio completeness and coverage are based on indicative spot marks,
+    # never on the executable SELL quote values retained for PnL calculations.
     data.update({
         "indicative_snapshot_current": indicative["snapshot_current"],
+        "indicative_snapshot_verified": indicative["snapshot_verified"],
         "indicative_full_wallet_value": indicative["full_wallet_value"],
         "indicative_full_wallet_complete": indicative["full_wallet_complete"],
+        "indicative_full_wallet_lower_bound": indicative["full_wallet_lower_bound"],
         "indicative_bot_portfolio_value": indicative["bot_portfolio_value"],
         "indicative_bot_portfolio_complete": indicative["bot_portfolio_complete"],
+        "indicative_bot_portfolio_lower_bound": indicative["bot_portfolio_lower_bound"],
         "indicative_native_sda": indicative["native_balance_sda"],
         "native_balance_verified": indicative["native_balance_verified"],
         "indicative_wsda_sda": indicative["wsda_balance_sda"],
         "indicative_unpriced_assets": indicative["unpriced_assets"],
         "indicative_valuation_status": ("COMPLETE" if indicative["full_wallet_complete"]
-                                        else "PARTIAL" if indicative["snapshot_current"]
-                                        else "STALE" if data.get("accounting_verified")
+                                        else "PARTIAL" if indicative["snapshot_verified"]
                                         else "UNVERIFIED"),
         "indicative_bot_positions_valued_count": indicative["bot_positions_valued_count"],
         "indicative_bot_positions_total_count": indicative["bot_positions_total_count"],
     })
+    # Keep executable liquidation fields separate from indicative market marks.
+    # The indicative fields above are the only source for portfolio display values.
+    data["indicative_bot_unpriced_assets"] = list(indicative.get("bot_unpriced_assets") or [])
+    data["indicative_bot_unpriced_count"] = len(data["indicative_bot_unpriced_assets"])
+    data["indicative_bot_token_value"] = indicative.get("bot_token_value")
+    data["indicative_bot_wallet_token_value"] = indicative.get("bot_wallet_token_value")
+    data["indicative_bot_ownership_value_delta"] = indicative.get("bot_ownership_value_delta")
+    data["indicative_manual_holdings_value"] = indicative.get("manual_holdings_value")
+    data["indicative_manual_holdings_complete"] = indicative.get("manual_holdings_complete")
+    data["indicative_manual_unpriced_assets"] = list(indicative.get("manual_unpriced_assets") or [])
+    data["indicative_external_holdings_value"] = indicative.get("external_holdings_value")
+    data["indicative_external_holdings_complete"] = indicative.get("external_holdings_complete")
+    data["indicative_external_unpriced_assets"] = list(indicative.get("external_unpriced_assets") or [])
+    data["indicative_dust_holdings_value"] = indicative.get("dust_holdings_value")
+    data["indicative_dust_holdings_complete"] = indicative.get("dust_holdings_complete")
+    data["indicative_dust_unpriced_assets"] = list(indicative.get("dust_unpriced_assets") or [])
+    data["indicative_unclassified_holdings_value"] = indicative.get("unclassified_holdings_value")
+    data["indicative_unclassified_unpriced_assets"] = list(indicative.get("unclassified_unpriced_assets") or [])
+    data["indicative_full_wallet_unpriced_assets"] = list(indicative.get("unpriced_assets") or [])
+    data["indicative_full_wallet_unpriced_count"] = len(data["indicative_full_wallet_unpriced_assets"])
+    # Canonical valuation fields now represent indicative spot marks. Executable
+    # SELL quote completeness remains isolated in open_complete / liquidation fields.
+    data["full_wallet_value"] = indicative.get("full_wallet_value")
+    data["full_wallet_complete"] = indicative.get("full_wallet_complete") is True
+    data["full_wallet_lower_bound"] = indicative.get("full_wallet_lower_bound") is True
+    data["executable_sell_full_wallet_unpriced_assets"] = list(data.get("full_wallet_unpriced_assets") or [])
+    data["full_wallet_unpriced_assets"] = list(data["indicative_full_wallet_unpriced_assets"])
+    data["full_wallet_unpriced_count"] = len(data["indicative_full_wallet_unpriced_assets"])
+    diagnostics=dict(data.get("diagnostics") or {})
+    diagnostics["unpriced_names"]=list(data["indicative_full_wallet_unpriced_assets"])
+    data["diagnostics"]=diagnostics
+    data["executable_sell_bot_unpriced_assets"] = list(data.get("portfolio_unpriced_assets") or [])
+    data["portfolio_unpriced_assets"] = list(data["indicative_bot_unpriced_assets"])
+    data["full_wallet_valued_count"] = indicative.get("full_wallet_valued_count",0)
+    data["full_wallet_total_count"] = indicative.get("full_wallet_total_count",0)
+    data["portfolio_value"] = indicative.get("bot_portfolio_value")
+    data["portfolio_complete"] = indicative.get("bot_portfolio_complete") is True
+    data["bot_portfolio_lower_bound"] = indicative.get("bot_portfolio_lower_bound") is True
+    data["portfolio_unpriced_count"] = len(data["indicative_bot_unpriced_assets"])
+    data["portfolio_valued_count"] = (indicative.get("bot_positions_valued_count",0)
+        + int(indicative.get("native_balance_verified") is True)
+        + int(indicative.get("wsda_balance_sda") is not None))
+    data["portfolio_total_count"] = indicative.get("bot_positions_total_count",0)+2
+    verified_snapshot=indicative["snapshot_verified"] is True
+    data["indicative_value_method"] = accounting.get("wallet_value_method") if verified_snapshot else None
+    data["wallet_executable_sell_value_sda"] = rb._finite_number(accounting.get("wallet_executable_sell_value_partial_sda")) if verified_snapshot else None
+    data["wallet_executable_sell_value_complete"] = bool(verified_snapshot and accounting.get("wallet_executable_sell_value_complete") is True)
+    data["wallet_executable_sell_value_lower_bound"] = bool(verified_snapshot and accounting.get("wallet_executable_sell_value_lower_bound") is True)
+    data["bot_executable_sell_value_sda"] = rb._finite_number(accounting.get("bot_executable_sell_value_sda")) if verified_snapshot else None
+    data["bot_executable_sell_value_complete"] = bool(verified_snapshot and accounting.get("bot_executable_sell_value_complete") is True)
+    data["bot_executable_sell_value_lower_bound"] = bool(verified_snapshot and accounting.get("bot_executable_sell_value_lower_bound") is True)
     for position in data.get("positions") or []:
         token = str(position.get("token") or "").lower()
         position["indicative_value_sda"] = indicative["bot_position_values"].get(token)
@@ -95,7 +161,7 @@ def _use_last_verified_values(data, accounting_current=False):
     if data["realized_pnl"] is None:
         data["realized_pnl"]=rb._finite_number(accounting.get("realized_pnl_sda"))
     method=accounting.get("wallet_value_method") or (accounting.get("wallet_valuation") or {}).get("valuation_method")
-    if method!="FULL_BALANCE_SELL_QUOTE":
+    if method not in {"FULL_BALANCE_SELL_QUOTE","PINETSWAP_1_SDA_BUY_SIDE_SPOT_MARK"}:
         data["full_wallet_value"]=None
         data["portfolio_value"]=None
         data["full_wallet_complete"]=False
@@ -104,6 +170,11 @@ def _use_last_verified_values(data, accounting_current=False):
         data["bot_portfolio_lower_bound"]=False
         data["valuation_status"]="UNVERIFIED"
     if not accounting_current:
+        snapshot_verified = indicative.get("snapshot_verified") is True
+        data["last_verified_full_wallet_value"] = data.get("full_wallet_value") if snapshot_verified else None
+        data["last_verified_bot_portfolio_value"] = data.get("portfolio_value") if snapshot_verified else None
+        data["last_verified_full_wallet_lower_bound"] = bool(snapshot_verified and data.get("full_wallet_lower_bound") is True)
+        data["last_verified_bot_portfolio_lower_bound"] = bool(snapshot_verified and data.get("bot_portfolio_lower_bound") is True)
         data["full_wallet_value"]=None
         data["portfolio_value"]=None
         data["full_wallet_complete"]=False
@@ -114,7 +185,17 @@ def _use_last_verified_values(data, accounting_current=False):
         data["wsda_balance_sda"]=None
         data["real_positions_verified"]=False
         data["capacity_status"]="UNVERIFIED"
+        data["open_pnl"]=None
+        data["total_pnl"]=None
+        data["open_complete"]=False
+        data["total_partial"]=True
+        data["realized_pnl_stale"]=data.get("accounting_verified") is not False
+        if data.get("accounting_verified") is False:
+            data["realized_pnl"]=None
         for position in data.get("positions") or []:
+            position["last_verified_value_sda"] = position.get("value_sda")
+            position["last_verified_pnl_sda"] = position.get("pnl_sda")
+            position["last_verified_price_sda"] = position.get("price_sda")
             position.update({"value_sda":None,"pnl_sda":None,"price_sda":None,
                              "mark_value_sda":None,"mark_pnl_sda":None,
                              "mark_price_sda":None,"mark_price_source":None,
@@ -124,12 +205,8 @@ def _use_last_verified_values(data, accounting_current=False):
         data["open_pnl_mark"]=None
         data["open_mark_complete"]=False
         data["valuation_status"]="STALE"
-    # Missing current executable marks must not inherit an older BUY-side mark.
-    data["open_pnl"]=None
-    data["total_pnl"]=None
-    data["open_complete"]=False
-    data["total_partial"]=True
-    data["realized_partial"]=False
+    # Verified ledger PnL remains available from the last snapshot; freshness is explicit.
+    data["pnl_stale"] = bool(not accounting_current and data.get("accounting_verified") is True)
     return data
 
 def _runtime_dust(token,position,metadata):
@@ -315,8 +392,8 @@ def _tracked_wallet_snapshot(accounting, dashboard=None):
 
 
 
-def _indicative_snapshot_is_current(accounting, health):
-    """Trust the last immutable verified snapshot independently of ledger completion."""
+def _indicative_snapshot_verified(accounting, health):
+    """Validate immutable last-verified identity without pretending it is fresh."""
     if not isinstance(accounting, dict) or not isinstance(health, dict):
         return False
     if health.get("schema_version") != 1 or health.get("status") not in {"COMPLETE", "DEGRADED"}:
@@ -327,7 +404,7 @@ def _indicative_snapshot_is_current(accounting, health):
         return False
     now = datetime.now(timezone.utc)
     age = (now - generated).total_seconds()
-    if age < 0 or age > WALLET_SYNC_MAX_AGE_SECONDS:
+    if age < 0 or age > 7 * 24 * 60 * 60:
         return False
     if health.get("snapshot_sha256") != real_accounting_health.snapshot_digest(accounting):
         return False
@@ -335,26 +412,55 @@ def _indicative_snapshot_is_current(accounting, health):
         return False
     if health.get("last_verified_generated_at") != generated_text:
         return False
+    block = (accounting.get("blockchain_range") or {}).get("latest_block")
+    health_block=health.get("last_verified_block")
+    try:
+        block=int(block,0) if isinstance(block,str) else int(block)
+        health_block=int(health_block,0) if isinstance(health_block,str) else int(health_block)
+    except (TypeError,ValueError,OverflowError):
+        return False
+    if block != health_block:
+        return False
     updated = real_accounting_health.timestamp(health.get("updated_at"))
     if updated is None or updated < generated:
         return False
-    health_age = (now - updated).total_seconds()
-    return 0 <= health_age <= WALLET_SYNC_MAX_AGE_SECONDS
+    return 0 <= (now - updated).total_seconds() <= 7 * 24 * 60 * 60
+
+
+def _indicative_snapshot_is_current(accounting, health):
+    """A verified snapshot is current only inside the strict wallet freshness window."""
+    if not _indicative_snapshot_verified(accounting, health):
+        return False
+    if health.get("bot_reconciliation_status") != "COMPLETE":
+        return False
+    if health.get("status") == "DEGRADED" and health.get("latest_rebuild_status") != "IN_PROGRESS":
+        return False
+    if health.get("latest_rebuild_unresolved_transactions"):
+        return False
+    generated = real_accounting_health.timestamp(accounting.get("generated_at"))
+    updated = real_accounting_health.timestamp(health.get("updated_at"))
+    now = datetime.now(timezone.utc)
+    return bool(generated and updated
+        and 0 <= (now-generated).total_seconds() <= WALLET_SYNC_MAX_AGE_SECONDS
+        and 0 <= (now-updated).total_seconds() <= WALLET_SYNC_MAX_AGE_SECONDS)
 
 
 def _indicative_portfolio_valuation(accounting, positions, health):
     """Value verified balances from fresh indicative marks, never executable SELL quotes."""
     snapshot_current = _indicative_snapshot_is_current(accounting, health)
+    snapshot_verified = _indicative_snapshot_verified(accounting, health)
     result = {
         "snapshot_current": snapshot_current,
-        "full_wallet_value": None, "full_wallet_complete": False,
-        "bot_portfolio_value": None, "bot_portfolio_complete": False,
+        "snapshot_verified": snapshot_verified,
+        "full_wallet_value": None, "full_wallet_complete": False, "full_wallet_lower_bound": False,
+        "bot_portfolio_value": None, "bot_portfolio_complete": False, "bot_portfolio_lower_bound": False,
         "full_wallet_valued_count": 0, "full_wallet_total_count": 0,
         "bot_positions_valued_count": 0, "bot_positions_total_count": len(positions or []),
-        "unpriced_assets": [], "native_balance_verified": False, "native_balance_sda": None,
+        "bot_unpriced_assets": [], "unpriced_assets": [],
+        "native_balance_verified": False, "native_balance_sda": None,
         "wsda_balance_sda": None, "bot_position_values": {}, "bot_position_prices": {},
     }
-    if not snapshot_current:
+    if not snapshot_verified:
         return result
 
     validation = accounting.get("validation")
@@ -402,6 +508,34 @@ def _indicative_portfolio_valuation(accounting, positions, health):
     full_unpriced = list(duplicate_assets)
     valued_count = 0
     total_count = len(assets)
+    bot_asset_unpriced = []
+    bot_token_total = Decimal(0)
+    manual_total = Decimal(0)
+    external_total = Decimal(0)
+    dust_total = Decimal(0)
+    unclassified_total = Decimal(0)
+    manual_unpriced = []
+    external_unpriced = []
+    dust_unpriced = []
+    unclassified_unpriced = []
+
+    def classify_unpriced(asset, token):
+        category=str(asset.get("category") or "UNCLASSIFIED").upper()
+        non_bot_category=str(asset.get("non_bot_category") or category).upper()
+        try:
+            bot_quantity=Decimal(str(asset.get("bot_owned_quantity") or "0"))
+        except Exception:
+            bot_quantity=Decimal(0)
+        if category in {"BOT","MIXED"} and bot_quantity>0:
+            bot_asset_unpriced.append(token)
+        elif category=="DUST":
+            dust_unpriced.append(token)
+        elif non_bot_category=="MANUAL" or category=="MANUAL":
+            manual_unpriced.append(token)
+        elif non_bot_category=="EXTERNAL" or category=="EXTERNAL":
+            external_unpriced.append(token)
+        else:
+            unclassified_unpriced.append(token)
 
     def fresh_mark(asset):
         stamp = asset.get("spot_mark_timestamp") or accounting.get("generated_at")
@@ -409,7 +543,8 @@ def _indicative_portfolio_valuation(accounting, positions, health):
         if parsed is None:
             return None
         mark_age = (datetime.now(timezone.utc) - parsed).total_seconds()
-        if mark_age < 0 or mark_age > WALLET_SYNC_MAX_AGE_SECONDS:
+        maximum_age = WALLET_SYNC_MAX_AGE_SECONDS if snapshot_current else 7 * 24 * 60 * 60
+        if mark_age < 0 or mark_age > maximum_age:
             return None
         try:
             price = Decimal(str(asset.get("spot_mark_price_sda")))
@@ -420,45 +555,102 @@ def _indicative_portfolio_valuation(accounting, positions, health):
             return None
 
     for asset in assets:
-        if str(asset.get("category") or "").upper() == "WSDA":
+        category=str(asset.get("category") or "UNCLASSIFIED").upper()
+        token_name=str(asset.get("token") or asset.get("contract") or "UNKNOWN")
+        if category == "WSDA":
             if wsda_verified:
                 valued_count += 1
             else:
                 full_unpriced.append(str(asset.get("token") or "WSDA"))
             continue
         if asset.get("balance_verified") is not True or asset.get("decimals_verified") is not True:
-            full_unpriced.append(str(asset.get("token") or asset.get("contract") or "UNKNOWN"))
+            full_unpriced.append(token_name)
+            classify_unpriced(asset,token_name)
             continue
         if asset.get("user_zero_value_classified") is True:
             valued_count += 1
+            if category=="DUST":
+                dust_total += Decimal(0)
+            elif category=="MANUAL":
+                manual_total += Decimal(0)
+            elif category=="EXTERNAL":
+                external_total += Decimal(0)
             continue
         mark = fresh_mark(asset)
         try:
-            mark_value = Decimal(str(asset.get("spot_mark_value_sda")))
-            if not mark_value.is_finite() or mark_value < 0:
-                raise ValueError("invalid indicative value")
-        except Exception:
-            mark_value = None
-        if mark is None or mark_value is None:
-            full_unpriced.append(str(asset.get("token") or asset.get("contract") or "UNKNOWN"))
-            continue
-        try:
             quantity = Decimal(str(asset.get("quantity")))
-            if not quantity.is_finite() or quantity < 0:
-                raise ValueError("invalid token balance")
+            reported_mark_value = Decimal(str(asset.get("spot_mark_value_sda")))
+            if (not quantity.is_finite() or quantity < 0
+                    or not reported_mark_value.is_finite() or reported_mark_value < 0):
+                raise ValueError("invalid indicative balance/value")
         except Exception:
-            full_unpriced.append(str(asset.get("token") or asset.get("contract") or "UNKNOWN"))
+            full_unpriced.append(token_name)
+            classify_unpriced(asset,token_name)
+            continue
+        if mark is None:
+            full_unpriced.append(token_name)
+            classify_unpriced(asset,token_name)
+            continue
+        mark_value=quantity*mark
+        tolerance=max(Decimal("0.00000001"),abs(mark_value)*Decimal("0.00000001"))
+        if abs(reported_mark_value-mark_value)>tolerance:
+            full_unpriced.append(token_name)
+            classify_unpriced(asset,token_name)
             continue
         full_total += mark_value
         valued_count += 1
+        try:
+            bot_owned_quantity=Decimal(str(asset.get("bot_owned_quantity") or "0"))
+            non_bot_quantity=Decimal(str(asset.get("non_bot_quantity")
+                if asset.get("non_bot_quantity") is not None else quantity-bot_owned_quantity))
+            if (not bot_owned_quantity.is_finite() or not non_bot_quantity.is_finite()
+                    or bot_owned_quantity<0 or non_bot_quantity<0
+                    or bot_owned_quantity+non_bot_quantity>quantity+max(Decimal("0.00000001"),quantity*Decimal("0.00000001"))):
+                raise ValueError("invalid BOT/non-BOT ownership quantities")
+        except Exception:
+            bot_owned_quantity=Decimal(0)
+            non_bot_quantity=Decimal(0)
+            unclassified_total += mark_value
+            unclassified_unpriced.append(token_name)
+            continue
+        if category=="DUST":
+            dust_total += mark_value
+            if bot_owned_quantity>0:
+                unclassified_total += bot_owned_quantity*mark
+                unclassified_unpriced.append(token_name)
+        else:
+            if bot_owned_quantity>0:
+                if category in {"BOT","MIXED"}:
+                    bot_token_total += bot_owned_quantity*mark
+                else:
+                    unclassified_total += bot_owned_quantity*mark
+                    unclassified_unpriced.append(token_name)
+            if non_bot_quantity>0:
+                non_bot_category=str(asset.get("non_bot_category") or category).upper()
+                if non_bot_category=="MANUAL":
+                    manual_total += non_bot_quantity*mark
+                elif non_bot_category=="EXTERNAL":
+                    external_total += non_bot_quantity*mark
+                else:
+                    unclassified_total += non_bot_quantity*mark
+                    unclassified_unpriced.append(token_name)
 
-    full_available = base_verified and valued_count > 0
+    full_unpriced=list(dict.fromkeys(full_unpriced))
+    manual_unpriced=list(dict.fromkeys(manual_unpriced))
+    external_unpriced=list(dict.fromkeys(external_unpriced))
+    dust_unpriced=list(dict.fromkeys(dust_unpriced))
+    unclassified_unpriced=list(dict.fromkeys(unclassified_unpriced))
+    # Verified native + WSDA balances alone form a valid non-negative lower bound.
+    # Do not require a separately priced token before publishing that lower bound.
+    full_available = base_verified
+    full_wallet_complete = bool(full_available and not full_unpriced
+                                and valued_count == total_count)
     result.update({
         "full_wallet_value": float(full_total) if full_available else None,
-        "full_wallet_complete": bool(full_available and not full_unpriced
-                                     and valued_count == total_count),
-        "full_wallet_valued_count": valued_count,
-        "full_wallet_total_count": total_count,
+        "full_wallet_complete": full_wallet_complete,
+        "full_wallet_lower_bound": bool(full_available and not full_wallet_complete),
+        "full_wallet_valued_count": int(native_verified)+valued_count,
+        "full_wallet_total_count": 1+total_count,
         "unpriced_assets": full_unpriced,
     })
 
@@ -467,41 +659,81 @@ def _indicative_portfolio_valuation(accounting, positions, health):
     bot_positions = [p for p in (positions or [])
                      if isinstance(p, dict) and str(p.get("source") or "BOT").upper() == "BOT"]
     bot_total = native + wsda_quantity
-    bot_unpriced = []
+    bot_unpriced = list(bot_asset_unpriced)
     bot_valued = 0
     bot_position_values = {}
     bot_position_prices = {}
+    bot_position_tokens = set()
     for position in bot_positions:
         token = str(position.get("token") or "").lower()
         asset = by_token.get(token)
         mark = fresh_mark(asset) if asset else None
-        if (not asset or asset.get("balance_verified") is not True
+        if (not asset or str(asset.get("category") or "").upper() not in {"BOT","MIXED"}
+                or asset.get("balance_verified") is not True
                 or asset.get("decimals_verified") is not True or mark is None):
             bot_unpriced.append(str(position.get("symbol") or token or "UNKNOWN"))
             continue
         try:
             quantity = Decimal(str(position.get("amount") or position.get("quantity") or "0"))
             wallet_quantity = Decimal(str(asset.get("quantity") or "0"))
+            asset_bot_quantity = Decimal(str(asset.get("bot_owned_quantity")))
+            tolerance=max(Decimal("0.00000001"),quantity*Decimal("0.00000001"))
             if (not quantity.is_finite() or not wallet_quantity.is_finite()
-                    or quantity <= 0 or wallet_quantity < quantity):
-                raise ValueError("BOT quantity not covered by verified wallet balance")
+                    or not asset_bot_quantity.is_finite() or quantity <= 0
+                    or wallet_quantity < quantity or abs(asset_bot_quantity-quantity)>tolerance):
+                raise ValueError("BOT position quantity does not match confirmed wallet ownership")
         except Exception:
             bot_unpriced.append(str(position.get("symbol") or token or "UNKNOWN"))
             continue
+        bot_position_tokens.add(token)
         bot_total += quantity * mark
         bot_valued += 1
         bot_position_values[token] = float(quantity * mark)
         bot_position_prices[token] = float(mark)
 
+    bot_unpriced=list(dict.fromkeys(bot_unpriced))
+    for asset in assets:
+        category=str(asset.get("category") or "").upper()
+        try:
+            asset_bot_quantity=Decimal(str(asset.get("bot_owned_quantity") or "0"))
+        except Exception:
+            asset_bot_quantity=Decimal(0)
+        if category in {"BOT","MIXED"} and asset_bot_quantity>0:
+            token=str(asset.get("contract") or asset.get("token") or "").lower()
+            if token not in bot_position_tokens:
+                bot_unpriced.append(str(asset.get("token") or token or "UNKNOWN"))
+    bot_unpriced=list(dict.fromkeys(bot_unpriced))
+    bot_value_delta=None
+    if not bot_unpriced and bot_valued == len(bot_positions):
+        bot_value_delta=abs((bot_total-(native+wsda_quantity))-bot_token_total)
+        if bot_value_delta>max(Decimal("0.00000001"),abs(bot_token_total)*Decimal("0.00000001")):
+            bot_unpriced.append("BOT_OWNERSHIP_VALUE_MISMATCH")
     bot_available = base_verified and bot_reconciled
+    bot_portfolio_complete = bool(bot_available and not bot_unpriced
+                                  and bot_valued == len(bot_positions))
     result.update({
         "bot_portfolio_value": float(bot_total) if bot_available else None,
-        "bot_portfolio_complete": bool(bot_available and not bot_unpriced
-                                       and bot_valued == len(bot_positions)),
+        "bot_portfolio_complete": bot_portfolio_complete,
+        "bot_portfolio_lower_bound": bool(bot_available and not bot_portfolio_complete),
         "bot_positions_valued_count": bot_valued,
         "bot_positions_total_count": len(bot_positions),
+        "bot_unpriced_assets": bot_unpriced,
         "bot_position_values": bot_position_values,
         "bot_position_prices": bot_position_prices,
+        "bot_token_value": float(bot_total-(native+wsda_quantity)) if bot_available else None,
+        "bot_wallet_token_value": float(bot_token_total),
+        "bot_ownership_value_delta": float(bot_value_delta) if bot_value_delta is not None else None,
+        "manual_holdings_value": float(manual_total),
+        "manual_holdings_complete": not manual_unpriced,
+        "manual_unpriced_assets": manual_unpriced,
+        "external_holdings_value": float(external_total),
+        "external_holdings_complete": not external_unpriced,
+        "external_unpriced_assets": external_unpriced,
+        "dust_holdings_value": float(dust_total),
+        "dust_holdings_complete": not dust_unpriced,
+        "dust_unpriced_assets": dust_unpriced,
+        "unclassified_holdings_value": float(unclassified_total),
+        "unclassified_unpriced_assets": unclassified_unpriced,
     })
     return result
 
@@ -532,7 +764,6 @@ def _build_dashboard_data(dashboard):
         validation={}
     verified=(accounting.get("bot_reconciliation_status")=="COMPLETE"
               and validation.get("router_evidence_verified") is True)
-    accounting_current=bool(verified and _accounting_is_current(dashboard,accounting))
     try:
         accounting_health=rb._remote_json(dashboard,"real_accounting_sync_health.json")
         accounting_health=accounting_health if isinstance(accounting_health,dict) else {}
@@ -541,6 +772,7 @@ def _build_dashboard_data(dashboard):
     except Exception as exc:
         _log(f"Accounting rebuild health unavailable: {type(exc).__name__}: {exc}")
         accounting_health={}
+    accounting_current=bool(verified and _accounting_is_current(dashboard,accounting))
     try:
         worker=rb._load_worker_status(dashboard)
     except Exception:
@@ -663,6 +895,8 @@ def _build_dashboard_data(dashboard):
             "price_sda":price,"price_timestamp":accounting.get("generated_at") if value is not None else None,
             "price_age_seconds":None,
             "price_source":"PinetSwap full-balance SELL-side eth_call" if value is not None else None,
+            "indicative_value_sda":rb._finite_number(position.get("indicative_value_sda")),
+            "indicative_price_sda":rb._finite_number(position.get("market_price_sda")),
             "mark_value_sda":mark_value,"mark_pnl_sda":mark_pnl,"mark_pnl_pct":mark_pnl_pct,
             "mark_price_sda":mark_price,
             "mark_price_source":live_holding.get("price_source") if mark_value is not None else None,
@@ -690,16 +924,18 @@ def _build_dashboard_data(dashboard):
         native=accounting_native
         full_wallet_value=accounting_full_wallet if valuation_method_verified else None
         full_wallet_complete=bool(valuation_method_verified and accounting_complete)
-        portfolio=bot_portfolio_raw if valuation_method_verified else None
         portfolio_complete=bool(bot_portfolio_complete and complete
                                 and all(p.get("value_sda") is not None for p in positions))
-        portfolio_token_value=sum(p["value_sda"] for p in positions if p.get("value_sda") is not None)
+        portfolio=bot_portfolio_raw if valuation_method_verified else None
+        portfolio_token_value=sum(Decimal(str(p.get("value_sda"))) for p in positions
+                                  if p.get("value_sda") is not None)
         portfolio_total_count=1+len(positions)+int(any(x.get("category")=="WSDA" for x in wallet_assets))
         portfolio_valued_count=(1+sum(p.get("value_sda") is not None for p in positions)
                                 +int(any(x.get("category")=="WSDA" and x.get("valuation_status")=="VERIFIED"
                                          for x in wallet_assets)))
         full_wallet_total_count=1+int(accounting_valuation.get("total_assets_count") or 0)
-        full_wallet_valued_count=1+int(accounting_valuation.get("valued_assets_count") or 0)
+        full_wallet_valued_count=1+int(accounting_valuation.get("indicative_valued_assets_count",
+            accounting_valuation.get("valued_assets_count")) or 0)
     else:
         native=None
         full_wallet_value=None; full_wallet_complete=False
@@ -797,8 +1033,8 @@ def _build_dashboard_data(dashboard):
         and runtime_state.get("sell_strategy_version")=="swing_v2"
         and runtime_state.get("sell_strategy_migration_complete") is True)
     sell_health_fresh=(
-        _worker_timestamp_fresh((worker or {}).get("last_real_sell_evaluation_at"), SELL_HEALTH_MAX_AGE_SECONDS)
-        and _worker_timestamp_fresh((worker or {}).get("lastWorkerHeartbeat"), SELL_HEALTH_MAX_AGE_SECONDS)
+        real_accounting_health.worker_ready(worker,datetime.now(timezone.utc),SELL_HEALTH_MAX_AGE_SECONDS)
+        and _worker_timestamp_fresh((worker or {}).get("last_real_sell_evaluation_at"), SELL_HEALTH_MAX_AGE_SECONDS)
     )
     if not sell_strategy_ready or not sell_health_fresh:
         real_sell_status="UNVERIFIED"
@@ -827,24 +1063,35 @@ def _build_dashboard_data(dashboard):
         "total_invested":sum(buy_values) if buy_values and all(x is not None for x in buy_values) else None,
         "open_value":live_open_value,
         "open_cost":live_open_cost,
-        "open_pnl":live_open_pnl,
-        "open_complete":live_open_complete,
-        "realized_pnl":realized_pnl,
-        "realized_partial":bool(pnl_model["realized_partial"]),
-        "total_pnl":(realized_pnl+live_open_pnl) if live_open_pnl is not None else None,
-        "total_partial":bool(pnl_model["realized_partial"]) or not live_open_complete,
+        "open_pnl":live_open_pnl if complete and live_open_complete else None,
+        "open_complete":bool(complete and live_open_complete),
+        "realized_pnl":realized_pnl if verified and complete else None,
+        "realized_partial":bool(pnl_model["realized_partial"] or not verified or not complete),
+        "total_pnl":(realized_pnl+live_open_pnl) if verified and complete and live_open_complete
+                    and live_open_pnl is not None and realized_pnl is not None else None,
+        "total_partial":bool(pnl_model["realized_partial"] or not verified or not complete or not live_open_complete),
+        "last_verified_open_pnl":live_open_pnl if verified and complete and live_open_pnl is not None else None,
+        "last_verified_realized_pnl":realized_pnl if verified and complete else None,
+        "last_verified_total_pnl":(realized_pnl+live_open_pnl) if verified and complete
+                    and live_open_pnl is not None and realized_pnl is not None else None,
         "portfolio_value":portfolio,"portfolio_complete":portfolio_complete,
+        "indicative_snapshot_verified":indicative_valuation["snapshot_verified"],
         "indicative_full_wallet_value":indicative_valuation["full_wallet_value"],
         "indicative_full_wallet_complete":indicative_valuation["full_wallet_complete"],
+        "indicative_full_wallet_lower_bound":indicative_valuation["full_wallet_lower_bound"],
         "indicative_bot_portfolio_value":indicative_valuation["bot_portfolio_value"],
         "indicative_bot_portfolio_complete":indicative_valuation["bot_portfolio_complete"],
+        "indicative_bot_portfolio_lower_bound":indicative_valuation["bot_portfolio_lower_bound"],
+        "indicative_bot_unpriced_assets":indicative_valuation["bot_unpriced_assets"],
+        "indicative_bot_unpriced_count":len(indicative_valuation["bot_unpriced_assets"]),
         "indicative_wsda_sda":indicative_valuation["wsda_balance_sda"],
         "indicative_bot_positions_valued_count":indicative_valuation["bot_positions_valued_count"],
         "indicative_bot_positions_total_count":indicative_valuation["bot_positions_total_count"],
         "indicative_full_wallet_valued_count":indicative_valuation["full_wallet_valued_count"],
         "indicative_full_wallet_total_count":indicative_valuation["full_wallet_total_count"],
         "indicative_unpriced_assets":indicative_valuation["unpriced_assets"],
-        "indicative_valuation_status":("COMPLETE" if indicative_valuation["full_wallet_complete"] else "PARTIAL"),
+        "indicative_valuation_status":("UNVERIFIED" if not indicative_valuation["snapshot_verified"]
+            else "COMPLETE" if indicative_valuation["full_wallet_complete"] else "PARTIAL"),
         "native_balance_verified":indicative_valuation["native_balance_verified"],
         "indicative_snapshot_current":indicative_valuation["snapshot_current"],
         "indicative_native_sda":indicative_valuation["native_balance_sda"],
@@ -854,10 +1101,13 @@ def _build_dashboard_data(dashboard):
         "open_mark_complete":live_mark_open_complete,
         "portfolio_mark_method":snapshot.get("market_price_method"),
         "portfolio_valued_count":portfolio_valued_count,"portfolio_total_count":portfolio_total_count,
+        "portfolio_unpriced_assets":list(bot_unpriced),
+        "portfolio_unpriced_count":len(bot_unpriced),
         "portfolio_token_value":portfolio_token_value,"portfolio_missing_contracts":[],
         "portfolio_unpriced_assets":bot_unpriced,"portfolio_unpriced_count":len(bot_unpriced),
         "full_wallet_value":full_wallet_value,"full_wallet_complete":full_wallet_complete,
         "live_wallet_value":rb._finite_number(live_wallet_scope.get("value_sda")),
+        "live_wallet_value_sda":rb._finite_number(live_wallet_scope.get("value_sda")),
         "live_wallet_complete":live_wallet_scope.get("complete") is True,
         "live_wallet_lower_bound":live_wallet_scope.get("lower_bound") is True,
         "live_wallet_native_sda":rb._finite_number(live_wallet_scope.get("native_sda")),
@@ -1029,11 +1279,19 @@ def _main_text(data):
         if complete:return f"{value:.2f} SDA"
         if lower_bound:return f"≥{value:.2f} SDA (partial)"
         return "PARTIAL / UNVERIFIED"
-    full_wallet=scoped_value(data.get("full_wallet_value"),data.get("full_wallet_complete"),
-                             data.get("full_wallet_lower_bound"))
-    live_wallet_available=not data.get("accounting_current") and any(
-        data.get(key) is not None for key in ("live_wallet_native_sda","live_wallet_wsda",
-            "live_wallet_value","live_wallet_token_value_sda"))
+    snapshot_verified=data.get("indicative_snapshot_verified") is True
+    snapshot_current=data.get("indicative_snapshot_current") is True
+    freshness="STALE · " if snapshot_verified and not snapshot_current else ""
+    full_wallet=scoped_value(
+        data.get("indicative_full_wallet_value") if snapshot_verified else data.get("full_wallet_value"),
+        data.get("indicative_full_wallet_complete") if snapshot_verified else data.get("full_wallet_complete"),
+        data.get("indicative_full_wallet_lower_bound") if snapshot_verified else data.get("full_wallet_lower_bound"))
+    if full_wallet!="PARTIAL / UNVERIFIED":
+        full_wallet=f"{freshness}{full_wallet}"
+    live_wallet_available=bool(
+        not data.get("accounting_current")
+        and data.get("live_wallet_lower_bound") is True
+        and data.get("live_wallet_value") is not None)
     if live_wallet_available:
         live_total=data.get("live_wallet_value")
         unpriced_tokens=data.get("live_wallet_unpriced_tokens") or []
@@ -1044,14 +1302,22 @@ def _main_text(data):
             full_wallet=f"≥{live_total:.2f} SDA (live lower bound{suffix})"
         else:
             full_wallet="PARTIAL / UNVERIFIED"
-    bot_portfolio=scoped_value(data.get("portfolio_value"),data.get("portfolio_complete"),
-                               data.get("bot_portfolio_lower_bound"))
-    full_unpriced=int(data.get("full_wallet_unpriced_count") or 0)
+    bot_portfolio=scoped_value(
+        data.get("indicative_bot_portfolio_value") if snapshot_verified else data.get("portfolio_value"),
+        data.get("indicative_bot_portfolio_complete") if snapshot_verified else data.get("portfolio_complete"),
+        data.get("indicative_bot_portfolio_lower_bound") if snapshot_verified else data.get("bot_portfolio_lower_bound"))
+    if bot_portfolio!="PARTIAL / UNVERIFIED":
+        bot_portfolio=f"{freshness}{bot_portfolio}"
+    full_unpriced=int((data.get("indicative_full_wallet_unpriced_count") if snapshot_verified
+                       else data.get("full_wallet_unpriced_count")) or 0)
     if full_unpriced:full_wallet+=f" • {full_unpriced} unpriced"
     total=f"{_fmt(data.get('total_pnl'),signed=True)} SDA"
     if data.get("total_pnl") is not None and data.get("total_partial"):total+=" (partial)"
     realized=f"{_fmt(data.get('realized_pnl'),signed=True)} SDA"
     if data.get("realized_partial") and data.get("realized_pnl") is not None:realized+=" (partial)"
+    if data.get("realized_pnl_stale") and data.get("realized_pnl") is not None:realized="STALE · "+realized
+    sell_status=str(data.get("real_sell_status") or "UNVERIFIED").upper()
+    sell_icon="🟢" if sell_status=="ACTIVE" else "🟡" if sell_status=="DEGRADED" else "⚪"
     open_pnl=f"{_fmt(data.get('open_pnl'),signed=True)} SDA"
     if data.get("open_pnl") is not None and not data.get("open_complete"):open_pnl+=" (partial)"
     accounting_label=("CURRENT VERIFIED" if data.get("accounting_current") and data.get("accounting_verified") else
@@ -1071,7 +1337,7 @@ def _main_text(data):
         f"   Realized: {realized} • Unrealized: {open_pnl}",
         *_capacity_presentation_lines(data),
         f"🚫 REAL capacity: {data.get('capacity_status') or 'UNVERIFIED'}",
-        f"🔴 REAL SELL: {data.get('real_sell_status') or 'UNVERIFIED'}",
+        f"{sell_icon} REAL SELL: {sell_status}",
         f"🔗 FULL WALLET reconciliation: {data.get('accounting_full_wallet_reconciliation_status') or 'UNKNOWN'}",
         f"💠 Valuation: {data.get('valuation_status') or 'UNVERIFIED'}",
     ]
@@ -1084,37 +1350,55 @@ def _main_text(data):
 
 def _portfolio_text(data):
     lines=["📊 REAL PORTFOLIO"]
-    full=data.get("full_wallet_value")
-    if full is None:lines.append("🌐 FULL WALLET: PARTIAL / UNVERIFIED")
+    snapshot_verified=data.get("indicative_snapshot_verified") is True
+    snapshot_current=data.get("indicative_snapshot_current") is True
+    stale=snapshot_verified and not snapshot_current
+    freshness="STALE · " if stale else ""
+    full=(data.get("indicative_full_wallet_value") if snapshot_verified else data.get("full_wallet_value"))
+    full_complete=(data.get("indicative_full_wallet_complete") if snapshot_verified else data.get("full_wallet_complete"))
+    full_lower=(data.get("indicative_full_wallet_lower_bound") if snapshot_verified else data.get("full_wallet_lower_bound"))
+    if full is None:
+        lines.append("🌐 FULL WALLET: PARTIAL / UNVERIFIED")
     else:
-        qualifier="" if data.get("full_wallet_complete") else " (partial lower bound)"
-        lines.append(f"🌐 FULL WALLET: {full:.4f} SDA{qualifier}")
-    bot=data.get("portfolio_value")
-    if bot is None:lines.append("🤖 BOT PORTFOLIO: PARTIAL / UNVERIFIED")
+        prefix="≥" if not full_complete and full_lower else ""
+        qualifier="" if full_complete else (" (partial lower bound)" if full_lower else " (partial / unverified)")
+        lines.append(f"🌐 FULL WALLET: {freshness}{prefix}{full:.4f} SDA{qualifier}")
+    bot=(data.get("indicative_bot_portfolio_value") if snapshot_verified else data.get("portfolio_value"))
+    bot_complete=(data.get("indicative_bot_portfolio_complete") if snapshot_verified else data.get("portfolio_complete"))
+    bot_lower=(data.get("indicative_bot_portfolio_lower_bound") if snapshot_verified else data.get("bot_portfolio_lower_bound"))
+    if bot is None:
+        lines.append("🤖 BOT PORTFOLIO: PARTIAL / UNVERIFIED")
     else:
-        qualifier="" if data.get("portfolio_complete") else " (partial lower bound)"
-        lines.append(f"🤖 BOT PORTFOLIO: {bot:.4f} SDA{qualifier}")
+        prefix="≥" if not bot_complete and bot_lower else ""
+        qualifier="" if bot_complete else (" (partial lower bound)" if bot_lower else " (partial / unverified)")
+        lines.append(f"🤖 BOT PORTFOLIO: {freshness}{prefix}{bot:.4f} SDA{qualifier}")
     mark=data.get("portfolio_mark_value")
     if mark is not None and not data.get("portfolio_complete"):
         lines.append(f"🧭 BOT PORTFOLIO MARK: ≈{mark:.4f} SDA (indicative)")
     if data.get("open_pnl_mark") is not None and data.get("open_pnl") is None:
         lines.append(f"📈 Indicative open PnL: {data['open_pnl_mark']:+.2f} SDA")
-    native=data.get("native_sda")
-    lines.append(f"💵 Native SDA: {native:.4f} SDA" if native is not None else "💵 Native SDA: UNVERIFIED")
-    lines.append(f"🪙 WSDA: {_fmt(data.get('wsda_balance_sda'))} SDA")
+    native=(data.get("indicative_native_sda") if snapshot_verified else data.get("native_sda"))
+    wsda=(data.get("indicative_wsda_sda") if snapshot_verified else data.get("wsda_balance_sda"))
+    lines.append(f"💵 Native SDA: {freshness}{native:.4f} SDA" if native is not None else "💵 Native SDA: UNVERIFIED")
+    lines.append(f"🪙 WSDA: {freshness}{_fmt(wsda)} SDA")
     lines += [""] + _capacity_presentation_lines(data)
-    lines += ["","Verified open BOT positions"]
+    lines += ["","Last verified BOT positions" if stale else "Verified open BOT positions"]
     for p in data.get("positions") or []:
         value,pnl=p.get("value_sda"),p.get("pnl_sda")
         if value is None:
-            mark,mark_pnl=p.get("mark_value_sda"),p.get("mark_pnl_sda")
-            if mark is not None:
-                mark_pnl_text=f" • mark PnL {mark_pnl:+.2f}" if mark_pnl is not None else ""
-                lines.append(f"🟡 {p['symbol']} ≈{mark:.2f} SDA{mark_pnl_text} • indicative mark only; SELL quote unavailable")
+            indicative=p.get("indicative_value_sda")
+            if indicative is None and not stale:
+                indicative=p.get("mark_value_sda")
+            if indicative is not None:
+                mark_pnl_text=(f" • indicative PnL {p['mark_pnl_sda']:+.2f}"
+                    if p.get("mark_pnl_sda") is not None and not stale else "")
+                prefix="STALE · " if stale else "≈"
+                lines.append(f"🟡 {p['symbol']} {prefix}{indicative:.2f} SDA{mark_pnl_text} • indicative mark only; SELL quote unavailable")
             else:
                 lines.append(f"⚪ {p['symbol']} UNVERIFIED / UNPRICED")
             continue
-        if pnl is None:lines.append(f"⚪ {p['symbol']} {value:.2f} SDA • PnL UNAVAILABLE");continue
+        if pnl is None:
+            lines.append(f"⚪ {p['symbol']} {value:.2f} SDA • PnL UNAVAILABLE");continue
         icon="🟢" if pnl>=0 else "🔴"
         pct=f" ({p['pnl_pct']:+.1f}%)" if p.get("pnl_pct") is not None else ""
         price=f" @ {p['price_sda']:.6g}" if p.get("price_sda") is not None else ""
@@ -1124,7 +1408,7 @@ def _portfolio_text(data):
     if not data.get("open_complete"):
         valued=sum(p.get("value_sda") is not None for p in data.get("positions") or [])
         lines.append(f"⚠ BOT executable SELL valuation: {valued}/{len(data.get('positions') or [])} positions quoted")
-        marked=sum(p.get("mark_value_sda") is not None for p in data.get("positions") or [])
+        marked=sum(p.get("indicative_value_sda") is not None for p in data.get("positions") or [])
         if marked:
             lines.append(f"ℹ Indicative market marks: {marked}/{len(data.get('positions') or [])} positions")
     unpriced=data.get("full_wallet_unpriced_assets") or []
@@ -1136,6 +1420,7 @@ def _portfolio_text(data):
                              f"[{str(asset.get('contract') or '')[:10]}] "
                              f"qty {asset.get('quantity') or '0'} — {asset.get('valuation_status') or 'UNVERIFIED'}")
     return "\n".join(lines)
+
 
 def _date_short(value):
     stamp=rb._parse_utc(value)
@@ -1370,7 +1655,7 @@ def render_view(dashboard,view="main",refresh=False,cache_only=False):
         import telegram_home
         model = telegram_home.presentation_model(dashboard, data=data)
         if view == "main":
-            return telegram_home.real_trading_text(model, title="🤖 REAL TRADING"), _main_keyboard()
+            return telegram_home.real_trading_text(model, title="🤖 SDA REAL TRADING"), _main_keyboard()
         if view == "portfolio":
             return telegram_home.portfolio_text(model), _submenu_keyboard(view)
         return telegram_home.portfolio_diagnostics_text(model), _submenu_keyboard(view)

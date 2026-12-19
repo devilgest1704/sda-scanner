@@ -38,6 +38,8 @@ def test_user_confirmed_external_assets_are_zero_value_without_masking_integrity
         "2026-12-17T18:00:00+00:00")
     assert assets[0]["valuation_status"]=="ZERO_VALUE_USER_CLASSIFIED"
     assert assets[0]["value_sda"]=="0"
+    assert assets[0]["executable_sell_value_sda"] is None
+    assert assets[0]["executable_sell_quote_status"]=="UNAVAILABLE"
     assert assets[0]["price_sda"] is None
     assert assets[0]["value_method"]=="USER_CONFIRMED_ZERO_VALUE"
     assert assets[0]["user_zero_value_classified"] is True
@@ -218,12 +220,16 @@ def test_wallet_asset_valuations_distinguish_verified_external_and_unpriced():
     assert by_contract[bot]["value_sda"] == "5.5"
     assert by_contract[bot]["price_sda"] == "2.75"
     assert by_contract[bot]["spot_mark_value_sda"] == "6"
+    assert by_contract[bot]["executable_sell_value_sda"] == "5.5"
+    assert by_contract[bot]["executable_sell_quote_status"] == "VERIFIED"
     assert by_contract[bot]["price_timestamp"] == "2026-12-16T09:00:00+00:00"
     assert by_contract[manual]["category"] == "MANUAL"
     assert by_contract[manual]["value_sda"] == "3.5"
     assert by_contract[external]["category"] == "EXTERNAL"
     assert by_contract[external]["valuation_status"] == "UNAVAILABLE"
     assert by_contract[external]["price_sda"] is None
+    assert by_contract[external]["spot_mark_value_sda"] == "2"
+    assert by_contract[external]["executable_sell_quote_status"] == "UNAVAILABLE"
     assert by_contract[external]["failure_reason"] == "execution reverted"
     assert by_contract[dust]["category"] == "DUST"
     assert by_contract[dust]["value_sda"] == "0.00008"
@@ -248,6 +254,16 @@ def test_token_balance_and_decimals_are_verified_against_rpc(monkeypatch, onchai
     assert len(calls)==2
     assert calls[0][1][0]["data"]=="0x313ce567"
     assert calls[1][1][0]["data"]=="0x70a08231"+"0"*24+"2"*40
+
+
+def test_snapshot_separates_indicative_wallet_value_from_executable_liquidation_and_preserves_sell_pnl():
+    source=(Path(__file__).resolve().parents[1]/"scripts"/"rebuild_real_accounting.py").read_text(encoding="utf-8")
+    assert "wallet_value_partial=native_sda+wsda_value_for_portfolio+token_market_value" in source
+    assert "wallet_executable_sell_value_partial=native_sda+wsda_value_for_portfolio+token_executable_sell_value" in source
+    assert 'full_value=h.get("exit_quote_sda")' in source
+    assert "bot_open_indicative_value" in source
+    assert "bot_portfolio_value=native_sda+wsda_value_for_portfolio+bot_open_value" in source
+    assert '"wallet_value_method":"PINETSWAP_1_SDA_BUY_SIDE_SPOT_MARK"' in source
 
 
 def test_wallet_asset_valuation_splits_bot_lots_from_external_surplus_quantity():

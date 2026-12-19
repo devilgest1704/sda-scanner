@@ -26,6 +26,7 @@ def _accounting(assets):
     return {
         "generated_at": datetime.now(timezone.utc).isoformat(),
         "native_balance_sda": "100",
+        "blockchain_range": {"latest_block": 12345},
         "bot_reconciliation_status": "COMPLETE",
         "validation": {"native_balance_verified": True},
         "wallet_valuation": {"wallet_assets": assets},
@@ -42,6 +43,7 @@ def _health(accounting, *, status="COMPLETE", bot_status="COMPLETE", latest="COM
         "snapshot_sha256": real_accounting_health.snapshot_digest(accounting),
         "snapshot_generated_at": generated,
         "last_verified_generated_at": generated,
+        "last_verified_block": 12345,
         "updated_at": datetime.now(timezone.utc).isoformat(),
         "bot_reconciliation_status": bot_status,
         "latest_rebuild_status": latest,
@@ -50,7 +52,7 @@ def _health(accounting, *, status="COMPLETE", bot_status="COMPLETE", latest="COM
 
 def test_indicative_wallet_and_bot_scopes_are_independent_and_use_spot_marks_only():
     assets = [
-        _asset(TOKEN, "BOT", "BOT", "10", "2", "20"),
+        _asset(TOKEN, "BOT", "MIXED", "10", "2", "20", bot_owned_quantity="5", non_bot_quantity="5", non_bot_category="MANUAL"),
         _asset(EXTERNAL, "MANUAL", "EXTERNAL", "4", "3", "12"),
         _asset(WSDA, "WSDA", "WSDA", "0.5", "1", "0.5"),
         _asset("0x" + "4" * 40, "ZERO", "EXTERNAL", "100", "9", "900",
@@ -69,7 +71,7 @@ def test_indicative_wallet_and_bot_scopes_are_independent_and_use_spot_marks_onl
 
 def test_duplicate_wallet_asset_is_counted_once_and_marks_scope_partial():
     assets = [
-        _asset(TOKEN, "BOT", "BOT", "10", "2", "20"),
+        _asset(TOKEN, "BOT", "MIXED", "10", "2", "20", bot_owned_quantity="5", non_bot_quantity="5", non_bot_category="MANUAL"),
         _asset(EXTERNAL, "MANUAL", "EXTERNAL", "4", "3", "12"),
         _asset(EXTERNAL, "MANUAL_DUPLICATE", "EXTERNAL", "4", "99", "396"),
         _asset(WSDA, "WSDA", "WSDA", "0.5", "1", "0.5"),
@@ -86,7 +88,7 @@ def test_duplicate_wallet_asset_is_counted_once_and_marks_scope_partial():
 
 def test_manual_position_is_not_added_to_bot_portfolio():
     assets = [
-        _asset(TOKEN, "BOT", "BOT", "10", "2", "20"),
+        _asset(TOKEN, "BOT", "MIXED", "10", "2", "20", bot_owned_quantity="5", non_bot_quantity="5", non_bot_category="MANUAL"),
         _asset(EXTERNAL, "MANUAL", "EXTERNAL", "4", "3", "12"),
         _asset(WSDA, "WSDA", "WSDA", "0.5", "1", "0.5"),
     ]
@@ -105,7 +107,7 @@ def test_manual_position_is_not_added_to_bot_portfolio():
 
 def test_sell_quote_cannot_fill_missing_indicative_price():
     assets = [
-        _asset(TOKEN, "BOT", "BOT", "10", None, None),
+        _asset(TOKEN, "BOT", "MIXED", "10", None, None, bot_owned_quantity="5", non_bot_quantity="5", non_bot_category="MANUAL"),
         _asset(WSDA, "WSDA", "WSDA", "0.5", "1", "0.5"),
     ]
     assets[0]["value_sda"] = "9999"
@@ -136,7 +138,7 @@ def test_stale_indicative_mark_is_not_presented_as_current():
 
 def test_verified_snapshot_remains_valued_when_latest_ledger_rebuild_fails():
     assets = [
-        _asset(TOKEN, "BOT", "BOT", "10", "2", "20"),
+        _asset(TOKEN, "BOT", "MIXED", "10", "2", "20", bot_owned_quantity="5", non_bot_quantity="5", non_bot_category="MANUAL"),
         _asset(WSDA, "WSDA", "WSDA", "0.5", "1", "0.5"),
     ]
     accounting = _accounting(assets)
@@ -144,7 +146,8 @@ def test_verified_snapshot_remains_valued_when_latest_ledger_rebuild_fails():
     result = views._indicative_portfolio_valuation(
         accounting, [{"token": TOKEN, "symbol": "BOT", "amount": "5"}], health
     )
-    assert result["snapshot_current"] is True
+    assert result["snapshot_verified"] is True
+    assert result["snapshot_current"] is False
     assert result["full_wallet_value"] == pytest.approx(120.5)
     assert result["full_wallet_complete"] is True
     assert result["native_balance_verified"] is True
@@ -155,7 +158,7 @@ def test_verified_snapshot_remains_valued_when_latest_ledger_rebuild_fails():
 
 def test_indicative_snapshot_hash_mismatch_fails_closed():
     assets = [
-        _asset(TOKEN, "BOT", "BOT", "10", "2", "20"),
+        _asset(TOKEN, "BOT", "MIXED", "10", "2", "20", bot_owned_quantity="5", non_bot_quantity="5", non_bot_category="MANUAL"),
         _asset(WSDA, "WSDA", "WSDA", "0.5", "1", "0.5"),
     ]
     accounting = _accounting(assets)
@@ -173,7 +176,7 @@ def test_indicative_snapshot_hash_mismatch_fails_closed():
 
 def test_full_wallet_remains_valued_when_bot_ledger_is_incomplete():
     assets = [
-        _asset(TOKEN, "BOT", "BOT", "10", "2", "20"),
+        _asset(TOKEN, "BOT", "MIXED", "10", "2", "20", bot_owned_quantity="5", non_bot_quantity="5", non_bot_category="MANUAL"),
         _asset(WSDA, "WSDA", "WSDA", "0.5", "1", "0.5"),
     ]
     accounting = _accounting(assets)
@@ -182,7 +185,8 @@ def test_full_wallet_remains_valued_when_bot_ledger_is_incomplete():
     result = views._indicative_portfolio_valuation(
         accounting, [{"token": TOKEN, "symbol": "BOT", "amount": "5"}], health
     )
-    assert result["snapshot_current"] is True
+    assert result["snapshot_verified"] is True
+    assert result["snapshot_current"] is False
     assert result["full_wallet_value"] == pytest.approx(120.5)
     assert result["full_wallet_complete"] is True
     assert result["bot_portfolio_value"] is None
@@ -191,7 +195,7 @@ def test_full_wallet_remains_valued_when_bot_ledger_is_incomplete():
 
 def test_stale_verified_snapshot_fails_closed_even_with_matching_hash():
     assets = [
-        _asset(TOKEN, "BOT", "BOT", "10", "2", "20"),
+        _asset(TOKEN, "BOT", "MIXED", "10", "2", "20", bot_owned_quantity="5", non_bot_quantity="5", non_bot_category="MANUAL"),
         _asset(WSDA, "WSDA", "WSDA", "0.5", "1", "0.5"),
     ]
     accounting = _accounting(assets)
