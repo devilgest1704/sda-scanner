@@ -490,6 +490,7 @@ def _indicative_portfolio_valuation(accounting, positions, health):
     valued_count = 0
     total_count = len(assets)
     bot_asset_unpriced = []
+    bot_token_total = Decimal(0)
     manual_total = Decimal(0)
     external_total = Decimal(0)
     dust_total = Decimal(0)
@@ -627,10 +628,11 @@ def _indicative_portfolio_valuation(accounting, positions, health):
     bot_positions = [p for p in (positions or [])
                      if isinstance(p, dict) and str(p.get("source") or "BOT").upper() == "BOT"]
     bot_total = native + wsda_quantity
-    bot_unpriced = []
+    bot_unpriced = list(bot_asset_unpriced)
     bot_valued = 0
     bot_position_values = {}
     bot_position_prices = {}
+    bot_position_tokens = set()
     for position in bot_positions:
         token = str(position.get("token") or "").lower()
         asset = by_token.get(token)
@@ -642,17 +644,31 @@ def _indicative_portfolio_valuation(accounting, positions, health):
         try:
             quantity = Decimal(str(position.get("amount") or position.get("quantity") or "0"))
             wallet_quantity = Decimal(str(asset.get("quantity") or "0"))
+            asset_bot_quantity = Decimal(str(asset.get("bot_owned_quantity")))
+            tolerance=max(Decimal("0.00000001"),quantity*Decimal("0.00000001"))
             if (not quantity.is_finite() or not wallet_quantity.is_finite()
-                    or quantity <= 0 or wallet_quantity < quantity):
-                raise ValueError("BOT quantity not covered by verified wallet balance")
+                    or not asset_bot_quantity.is_finite() or quantity <= 0
+                    or wallet_quantity < quantity or abs(asset_bot_quantity-quantity)>tolerance):
+                raise ValueError("BOT position quantity does not match confirmed wallet ownership")
         except Exception:
             bot_unpriced.append(str(position.get("symbol") or token or "UNKNOWN"))
             continue
+        bot_position_tokens.add(token)
         bot_total += quantity * mark
         bot_valued += 1
         bot_position_values[token] = float(quantity * mark)
         bot_position_prices[token] = float(mark)
 
+    for asset in assets:
+        category=str(asset.get("category") or "").upper()
+        try:
+            asset_bot_quantity=Decimal(str(asset.get("bot_owned_quantity") or "0"))
+        except Exception:
+            asset_bot_quantity=Decimal(0)
+        if category in {"BOT","MIXED"} and asset_bot_quantity>0:
+            token=str(asset.get("contract") or asset.get("token") or "").lower()
+            if token not in bot_position_tokens:
+                bot_unpriced.append(str(asset.get("token") or token or "UNKNOWN"))
     bot_available = base_verified and bot_reconciled
     bot_portfolio_complete = bool(bot_available and not bot_unpriced
                                   and bot_valued == len(bot_positions))
