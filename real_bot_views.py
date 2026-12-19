@@ -718,7 +718,8 @@ def _build_dashboard_data(dashboard):
                                 +int(any(x.get("category")=="WSDA" and x.get("valuation_status")=="VERIFIED"
                                          for x in wallet_assets)))
         full_wallet_total_count=1+int(accounting_valuation.get("total_assets_count") or 0)
-        full_wallet_valued_count=1+int(accounting_valuation.get("valued_assets_count") or 0)
+        full_wallet_valued_count=1+int(accounting_valuation.get("indicative_valued_assets_count",
+            accounting_valuation.get("valued_assets_count")) or 0)
     else:
         native=None
         full_wallet_value=None; full_wallet_complete=False
