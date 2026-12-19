@@ -29,7 +29,8 @@ def _snapshot(price):
 
 def _run_case(price=None, unavailable=False, buy_data_available=True, paper_open=False,
               paper_unavailable=False, wallet_sync_exception=False,
-              ledger_write_exception=False, wallet_sync_incomplete=False):
+              ledger_write_exception=False, wallet_sync_incomplete=False,
+              missing_cost_basis=False):
     with tempfile.TemporaryDirectory() as directory:
         root = Path(directory)
         paper_file = root / "positions.json"
@@ -52,7 +53,9 @@ def _run_case(price=None, unavailable=False, buy_data_available=True, paper_open
             "positions": {TOKEN: {
                 "token": TOKEN, "symbol": "TEST", "buy_tx": "buy-fixture",
                 "token_amount_raw": 1000, "remaining_quantity": 1000,
-                "amount_sda": 20, "remaining_cost_basis": "20",
+                "amount_sda": 0 if missing_cost_basis else 20,
+                "remaining_cost_basis": "0" if missing_cost_basis else "20",
+                "cost_basis_status": "UNKNOWN" if missing_cost_basis else "VERIFIED",
                 "wallet_available_quantity": 1000,
                 "source": "MANUAL", "sellManagementEnabled": True,
             }},
@@ -144,6 +147,10 @@ def test_fresh_normal_pnl_reaches_executor_and_policy_then_holds():
     assert evaluate_calls == 1
     assert decide_calls == 1
     assert state["pending_sells"] == {}
+    assert row["failure_category"] is None
+    assert row["wallet_verification_status"] == "UNCHANGED"
+    assert row["timestamp"] == row["at"]
+    assert row["last_successful_evaluation"] == row["at"]
 
 
 def test_minus_50_percent_creates_full_sell_decision_without_broadcast():
@@ -185,7 +192,26 @@ def test_plus_50_percent_creates_full_sell_decision_without_broadcast():
 def test_price_unavailable_holds_without_executor_or_transaction():
     row, state, evaluate_calls, decide_calls, _wallet_calls, _buy_calls = _run_case(unavailable=True)
     assert row["status"] == "PRICE_UNAVAILABLE"
+    assert row["failure_category"] == "MARKET_PRICE_UNAVAILABLE"
+    assert row["wallet_verification_status"] == "UNCHANGED"
+    assert row["timestamp"] == row["at"]
+    assert row["last_successful_evaluation"] is None
+    assert row["price_age_seconds"] is None
+    assert bridge.sell_health([row], {TOKEN: {"symbol": "TEST"}})["protection_status"] == "DEGRADED"
     assert evaluate_calls == 0
+    assert decide_calls == 0
+    assert state["pending_sells"] == {}
+
+
+def test_missing_cost_basis_is_unverified_and_never_creates_sell_intent():
+    row, state, evaluate_calls, decide_calls, _wallet_calls, _buy_calls = _run_case(
+        "0.0202", missing_cost_basis=True)
+    assert row["status"] == "INVALID_POSITION_BASIS"
+    assert row["failure_category"] == "COST_BASIS_UNVERIFIED"
+    assert row["wallet_verification_status"] == "UNCHANGED"
+    assert row["last_successful_evaluation"] is None
+    assert bridge.sell_health([row], {TOKEN: {"symbol": "TEST"}})["protection_status"] == "UNVERIFIED"
+    assert evaluate_calls == 1
     assert decide_calls == 0
     assert state["pending_sells"] == {}
 
