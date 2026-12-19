@@ -192,10 +192,10 @@ def _capacity(real, sync_health=None, accounting_snapshot=None, worker_status=No
     if accounting_snapshot is None and worker_status is None:
         bot_sync_status=str(real.get("botWalletSyncStatus") or real.get("syncStatus") or "").upper()
         if bot_sync_status != "FRESH":
-            return False,"REAL_BOT_WALLET_SYNC_NOT_FRESH",None
+            return False,"REAL_WALLET_SYNC_NOT_FRESH",None
         synced=stamp(real.get("lastSuccessfulBotWalletSync") or real.get("lastSuccessfulWalletSync"))
         if synced is None or not 0 <= (now()-synced).total_seconds() <= wallet_reconciliation.MAX_SNAPSHOT_AGE_SECONDS:
-            return False,"REAL_BOT_WALLET_SYNC_STALE",None
+            return False,"REAL_WALLET_SYNC_STALE",None
         healthy,reason=real_accounting_health.sync_status(
             real.get("lastBlockchainSnapshotSha256"),real.get("lastBlockchainSnapshotGeneratedAt"),
             sync_health,now(),wallet_reconciliation.MAX_SNAPSHOT_AGE_SECONDS,
@@ -231,15 +231,15 @@ def _capacity(real, sync_health=None, accounting_snapshot=None, worker_status=No
                         if worker_status.get("botWalletSyncStatus") else worker_status.get("lastSyncError") or "")
     if sync_status=="DEGRADED":
         if last_sync_error!="FULL_WALLET_BALANCE_VERIFICATION_INCOMPLETE":
-            return False,"REAL_BOT_WALLET_SYNC_DEGRADED",None
+            return False,"REAL_WALLET_SYNC_DEGRADED",None
     elif sync_status=="STALE":
         prefix="stale blockchain snapshot ("
         suffix="s old)"
         age_text=last_sync_error[len(prefix):-len(suffix)] if last_sync_error.startswith(prefix) and last_sync_error.endswith(suffix) else ""
         if not age_text.isdigit() or int(age_text)>wallet_reconciliation.MAX_SNAPSHOT_AGE_SECONDS:
-            return False,"REAL_BOT_WALLET_SYNC_STALE",None
+            return False,"REAL_WALLET_SYNC_STALE",None
     elif sync_status!="FRESH":
-        return False,"REAL_BOT_WALLET_SYNC_NOT_FRESH",None
+        return False,"REAL_WALLET_SYNC_NOT_FRESH",None
     try:
         worker_max=int(worker_status.get("real_max_open_positions"))
         worker_cap=Decimal(str(worker_status.get("real_capital_cap_sda")))
