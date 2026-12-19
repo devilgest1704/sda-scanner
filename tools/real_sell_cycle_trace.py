@@ -91,6 +91,15 @@ def record(stage: str, root: str | Path = ".", now: str | None = None, exit_code
         if stage == "sell_complete":
             cycle["sell_stage_exit_code"] = exit_code
             cycle.update(_sell_metrics(root))
+            if exit_code not in (None, 0):
+                cycle["positions_evaluated"] = 0
+                cycle["positions_skipped"] = cycle.get("positions_total", 0)
+                cycle["rpc_failures"] = 0
+                cycle["sell_decisions"] = 0
+                cycle["sell_holds"] = 0
+                cycle["sell_decision_rows"] = 0
+                cycle["pending_intents"] = 0
+                cycle["sell_health"] = "UNVERIFIED"
     data["cycles"] = cycles
     data["current"] = cycles[-1]
     data["updated_at"] = stamp
