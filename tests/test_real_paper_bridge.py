@@ -182,6 +182,10 @@ class BridgeTests(unittest.TestCase):
             "syncError": "unmatched transaction evidence",
             "botWalletBalancesVerified": True,
         }))
+        self.assertFalse(bridge._bot_snapshot_sync_usable({
+            "ok": True, "syncStatus": "FRESH",
+            "syncError": None,
+        }))
 
     def test_refresh_only_clears_after_new_snapshot_and_reconciliation(self):
         now = datetime.now(timezone.utc)
