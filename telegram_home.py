@@ -652,7 +652,7 @@ def _capacity_display_lines(real):
             f"Available capital: {free}", f"Next BUY: {next_buy}"]
 
 
-def real_trading_text(model, title="🤖 REAL TRADING"):
+def real_trading_text(model, title="🤖 SDA REAL TRADING"):
     data = model.get("data") if isinstance(model, dict) else None
     if not isinstance(data, dict) or data.get("source") == "unavailable":
         return "\n".join([title, "Portfolio: UNVERIFIED", "Available SDA: UNVERIFIED",
@@ -679,16 +679,23 @@ def real_trading_text(model, title="🤖 REAL TRADING"):
               if data.get("native_balance_verified") and data.get("indicative_snapshot_verified") else None)
     native_freshness = "STALE · " if native is not None and not data.get("indicative_snapshot_current") else ""
     native_text = f"{native_freshness}{native:.4f} SDA" if native is not None else "UNVERIFIED"
-    buy = model["buy_status"]
+    raw_buy = str(model.get("buy_status") or "UNVERIFIED").upper()
+    if raw_buy == "NO QUALIFYING SIGNAL":
+        buy = "BLOCKED — NO SIGNAL"
+    elif raw_buy == "DATA STALE":
+        buy = "BLOCKED — DATA STALE"
+    elif raw_buy == "READY" or raw_buy == "UNVERIFIED" or raw_buy.startswith("BLOCKED"):
+        buy = raw_buy
+    else:
+        buy = "UNVERIFIED"
     sell_status = str(data.get("real_sell_status") or "UNVERIFIED").upper()
     sell = ("ACTIVE" if sell_status == "ACTIVE" else
             "DEGRADED" if sell_status in {"DEGRADED", "FAILED"} else "UNVERIFIED")
     market = model["diagnostics"].get("market_source", "DEGRADED")
-    buy_icon = ("🟢" if buy == "READY" else
-                "🟡" if buy.startswith("BLOCKED") or buy in {"NO QUALIFYING SIGNAL", "DATA STALE"} else "⚪")
+    buy_icon = "🟢" if buy == "READY" else "🟡" if buy.startswith("BLOCKED") else "⚪"
     return "\n".join([
         title, f"Portfolio: {portfolio}", f"Available SDA: {native_text}",
-        f"Positions: {model['positions_label']}",
+        f"Positions: {str(model.get('positions_label') or 'UNVERIFIED').removesuffix(' (verified)').removesuffix(' evaluated')}",
         f"Accounting: {_status_icon(model['accounting_status'])} {model['accounting_status']}",
         f"Valuation: {_status_icon(model['valuation_status'])} {model['valuation_status']}",
         f"BUY: {buy_icon} {buy}",
