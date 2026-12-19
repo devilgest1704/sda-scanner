@@ -73,23 +73,49 @@ def _accounting_state():
         "cost_basis_sda": "20",
         "quantity": "100",
     } for i, (symbol, pnl) in enumerate(SELL_ROWS)]
+    generated=datetime.now(timezone.utc).isoformat()
     wallet_assets=[{
         "contract":p["token"],"token":p["symbol"],"quantity":"100","decimals":18,
         "category":"BOT","valuation_status":"VERIFIED","balance_verified":True,
         "decimals_verified":True,"value_sda":p["value_sda"],
+        "bot_owned_quantity":"100","bot_owned_value_sda":p["value_sda"],
+        "spot_mark_price_sda":str(Decimal(p["value_sda"])/Decimal("100")),
+        "spot_mark_value_sda":p["value_sda"],"spot_mark_timestamp":generated,
+        "spot_mark_source":"TEST VERIFIED SPOT MARK",
+        "executable_sell_value_sda":p["value_sda"],"executable_sell_quote_status":"VERIFIED",
     } for p in positions]
     wallet_assets.append({
         "contract":views._WSDA,"token":"WSDA","quantity":"0.8423","decimals":18,
         "category":"WSDA","valuation_status":"VERIFIED","balance_verified":True,
-        "decimals_verified":True,"value_sda":"0.8423",
+        "decimals_verified":True,"value_sda":"0.8423","spot_mark_price_sda":"1",
+        "spot_mark_value_sda":"0.8423","spot_mark_timestamp":generated,
+        "spot_mark_source":"WSDA 1:1 SDA cash-equivalent",
+        "executable_sell_value_sda":"0.8423","executable_sell_quote_status":"VERIFIED",
     })
-    bot_portfolio_value=120.499217823303884285+0.8423+sum(float(p["value_sda"]) for p in positions)
-    generated=datetime.now(timezone.utc).isoformat()
+    bot_portfolio_value=(Decimal("120.499217823303884285")+Decimal("0.8423")
+        +sum((Decimal(p["value_sda"]) for p in positions),Decimal(0)))
+    external_value=Decimal("351.3082603369996777960878570")-bot_portfolio_value
+    wallet_assets.append({
+        "contract":"0x"+"c"*40,"token":"EXTMARK","quantity":"1","decimals":18,
+        "category":"EXTERNAL","valuation_status":"VERIFIED","balance_verified":True,
+        "decimals_verified":True,"value_sda":str(external_value),
+        "spot_mark_price_sda":str(external_value),"spot_mark_value_sda":str(external_value),
+        "spot_mark_timestamp":generated,"spot_mark_source":"TEST VERIFIED SPOT MARK",
+        "executable_sell_value_sda":str(external_value),"executable_sell_quote_status":"VERIFIED",
+    })
+    for symbol,contract in (("JOINIT","0x"+"a"*40),("NXS","0x"+"b"*40)):
+        wallet_assets.append({
+            "contract":contract,"token":symbol,"quantity":"1","decimals":18,
+            "category":"EXTERNAL","valuation_status":"UNAVAILABLE","balance_verified":True,
+            "decimals_verified":True,"value_sda":None,"spot_mark_price_sda":None,
+            "spot_mark_value_sda":None,"spot_mark_timestamp":None,
+            "executable_sell_value_sda":None,"executable_sell_quote_status":"UNAVAILABLE",
+        })
     return {
         "schema_version": 1,
         "generated_at": generated,
         "blockchain_range": {"latest_block": 12345},
-        "wallet_value_method":"FULL_BALANCE_SELL_QUOTE",
+        "wallet_value_method":"PINETSWAP_1_SDA_BUY_SIDE_SPOT_MARK",
         "validation": {"router_evidence_verified": True, "open_positions_valued": True,
                        "all_pagination_exhausted": True,"cash_reconciliation_zero": True,
                        "native_balance_verified": True,"wallet_balances_verified": True,
@@ -104,7 +130,7 @@ def _accounting_state():
         "bot_portfolio_value_lower_bound":True,
         "native_balance_sda": "120.499217823303884285",
         "wallet_valuation": {
-            "valuation_method":"FULL_BALANCE_SELL_QUOTE",
+            "valuation_method":"PINETSWAP_1_SDA_BUY_SIDE_SPOT_MARK",
             "valued_assets_count": 31,
             "total_assets_count": 32,
             "wallet_assets":wallet_assets,
