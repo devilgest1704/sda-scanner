@@ -535,7 +535,7 @@ def test_bot_position_quantity_mismatch_makes_bot_valuation_partial(portfolio_da
     assert data["indicative_snapshot_verified"] is True
     assert data["indicative_bot_portfolio_complete"] is False
     assert data["portfolio_complete"] is False
-    assert "XEN" in data["portfolio_unpriced_assets"]
+    assert first["symbol"] in data["portfolio_unpriced_assets"]
 
 
 def test_external_pine_and_unpriced_assets_do_not_make_bot_pnl_partial(built_data):
