@@ -213,9 +213,15 @@ jobs:
           accounting=json.loads(Path("real_accounting_state.json").read_text(encoding="utf-8"))
           runtime=json.loads(Path("real_trade_state.json").read_text(encoding="utf-8"))
           metadata=json.loads(Path("token_metadata.json").read_text(encoding="utf-8"))
+          worker=json.loads(Path("real_worker_status.json").read_text(encoding="utf-8"))
+          sell_trace=json.loads(Path("real_sell_cycle_trace.json").read_text(encoding="utf-8"))
+          market_source=json.loads(Path("market_source_state.json").read_text(encoding="utf-8"))
           files={"real_accounting_state.json":accounting,"real_trade_state.json":runtime,
-                 "token_metadata.json":metadata}
-          rb._load_worker_status=lambda _dashboard: {"enabled": True, "dry_run": False}
+                 "token_metadata.json":metadata,"real_sell_cycle_trace.json":sell_trace,
+                 "market_source_state.json":market_source}
+          # Render against the actual pinned worker and latest SELL proof, not a
+          # synthetic minimal worker that necessarily makes capacity UNVERIFIED.
+          rb._load_worker_status=lambda _dashboard: worker
           rb._status=lambda _worker: "🟢 LIVE"
           dashboard=SimpleNamespace(load=lambda path, default: files.get(path,default))
           views.clear_cache()
