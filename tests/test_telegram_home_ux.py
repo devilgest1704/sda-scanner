@@ -291,6 +291,7 @@ def test_stale_accounting_keeps_last_verified_values_and_independent_sell_cycle(
         "wallet_executable_sell_value_lower_bound": True,
         "bot_executable_sell_value_sda": 100.0, "bot_executable_sell_value_complete": False,
         "bot_executable_sell_value_lower_bound": True,
+        "realized_pnl":157.0,"realized_pnl_stale":True,"pnl_stale":True,"open_pnl":None,
     })
     model = telegram_home.presentation_model(ui.dashboard, data=real_data)
     rendered = telegram_home.real_trading_text(model)
@@ -310,6 +311,8 @@ def test_stale_accounting_keeps_last_verified_values_and_independent_sell_cycle(
     assert "Snapshot current: NO" in diagnostics
     assert "FULL WALLET executable SELL: STALE · ≥110.0000 SDA (partial)" in diagnostics
     assert "BOT executable SELL: STALE · ≥100.0000 SDA (partial)" in diagnostics
+    assert "Realized PnL: STALE · +157.00 SDA" in diagnostics
+    assert "Unrealized PnL: UNVERIFIED" in diagnostics
 
 
 def test_staged_capacity_values_render_consistently_across_telegram_views():
