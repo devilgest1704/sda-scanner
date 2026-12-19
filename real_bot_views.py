@@ -56,6 +56,11 @@ def _use_last_verified_values(data, accounting_current=False):
     data=dict(data)
     data.setdefault("open_complete",False)
     data.setdefault("open_pnl",None)
+    data.setdefault("total_pnl",None)
+    data.setdefault("realized_pnl",None)
+    data.setdefault("realized_partial",True)
+    data.setdefault("total_partial",True)
+    data.setdefault("pnl_stale",False)
     accounting=data["state"]
     data["accounting_current"]=accounting_current
     data["accounting_health_status"]=_ACCOUNTING_HEALTH.get("status","DEGRADED")
@@ -124,10 +129,11 @@ def _use_last_verified_values(data, accounting_current=False):
         data["bot_portfolio_lower_bound"]=False
         data["valuation_status"]="UNVERIFIED"
     if not accounting_current:
-        data["last_verified_full_wallet_value"] = data.get("full_wallet_value")
-        data["last_verified_bot_portfolio_value"] = data.get("portfolio_value")
-        data["last_verified_full_wallet_lower_bound"] = data.get("full_wallet_lower_bound") is True
-        data["last_verified_bot_portfolio_lower_bound"] = data.get("bot_portfolio_lower_bound") is True
+        snapshot_verified = indicative.get("snapshot_verified") is True
+        data["last_verified_full_wallet_value"] = data.get("full_wallet_value") if snapshot_verified else None
+        data["last_verified_bot_portfolio_value"] = data.get("portfolio_value") if snapshot_verified else None
+        data["last_verified_full_wallet_lower_bound"] = bool(snapshot_verified and data.get("full_wallet_lower_bound") is True)
+        data["last_verified_bot_portfolio_lower_bound"] = bool(snapshot_verified and data.get("bot_portfolio_lower_bound") is True)
         data["full_wallet_value"]=None
         data["portfolio_value"]=None
         data["full_wallet_complete"]=False
@@ -937,6 +943,7 @@ def _build_dashboard_data(dashboard):
         "portfolio_unpriced_assets":bot_unpriced,"portfolio_unpriced_count":len(bot_unpriced),
         "full_wallet_value":full_wallet_value,"full_wallet_complete":full_wallet_complete,
         "live_wallet_value":rb._finite_number(live_wallet_scope.get("value_sda")),
+        "live_wallet_value_sda":rb._finite_number(live_wallet_scope.get("value_sda")),
         "live_wallet_complete":live_wallet_scope.get("complete") is True,
         "live_wallet_lower_bound":live_wallet_scope.get("lower_bound") is True,
         "live_wallet_native_sda":rb._finite_number(live_wallet_scope.get("native_sda")),
