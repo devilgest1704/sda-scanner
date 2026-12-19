@@ -76,8 +76,7 @@ def sync_status(snapshot_sha256, generated_at, health, now, max_age, verified_bl
     if status == "DEGRADED" and not (
         health.get("bot_reconciliation_status") == "COMPLETE"
         and (
-            (health.get("full_wallet_reconciliation_status") == "INCOMPLETE"
-             and health.get("latest_rebuild_status") == "IN_PROGRESS")
+            health.get("full_wallet_reconciliation_status") == "INCOMPLETE"
             or (health.get("full_wallet_reconciliation_status") == "COMPLETE"
                 and health.get("wallet_value_complete") is False)
         )
