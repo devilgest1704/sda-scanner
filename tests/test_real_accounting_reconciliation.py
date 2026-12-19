@@ -262,6 +262,22 @@ def test_wallet_asset_valuations_distinguish_verified_external_and_unpriced():
     (6, 123456, (False, True, True)),
     (18, 123455, (True, True, False)),
 ])
+def test_transaction_detail_fetch_skips_complete_address_index_rows():
+    complete = {
+        "from": "0x" + "1" * 40,
+        "to": "0x" + "2" * 40,
+        "value": "0",
+        "status": "ok",
+        "result": "success",
+        "fee": {"value": "123"},
+    }
+    incomplete = {**complete, "fee": None}
+    txmap = {"complete": complete, "incomplete": incomplete}
+    assert accounting.transaction_hashes_requiring_detail(
+        ["complete", "missing", "incomplete"], txmap
+    ) == ["missing", "incomplete"]
+
+
 def test_token_balance_and_decimals_are_verified_against_rpc(monkeypatch, onchain_decimals, onchain_balance, expected):
     calls=[]
     def fake_rpc(method, params):
