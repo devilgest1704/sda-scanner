@@ -185,6 +185,7 @@ def isolated_views(monkeypatch):
 def portfolio_dashboard(monkeypatch):
     state = _accounting_state()
     runtime = {
+        "sell_strategy_version":"swing_v2","sell_strategy_migration_complete":True,
         "positions": {p["token"]: {"source": "BOT","remaining_quantity":str(100*10**18)}
                        for p in state["open_positions"]},
         "trades": [{"action": "BUY", "tx": p["buy_tx"], "token": p["token"]}
