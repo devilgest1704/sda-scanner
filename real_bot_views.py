@@ -77,6 +77,7 @@ def _use_last_verified_values(data, accounting_current=False):
         "indicative_full_wallet_lower_bound": indicative["full_wallet_lower_bound"],
         "indicative_bot_portfolio_value": indicative["bot_portfolio_value"],
         "indicative_bot_portfolio_complete": indicative["bot_portfolio_complete"],
+        "indicative_bot_portfolio_lower_bound": indicative["bot_portfolio_lower_bound"],
         "indicative_native_sda": indicative["native_balance_sda"],
         "native_balance_verified": indicative["native_balance_verified"],
         "indicative_wsda_sda": indicative["wsda_balance_sda"],
@@ -349,7 +350,7 @@ def _indicative_portfolio_valuation(accounting, positions, health):
     result = {
         "snapshot_current": snapshot_current,
         "full_wallet_value": None, "full_wallet_complete": False, "full_wallet_lower_bound": False,
-        "bot_portfolio_value": None, "bot_portfolio_complete": False,
+        "bot_portfolio_value": None, "bot_portfolio_complete": False, "bot_portfolio_lower_bound": False,
         "full_wallet_valued_count": 0, "full_wallet_total_count": 0,
         "bot_positions_valued_count": 0, "bot_positions_total_count": len(positions or []),
         "unpriced_assets": [], "native_balance_verified": False, "native_balance_sda": None,
@@ -497,10 +498,12 @@ def _indicative_portfolio_valuation(accounting, positions, health):
         bot_position_prices[token] = float(mark)
 
     bot_available = base_verified and bot_reconciled
+    bot_portfolio_complete = bool(bot_available and not bot_unpriced
+                                  and bot_valued == len(bot_positions))
     result.update({
         "bot_portfolio_value": float(bot_total) if bot_available else None,
-        "bot_portfolio_complete": bool(bot_available and not bot_unpriced
-                                       and bot_valued == len(bot_positions)),
+        "bot_portfolio_complete": bot_portfolio_complete,
+        "bot_portfolio_lower_bound": bool(bot_available and not bot_portfolio_complete),
         "bot_positions_valued_count": bot_valued,
         "bot_positions_total_count": len(bot_positions),
         "bot_position_values": bot_position_values,
