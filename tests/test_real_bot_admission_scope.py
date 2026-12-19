@@ -233,6 +233,21 @@ def test_live_sell_coverage_rejects_stale_cycle():
 
 
 
+def test_real_buy_capacity_fails_closed_after_twenty_minute_stale_snapshot():
+    snapshot, health, worker, runtime, _ = _evidence()
+    worker["syncStatus"] = "STALE"
+    worker["lastSyncError"] = "stale blockchain snapshot (1282s old)"
+    trace = _sell_trace(worker, runtime)
+    with patch.object(cfg, "MAX_OPEN_POSITIONS", 15), \
+         patch.object(cfg, "TRADING_WALLET_CAPITAL_SDA", 450.0), \
+         patch.object(real_buy_pipeline.real_trader, "load_json", return_value=trace), \
+         patch.object(real_buy_pipeline.real_trader, "wallet_address", return_value="0x" + "c" * 40), \
+         patch.object(real_buy_pipeline.real_trader, "native_balance", return_value=244 * 10**18):
+        ok, reason, _ = real_buy_pipeline._capacity(runtime, health, snapshot, worker)
+    assert not ok
+    assert reason == "REAL_WALLET_SYNC_STALE"
+
+
 def test_real_buy_capacity_fails_closed_while_buy_intent_is_pending():
     snapshot, health, worker, runtime, _ = _evidence()
     trace = _sell_trace(worker, runtime)
