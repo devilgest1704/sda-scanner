@@ -54,6 +54,8 @@ def _accounting_is_current(dashboard, accounting):
 
 def _use_last_verified_values(data, accounting_current=False):
     data=dict(data)
+    data.setdefault("open_complete",False)
+    data.setdefault("open_pnl",None)
     accounting=data["state"]
     data["accounting_current"]=accounting_current
     data["accounting_health_status"]=_ACCOUNTING_HEALTH.get("status","DEGRADED")
