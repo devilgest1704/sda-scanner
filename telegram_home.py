@@ -799,6 +799,12 @@ def portfolio_diagnostics_text(model):
     snapshot_current=data.get("indicative_snapshot_current") is True
     snapshot_verified=data.get("indicative_snapshot_verified") is True
     freshness="STALE · " if snapshot_verified and not snapshot_current else ""
+    def category_line(label,value,complete):
+        if value is None:
+            return f"{label}: UNVERIFIED"
+        prefix="" if complete else "≥"
+        suffix="" if complete else " (partial)"
+        return f"{label}: {prefix}{value:.4f} SDA{suffix}"
     def executable_line(label,value,complete,lower):
         if value is None:
             return f"{label}: UNVERIFIED"
@@ -809,16 +815,16 @@ def portfolio_diagnostics_text(model):
         f"Valuation: {model.get('valuation_status', 'UNVERIFIED')}",
         f"Accounting: {model.get('accounting_status', 'DEGRADED')}",
         f"Indicative method: {data.get('indicative_value_method') or 'UNVERIFIED'}",
-        f"BOT token holdings (excl. native/WSDA): "
-        f"{'UNVERIFIED' if data.get('indicative_bot_token_value') is None else f\"{data.get('indicative_bot_token_value'):.4f} SDA\"}",
-        f"Manual holdings: "
-        f"{'UNVERIFIED' if data.get('indicative_manual_holdings_value') is None else f\"{'≥' if data.get('indicative_manual_holdings_complete') is not True else ''}{data.get('indicative_manual_holdings_value'):.4f} SDA{' (partial)' if data.get('indicative_manual_holdings_complete') is not True else ''}\"}",
-        f"External holdings: "
-        f"{'UNVERIFIED' if data.get('indicative_external_holdings_value') is None else f\"{'≥' if data.get('indicative_external_holdings_complete') is not True else ''}{data.get('indicative_external_holdings_value'):.4f} SDA{' (partial)' if data.get('indicative_external_holdings_complete') is not True else ''}\"}",
-        f"Dust: "
-        f"{'UNVERIFIED' if data.get('indicative_dust_holdings_value') is None else f\"{'≥' if data.get('indicative_dust_holdings_complete') is not True else ''}{data.get('indicative_dust_holdings_value'):.4f} SDA{' (partial)' if data.get('indicative_dust_holdings_complete') is not True else ''}\"}",
-        f"Unclassified holdings: "
-        f"{'UNVERIFIED' if data.get('indicative_unclassified_holdings_value') is None else f\"{data.get('indicative_unclassified_holdings_value'):.4f} SDA\"}",
+        category_line("BOT token holdings (excl. native/WSDA)",data.get("indicative_bot_token_value"),
+            data.get("indicative_bot_portfolio_complete") is True),
+        category_line("Manual holdings",data.get("indicative_manual_holdings_value"),
+            data.get("indicative_manual_holdings_complete") is True),
+        category_line("External holdings",data.get("indicative_external_holdings_value"),
+            data.get("indicative_external_holdings_complete") is True),
+        category_line("Dust",data.get("indicative_dust_holdings_value"),
+            data.get("indicative_dust_holdings_complete") is True),
+        category_line("Unclassified holdings",data.get("indicative_unclassified_holdings_value"),
+            not data.get("indicative_unclassified_unpriced_assets")),
         executable_line("FULL WALLET executable SELL",data.get("wallet_executable_sell_value_sda"),
             data.get("wallet_executable_sell_value_complete") is True,
             data.get("wallet_executable_sell_value_lower_bound") is True),
