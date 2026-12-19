@@ -227,13 +227,11 @@ jobs:
                           if isinstance(p,dict) and float(p.get("remaining_quantity") or p.get("token_amount_raw") or 0)>0
                           and not views._runtime_dust(t,p,metadata)}
           displayed_tokens={str(p["token"]).lower() for p in data["positions"]}
-          if data.get("real_positions_verified"):
-              # A fresh SELL-cycle wallet proof is newer than the accounting snapshot and
-              # correctly excludes tokens already sold on-chain after that snapshot.
+          if data.get("sell_positions_verified"):
+              # Only a fresh SELL-cycle proof filters the displayed set to current runtime tokens.
               assert displayed_tokens == runtime_tokens
           else:
-              # Without a fresh SELL proof, retain the conservative accounting view;
-              # unmatched runtime positions must be explicitly manual imports.
+              # Accounting-verified positions remain the display source until SELL proof is fresh.
               assert displayed_tokens == accounting_tokens
               missing_runtime_tokens=accounting_tokens-runtime_tokens
               assert all(p["source"]=="MANUAL" for p in data["positions"]
