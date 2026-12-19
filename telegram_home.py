@@ -21,7 +21,7 @@ SCANNER_LIMIT = 5
 SCANNER_STALE_SECONDS = float(v30_view.v30.MAX_ENTRY_DATA_AGE_SEC)
 # Market source status tolerates the observed 6–8 minute full scanner cycle.
 # BUY quote freshness remains on the stricter V30 entry-data threshold above.
-MARKET_STATUS_STALE_SECONDS = max(SCANNER_STALE_SECONDS, 7 * 60)
+MARKET_STATUS_STALE_SECONDS = max(SCANNER_STALE_SECONDS, 12 * 60)
 STATUS_ICONS = {"READY": "🟢", "NO SIGNAL": "🟡", "BLOCKED": "🟡", "DATA STALE": "🟡",
                 "DATA UNAVAILABLE": "⚪", "UNVERIFIED": "⚪", "UNKNOWN": "⚪"}
 
