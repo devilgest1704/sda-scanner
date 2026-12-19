@@ -235,6 +235,8 @@ def wallet_asset_valuations(priced, open_contracts, ledger_contracts, wsda, retr
         assets.append({
             "token":holding.get("symbol") or contract[:10],"contract":contract,
             "quantity":str(quantity),"decimals":int(holding.get("decimals") or 0),
+            "explorer_quantity":holding.get("explorer_quantity"),
+            "explorer_decimals":holding.get("explorer_decimals"),
             "onchain_decimals":holding.get("onchain_decimals"),
             "onchain_balance_raw":holding.get("onchain_balance_raw"),
             "explorer_balance_raw":holding.get("explorer_balance_raw"),
