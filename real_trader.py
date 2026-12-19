@@ -293,7 +293,9 @@ def send_transaction(account, to, data, value=0, gas_limit=None, before_broadcas
     tx = {
         "chainId": cfg.CHAIN_ID,
         "nonce": nonce,
-        "to": to,
+        # eth-account validates the EIP-55 form of transaction destinations.
+        # Ledger/state addresses remain normalized lowercase; checksum only at signing.
+        "to": to_checksum_address(to),
         "value": value,
         "gas": int(gas),
         "gasPrice": gp,
