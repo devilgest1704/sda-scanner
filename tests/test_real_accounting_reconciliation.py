@@ -38,6 +38,8 @@ def test_user_confirmed_external_assets_are_zero_value_without_masking_integrity
         "2026-12-17T18:00:00+00:00")
     assert assets[0]["valuation_status"]=="ZERO_VALUE_USER_CLASSIFIED"
     assert assets[0]["value_sda"]=="0"
+    assert assets[0]["executable_sell_value_sda"] is None
+    assert assets[0]["executable_sell_quote_status"]=="UNAVAILABLE"
     assert assets[0]["price_sda"] is None
     assert assets[0]["value_method"]=="USER_CONFIRMED_ZERO_VALUE"
     assert assets[0]["user_zero_value_classified"] is True
