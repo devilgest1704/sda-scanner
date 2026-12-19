@@ -265,6 +265,29 @@ def test_partial_or_stale_valuation_is_never_labelled_complete(ui, real_data, mo
 
 
 
+def test_fresh_live_wallet_lower_bound_is_distinct_from_stale_bot_accounting(real_data,ui):
+    real_data.update({
+        "accounting_verified":True,"accounting_current":False,
+        "accounting_health_status":"DEGRADED",
+        "live_wallet_lower_bound":True,"live_wallet_complete":False,
+        "live_wallet_value":502.01,"live_wallet_native_sda":247.50,
+        "live_wallet_wsda":0.84,"live_wallet_unpriced_tokens":["SRG","JOINIT"],
+        "indicative_snapshot_verified":True,"indicative_snapshot_current":False,
+        "indicative_full_wallet_value":351.30,"indicative_full_wallet_complete":False,
+        "indicative_full_wallet_lower_bound":True,"indicative_native_sda":244.10,
+    })
+    model=telegram_home.presentation_model(ui.dashboard,data=real_data)
+    rendered=telegram_home.real_trading_text(model)
+    assert "Portfolio: LIVE · ≥502.0100 SDA (partial)" in rendered
+    assert "Available SDA: LIVE · 247.5000 SDA" in rendered
+    assert "Accounting: 🟡 DEGRADED" in rendered
+    assert "Valuation: 🟡 PARTIAL" in rendered
+    assert "BUY: 🟢 READY" not in rendered
+    diagnostics=telegram_home.portfolio_diagnostics_text(model)
+    assert "Live wallet lower bound: ≥502.0100 SDA (2 unpriced)" in diagnostics
+    assert "Last verified wallet: STALE · ≥351.3000 SDA" in diagnostics
+
+
 def test_stale_accounting_keeps_last_verified_values_and_independent_sell_cycle(ui, real_data):
     now = datetime.now(timezone.utc).isoformat()
     worker = {
