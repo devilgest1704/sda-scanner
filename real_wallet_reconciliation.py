@@ -253,7 +253,12 @@ def verified_sell_position_count(real_state, worker, trace, now=None, max_age=5 
         if raw is None:
             raw = position.get("token_amount_raw")
         try:
-            if Decimal(str(raw)) > 0:
+            quantity=Decimal(str(raw))
+            cost=Decimal(str(position.get("remaining_cost_basis")
+                             or position.get("amount_sda") or position.get("cost_sda") or "0"))
+            if not quantity.is_finite() or not cost.is_finite() or quantity<0 or cost<0:
+                return False, 0, "SELL_RUNTIME_POSITION_INVALID"
+            if quantity>0 and cost>Decimal("0.1"):
                 runtime_tokens.add(token)
         except (TypeError, ValueError, ArithmeticError):
             return False, 0, "SELL_RUNTIME_POSITION_INVALID"
