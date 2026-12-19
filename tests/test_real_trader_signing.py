@@ -1,6 +1,8 @@
 from types import SimpleNamespace
 
+import pytest
 import real_trader
+from eth_account import Account
 from eth_utils import to_checksum_address
 
 
@@ -47,3 +49,23 @@ def test_send_transaction_checksums_destination_and_only_uses_mocked_broadcast(m
     assert gas_price == 42
     assert order == ["persist_intent", "mocked_rpc"]
     assert rpc_calls == [("eth_sendRawTransaction", ["0x0102"])]
+
+
+def test_eth_account_signs_the_same_token_only_after_checksum_conversion():
+    account = Account.from_key("0x" + "11" * 32)
+    token = "0xbe7360fe473e65a4afee06c776440ec2e807182f"
+    tx = {
+        "chainId": 1,
+        "nonce": 0,
+        "to": token,
+        "value": 0,
+        "gas": 21000,
+        "gasPrice": 1,
+    }
+
+    with pytest.raises(TypeError, match="invalid fields"):
+        account.sign_transaction(tx)
+
+    tx["to"] = to_checksum_address(token)
+    signed = account.sign_transaction(tx)
+    assert signed.raw_transaction
