@@ -237,6 +237,28 @@ def test_full_wallet_degradation_does_not_hide_verified_bot_admission(env):
     assert telegram_home.real_gate(real, XEN) == ("READY", None)
 
 
+def test_approved_15_position_worker_profile_is_verified_by_telegram(env):
+    stamp = datetime.now(timezone.utc).isoformat()
+    _set_state(env, _state(count=9, cost=30))
+    env.worker.update({
+        "real_capacity_expansion_enabled": True,
+        "real_max_open_positions": cfg.REAL_CAPACITY_TARGET_MAX_POSITIONS,
+        "real_capital_cap_sda": cfg.REAL_CAPACITY_TARGET_CAPITAL_SDA,
+        "real_buy_size_sda": cfg.position_sda(),
+        "syncStatus": "DEGRADED",
+        "lastSyncError": "FULL_WALLET_BALANCE_VERIFICATION_INCOMPLETE",
+        "lastSuccessfulBotWalletSync": stamp,
+        "lastWorkerHeartbeat": stamp,
+        "last_real_sell_evaluation_at": stamp,
+    })
+    real = telegram_home.real_capacity(env.dashboard)
+    assert real is not None
+    assert real["max_positions"] == 15
+    assert real["cap"] == 450.0
+    assert real["positions"] == 9
+    assert real["admission_verified"] is True
+
+
 def test_verified_full_position_limit_wins_over_degraded_buy_admission(env):
     _set_state(env, _state(count=10, cost=1))
     env.worker = {**env.worker, "syncStatus": "DEGRADED"}
