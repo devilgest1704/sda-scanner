@@ -94,6 +94,193 @@ def snapshot_health(snapshot, now=None, max_age=MAX_SNAPSHOT_AGE_SECONDS):
     return True, None
 
 
+def bot_admission_health(snapshot, health, worker, now=None, max_age=MAX_SNAPSHOT_AGE_SECONDS):
+    """Validate BOT-only admission evidence without requiring FULL WALLET completion."""
+    now = now or datetime.now(UTC)
+    healthy, reason = snapshot_health(snapshot, now=now, max_age=max_age)
+    if not healthy:
+        return False, "BOT_SNAPSHOT_INVALID:" + str(reason)
+    healthy, reason = real_accounting_health.sync_health(snapshot, health, now, max_age)
+    if not healthy:
+        return False, "BOT_SYNC_INVALID:" + str(reason)
+    if not real_accounting_health.worker_ready(worker, now, max_age=15 * 60):
+        return False, "REAL_WORKER_NOT_APPROVED_OR_FRESH"
+    sync_status = str(worker.get("syncStatus") or "").upper()
+    if sync_status == "DEGRADED":
+        # The sole tolerated degradation is the independently incomplete FULL
+        # WALLET balance/valuation scope. Any BOT or generic sync failure blocks.
+        if (worker.get("lastSyncError") != "FULL_WALLET_BALANCE_VERIFICATION_INCOMPLETE"
+                or health.get("full_wallet_reconciliation_status") != "INCOMPLETE"
+                or health.get("bot_reconciliation_status") != "COMPLETE"):
+            return False, "REAL_BOT_SYNC_DEGRADED"
+    elif sync_status != "FRESH":
+        return False, "REAL_BOT_SYNC_NOT_FRESH"
+    generated = _stamp(snapshot.get("generated_at"))
+    bot_synced = _stamp(worker.get("lastSuccessfulBotWalletSync"))
+    if (generated is None or bot_synced is None or bot_synced < generated
+            or not 0 <= (now - bot_synced).total_seconds() <= max_age):
+        return False, "REAL_BOT_WALLET_CHECKPOINT_STALE"
+    expected_sha = real_accounting_health.snapshot_digest(snapshot)
+    block = (snapshot.get("blockchain_range") or {}).get("latest_block")
+    try:
+        block = int(block, 0) if isinstance(block, str) else int(block)
+        consumed_block = int(worker.get("lastBlockchainSnapshotBlock"))
+    except (TypeError, ValueError, OverflowError):
+        return False, "REAL_BOT_SNAPSHOT_BLOCK_INVALID"
+    if (worker.get("lastBlockchainSnapshotSha256") != expected_sha
+            or worker.get("lastBlockchainSnapshotGeneratedAt") != snapshot.get("generated_at")
+            or consumed_block != block):
+        return False, "REAL_BOT_SNAPSHOT_IDENTITY_MISMATCH"
+    return True, None
+
+
+def bot_positions_match_snapshot(real_state, snapshot):
+    """Require one runtime SELL position for every verified BOT-owned open token."""
+    if not isinstance(real_state, dict) or not isinstance(snapshot, dict):
+        return False, "BOT_POSITION_EVIDENCE_MISSING"
+    runtime = real_state.get("positions")
+    rows = snapshot.get("open_positions")
+    validation = snapshot.get("validation") if isinstance(snapshot.get("validation"), dict) else {}
+    if not isinstance(runtime, dict) or not isinstance(rows, list):
+        return False, "BOT_POSITION_STATE_INVALID"
+    if validation.get("bot_wallet_balances_verified") is not True:
+        return False, "BOT_WALLET_BALANCES_UNVERIFIED"
+    expected = {}
+    decimals_by_token = {}
+    for row in rows:
+        if not isinstance(row, dict):
+            return False, "BOT_SNAPSHOT_POSITION_INVALID"
+        token = str(row.get("token") or "").lower()
+        try:
+            quantity = Decimal(str(row.get("quantity")))
+            decimals = int(row.get("decimals"))
+        except (TypeError, ValueError, ArithmeticError):
+            return False, "BOT_SNAPSHOT_POSITION_INVALID"
+        if not token.startswith("0x") or not quantity.is_finite() or quantity <= 0 or not 0 <= decimals <= 36:
+            return False, "BOT_SNAPSHOT_POSITION_INVALID"
+        expected[token] = expected.get(token, Decimal(0)) + quantity
+        decimals_by_token[token] = decimals
+    actual = {}
+    for key, position in runtime.items():
+        if not isinstance(position, dict):
+            return False, "BOT_RUNTIME_POSITION_INVALID"
+        token = str(position.get("token") or key).lower()
+        try:
+            raw = position.get("remaining_quantity")
+            if raw is None:
+                raw = position.get("token_amount_raw")
+            raw = Decimal(str(raw))
+            decimals = decimals_by_token.get(token, int(position.get("decimals", 18)))
+        except (TypeError, ValueError, ArithmeticError):
+            return False, "BOT_RUNTIME_POSITION_INVALID"
+        if not raw.is_finite() or raw < 0:
+            return False, "BOT_RUNTIME_POSITION_INVALID"
+        if raw == 0:
+            continue
+        actual[token] = actual.get(token, Decimal(0)) + raw / (Decimal(10) ** decimals)
+    if set(actual) != set(expected):
+        return False, "BOT_RUNTIME_POSITION_SET_MISMATCH"
+    assets = (snapshot.get("wallet_valuation") or {}).get("wallet_assets")
+    if not isinstance(assets, list):
+        return False, "BOT_WALLET_ASSET_EVIDENCE_MISSING"
+    assets_by_token = {str(item.get("contract") or "").lower(): item
+                       for item in assets if isinstance(item, dict)}
+    tolerance = Decimal("0.000000001")
+    for token, quantity in expected.items():
+        if abs(actual[token] - quantity) > tolerance:
+            return False, "BOT_RUNTIME_POSITION_QUANTITY_MISMATCH:" + token
+        asset = assets_by_token.get(token)
+        if (not isinstance(asset, dict) or asset.get("balance_verified") is not True
+                or asset.get("decimals_verified") is not True
+                or asset.get("category") not in {"BOT", "MIXED"}):
+            return False, "BOT_TOKEN_BALANCE_UNVERIFIED:" + token
+        try:
+            owned = Decimal(str(asset.get("bot_owned_quantity")))
+        except (TypeError, ValueError, ArithmeticError):
+            return False, "BOT_TOKEN_BALANCE_INVALID:" + token
+        if not owned.is_finite() or abs(owned - quantity) > tolerance:
+            return False, "BOT_TOKEN_BALANCE_MISMATCH:" + token
+    return True, None
+
+
+def verified_sell_position_count(real_state, worker, trace, now=None, max_age=5 * 60):
+    """Verify the current open-position count from fresh, complete SELL-first evidence."""
+    now = now or datetime.now(UTC)
+    if not real_accounting_health.worker_ready(worker, now, max_age=15 * 60):
+        return False, 0, "REAL_WORKER_NOT_APPROVED_OR_FRESH"
+    heartbeat=_stamp(worker.get("lastWorkerHeartbeat"))
+    if heartbeat is None or not 0 <= (now-heartbeat).total_seconds() <= max_age:
+        return False, 0, "REAL_WORKER_HEARTBEAT_STALE"
+    if not isinstance(real_state, dict) or not isinstance(trace, dict):
+        return False, 0, "SELL_POSITION_EVIDENCE_MISSING"
+    current = trace.get("current")
+    if not isinstance(current, dict):
+        return False, 0, "SELL_CYCLE_TRACE_MISSING"
+    updated = _stamp(trace.get("updated_at"))
+    completed = _stamp(current.get("sell_stage_completion"))
+    worker_sell = _stamp(worker.get("last_real_sell_evaluation_at"))
+    if any(x is None for x in (updated, completed, worker_sell)):
+        return False, 0, "SELL_CYCLE_TIMESTAMP_INVALID"
+    if any(not 0 <= (now - x).total_seconds() <= max_age for x in (updated, completed, worker_sell)):
+        return False, 0, "SELL_CYCLE_EVIDENCE_STALE"
+    if abs((worker_sell - completed).total_seconds()) > 60:
+        return False, 0, "SELL_CYCLE_CHECKPOINT_MISMATCH"
+    if (current.get("worker_sha") != worker.get("worker_code_sha")
+            or current.get("worker_head_sha") != worker.get("worker_head_sha")):
+        return False, 0, "SELL_CYCLE_WORKER_IDENTITY_MISMATCH"
+    if current.get("sell_stage_exit_code") != 0 or current.get("sell_health") != "ACTIVE":
+        return False, 0, "SELL_CYCLE_NOT_HEALTHY"
+    try:
+        total = int(current.get("positions_total"))
+        evaluated = int(current.get("positions_evaluated"))
+        skipped = int(current.get("positions_skipped"))
+        rpc_failures = int(current.get("rpc_failures"))
+        pending_intents = int(current.get("pending_intents") or 0)
+        worker_total = int(worker.get("real_positions_total"))
+        worker_evaluated = int(worker.get("real_positions_evaluated"))
+    except (TypeError, ValueError, OverflowError):
+        return False, 0, "SELL_CYCLE_COVERAGE_INVALID"
+    if (total <= 0 or evaluated != total or skipped != 0 or rpc_failures != 0
+            or pending_intents != 0 or worker_total != total or worker_evaluated != evaluated):
+        return False, 0, "SELL_CYCLE_COVERAGE_INCOMPLETE"
+    evidence = current.get("position_evidence")
+    positions = real_state.get("positions")
+    if not isinstance(evidence, dict) or not isinstance(positions, dict):
+        return False, 0, "SELL_POSITION_ROWS_MISSING"
+    runtime_tokens = set()
+    for key, position in positions.items():
+        if not isinstance(position, dict):
+            return False, 0, "SELL_RUNTIME_POSITION_INVALID"
+        token = str(position.get("token") or key).lower()
+        raw = position.get("remaining_quantity")
+        if raw is None:
+            raw = position.get("token_amount_raw")
+        try:
+            quantity=Decimal(str(raw))
+            cost=Decimal(str(position.get("remaining_cost_basis")
+                             or position.get("amount_sda") or position.get("cost_sda") or "0"))
+            if not quantity.is_finite() or not cost.is_finite() or quantity<0 or cost<0:
+                return False, 0, "SELL_RUNTIME_POSITION_INVALID"
+            if quantity>0 and cost>Decimal("0.1"):
+                runtime_tokens.add(token)
+        except (TypeError, ValueError, ArithmeticError):
+            return False, 0, "SELL_RUNTIME_POSITION_INVALID"
+    evidence_tokens = {str(token).lower() for token in evidence}
+    if runtime_tokens != evidence_tokens or len(evidence_tokens) != evaluated:
+        return False, 0, "SELL_RUNTIME_POSITION_SET_MISMATCH"
+    for token, row in evidence.items():
+        if not isinstance(row, dict):
+            return False, 0, "SELL_POSITION_EVIDENCE_INVALID"
+        if (row.get("failure_category") is not None
+                or row.get("status") not in {"NO_THRESHOLD", "HOLD", "TRAILING_HOLD"}
+                or row.get("wallet_verification_status") not in {"UNCHANGED", "WALLET_EXCESS_IGNORED"}):
+            return False, 0, "SELL_POSITION_NOT_VERIFIED:" + str(token).lower()
+        evaluated_at = _stamp(row.get("last_successful_evaluation") or row.get("timestamp"))
+        if evaluated_at is None or not 0 <= (now - evaluated_at).total_seconds() <= max_age:
+            return False, 0, "SELL_POSITION_EVIDENCE_STALE:" + str(token).lower()
+    return True, total, None
+
+
 def _load_sync_health(snapshot_path):
     if snapshot_path is not None:
         return json.loads(Path(snapshot_path).with_name("real_accounting_sync_health.json").read_text(encoding="utf-8"))

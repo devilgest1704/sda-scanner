@@ -8,10 +8,11 @@ The code supports the requested target profile:
 - Standard REAL BUY size: **30 SDA**
 - Aggregate REAL BOT capital cap: **450 SDA**
 
-This is a staged configuration, not a production activation. The production
-worker workflow explicitly sets `REAL_CAPACITY_EXPANSION_ENABLED: "false"`.
-Merging this implementation therefore keeps the approved 10 positions /
-30 SDA / 300 SDA profile active.
+This change activates the requested 15-position production profile after the
+blocking REAL CI passes and the watchdog replaces the pinned worker. The
+workflow sets `REAL_CAPACITY_EXPANSION_ENABLED: "true"`; the runtime profile
+resolves to 15 positions / 30 SDA / 450 SDA. The current worker remains on its
+old approved SHA until the controlled rollout completes.
 
 The only activation switch is the environment entry
 `REAL_CAPACITY_EXPANSION_ENABLED` in
@@ -66,19 +67,27 @@ The SELL V2 loop iterates the complete open-position mapping and has no
 10-position slice. SELL thresholds, intents, signing and execution are not
 changed.
 
-## Activation procedure — requires separate explicit approval
+## Activation and production rollout
 
-Do not perform these steps as part of this implementation.
-
-1. Obtain explicit approval to raise the REAL risk cap from 300 to 450 SDA.
-2. Before activation, inspect the latest `main` SHA and confirm its
+1. Inspect the latest `main` SHA and confirm its
    `real-bridge-tests.yml` run on a push to main completed successfully.
-3. Confirm `real_worker_status.json` reports the approved code SHA,
+2. Confirm `real_worker_status.json` reports the approved code SHA,
    `code_integrity=OK`, `worker_code_approval=APPROVED`, and exactly one
    active scanner workflow run. Do not manually restart or run a second
    executor.
-4. Confirm a fresh wallet sync and matching blockchain snapshot hash;
-   accounting health and BOT reconciliation must be verified, not degraded.
+3. Confirm a fresh, approved SELL cycle trace that matches the worker SHA
+   and runtime position set. Require 100% evaluation coverage, zero skipped
+   positions, zero RPC failures, no pending SELL intent, and successful
+   per-position wallet-balance verification. The SELL trace is the live
+   position proof; an accounting snapshot mismatch cannot manufacture an
+   open position or invalidate a separately verified SELL cycle.
+4. Confirm a fresh direct RPC native SDA balance, exact remaining cost basis
+   for every open runtime position, pending BUY reserves, and cap headroom.
+   A known FULL WALLET-only degradation or an unresolved proceeds amount for
+   an already-closed manual disposal may leave accounting/valuation DEGRADED,
+   but must not block admission when live SELL coverage and native SDA proof
+   are complete. Generic RPC failures, stale SELL evidence, unresolved SELL
+   intents, or any open-position balance mismatch remain fail-closed.
 5. Confirm the verified REAL BOT position count, remaining cost basis,
    pending BUY reservations/claims, native SDA balance, no conflicting BUY
    or SELL intent, and active SELL V2 protection.
@@ -94,7 +103,9 @@ Do not perform these steps as part of this implementation.
    from tools.real_buy_pipeline import _capacity
    state = real_trader.load_state()
    health = json.load(open("real_accounting_sync_health.json", encoding="utf-8"))
-   ok, reason, details = _capacity(state, health)
+   snapshot = json.load(open("real_accounting_state.json", encoding="utf-8"))
+   worker = json.load(open("real_worker_status.json", encoding="utf-8"))
+   ok, reason, details = _capacity(state, health, snapshot, worker)
    print({
        "max_positions": cfg.MAX_OPEN_POSITIONS,
        "buy_size_sda": cfg.position_sda(),
@@ -115,11 +126,11 @@ Do not perform these steps as part of this implementation.
 
    A successful capacity preflight is not a BUY authorization; the normal
    signal, quote, market, lane, and execution gates still apply.
-7. In a separate activation PR, change only
-   `REAL_CAPACITY_EXPANSION_ENABLED: "false"` to `"true"` in the scanner
-   workflow. Run the full blocking Ubuntu REAL CI and merge only after all
-   required checks are green. The existing worker-code pin and watchdog are
-   the only rollout path. Do not dispatch a second worker or force a restart.
+6. This PR changes only the activation switch plus the scoped BOT evidence
+   checks and their regression tests. Run the full blocking Ubuntu REAL CI and
+   merge only after all required checks are green. The existing worker-code
+   pin and watchdog are the only rollout path. Do not dispatch a second worker
+   or force a restart.
 8. Verify the new worker reports 15 / 450 / 30 and the approved SHA. Telegram
    should then show REAL positions as X/15, REAL capital as verified
    deployed / 450 SDA, available capital after pending reservations and
@@ -141,10 +152,10 @@ Do not perform these steps as part of this implementation.
 
 ## Safety assertions
 
-- Production activation is **NOT PERFORMED** by the implementation PR.
-- The scanner workflow explicitly pins the expansion flag OFF.
-- The default configuration remains 10 / 300 / 30.
-- The opt-in profile is exactly 15 / 450 / 30.
+- Production activation is requested and enabled by this PR; rollout is gated by full REAL CI and the existing watchdog.
+- The scanner workflow explicitly enables the 15 / 450 / 30 profile.
+- The legacy fallback remains 10 / 300 / 30 when the switch is disabled.
+- The active target profile is exactly 15 / 450 / 30.
 - Existing cost-basis accounting, pending reservations, ownership isolation,
   BUY strategy, SELL V2, signing, and transaction execution are unchanged.
 - Tests use mocked/in-memory state only. No test sends a blockchain

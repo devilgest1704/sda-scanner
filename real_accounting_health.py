@@ -73,8 +73,12 @@ def sync_status(snapshot_sha256, generated_at, health, now, max_age, verified_bl
     status = health.get("status")
     if status not in {"COMPLETE", "DEGRADED"}:
         return False, "blockchain sync health status invalid"
-    if status == "DEGRADED" and health.get("latest_rebuild_status") != "IN_PROGRESS":
-        return False, "blockchain reconciliation incomplete"
+    if status == "DEGRADED" and not (
+        health.get("full_wallet_reconciliation_status") == "INCOMPLETE"
+        and health.get("bot_reconciliation_status") == "COMPLETE"
+        and health.get("latest_rebuild_status") == "IN_PROGRESS"
+    ):
+        return False, "BOT blockchain reconciliation degraded"
     if health.get("latest_rebuild_unresolved_transactions"):
         return False, "latest rebuild has unresolved transaction evidence"
     if not snapshot_sha256 or health.get("snapshot_sha256") != snapshot_sha256:
