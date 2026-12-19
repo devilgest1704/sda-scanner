@@ -518,6 +518,26 @@ def test_statistics_reconcile_exactly_with_main_portfolio_and_history(built_data
         assert expected in text
 
 
+def test_bot_position_quantity_mismatch_makes_bot_valuation_partial(portfolio_dashboard,monkeypatch):
+    state=portfolio_dashboard.load("real_accounting_state.json",{})
+    first=state["open_positions"][0]
+    asset=next(a for a in state["wallet_valuation"]["wallet_assets"]
+               if a["contract"].lower()==first["token"].lower())
+    asset["bot_owned_quantity"]="99"
+    health={"schema_version":1,"status":"COMPLETE","updated_at":state["generated_at"],
+        "snapshot_generated_at":state["generated_at"],
+        "last_verified_generated_at":state["generated_at"],
+        "last_verified_block":state["blockchain_range"]["latest_block"],
+        "bot_reconciliation_status":"COMPLETE",
+        "snapshot_sha256":real_accounting_health.snapshot_digest(state)}
+    monkeypatch.setattr(rb,"_remote_json",lambda _d,_path:health)
+    data=views._use_last_verified_values(views._build_dashboard_data(portfolio_dashboard))
+    assert data["indicative_snapshot_verified"] is True
+    assert data["indicative_bot_portfolio_complete"] is False
+    assert data["portfolio_complete"] is False
+    assert "XEN" in data["portfolio_unpriced_assets"]
+
+
 def test_external_pine_and_unpriced_assets_do_not_make_bot_pnl_partial(built_data):
     assert built_data["indicative_snapshot_verified"] is True
     assert built_data["indicative_bot_positions_total_count"] == 9
