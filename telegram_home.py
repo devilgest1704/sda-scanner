@@ -609,17 +609,39 @@ def presentation_model(dashboard, data=None):
     accounting_status = ("UNVERIFIED" if data.get("accounting_verified") is not True
                          else "VERIFIED" if data.get("accounting_current") is True
                          and data.get("accounting_health_status") == "COMPLETE" else "DEGRADED")
-    if (data.get("indicative_snapshot_verified") is True
-            and data.get("indicative_full_wallet_value") is not None):
-        valuation_status = ("COMPLETE" if data.get("indicative_full_wallet_complete") is True
-                            else "PARTIAL")
+    live_wallet_available=bool(
+        data.get("accounting_current") is not True
+        and data.get("live_wallet_lower_bound") is True
+        and data.get("live_wallet_value") is not None)
+    if live_wallet_available:
+        portfolio_value=data.get("live_wallet_value")
+        portfolio_complete=data.get("live_wallet_complete") is True
+        portfolio_lower_bound=data.get("live_wallet_lower_bound") is True
+        portfolio_freshness="LIVE"
+        portfolio_source="LIVE WALLET"
+        portfolio_native_sda=data.get("live_wallet_native_sda")
+        portfolio_wsda_sda=data.get("live_wallet_wsda")
     else:
-        valuation_status = "UNVERIFIED"
+        snapshot_verified=data.get("indicative_snapshot_verified") is True
+        portfolio_value=data.get("indicative_full_wallet_value") if snapshot_verified else None
+        portfolio_complete=data.get("indicative_full_wallet_complete") is True
+        portfolio_lower_bound=data.get("indicative_full_wallet_lower_bound") is True
+        portfolio_freshness=("CURRENT" if data.get("indicative_snapshot_current") is True else
+                             "STALE" if snapshot_verified else "UNVERIFIED")
+        portfolio_source="LAST VERIFIED SNAPSHOT" if snapshot_verified else "UNVERIFIED"
+        portfolio_native_sda=data.get("indicative_native_sda") if snapshot_verified else None
+        portfolio_wsda_sda=data.get("indicative_wsda_sda") if snapshot_verified else None
+    valuation_status=("UNVERIFIED" if portfolio_value is None else
+        "COMPLETE" if portfolio_complete else "PARTIAL")
     diagnostics["positions"] = positions_label
     return {"data": data, "rows": rows, "real": real, "diagnostics": diagnostics,
             "buy_state": state, "buy_reason": reason, "buy_status": buy_status,
             "positions_label": positions_label, "accounting_status": accounting_status,
-            "valuation_status": valuation_status}
+            "valuation_status": valuation_status, "portfolio_value": portfolio_value,
+            "portfolio_complete": portfolio_complete, "portfolio_lower_bound": portfolio_lower_bound,
+            "portfolio_freshness": portfolio_freshness, "portfolio_source": portfolio_source,
+            "portfolio_native_sda": portfolio_native_sda, "portfolio_wsda_sda": portfolio_wsda_sda,
+            "live_wallet_available": live_wallet_available}
 
 
 def _status_icon(value, healthy=("VERIFIED", "COMPLETE", "HEALTHY", "ACTIVE"),
