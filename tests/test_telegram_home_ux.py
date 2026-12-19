@@ -26,6 +26,11 @@ def _accounting():
     return {
         "schema_version": 1,
         "generated_at": datetime.now(timezone.utc).isoformat(),
+        "blockchain_range": {"latest_block": 123},
+        "wallet_value_method": "PINETSWAP_1_SDA_BUY_SIDE_SPOT_MARK",
+        "wallet_value_sda": "122", "wallet_value_complete": True, "wallet_value_lower_bound": True,
+        "bot_portfolio_value_sda": "122", "bot_portfolio_value_complete": True,
+        "bot_portfolio_value_lower_bound": True,
         "validation": {"router_evidence_verified": True, "open_positions_valued": True, "native_balance_verified": True},
         "bot_reconciliation_status": "COMPLETE", "bot_unresolved_transactions": [],
         "native_balance_sda": "100",
@@ -69,6 +74,7 @@ def real_data(monkeypatch):
         "snapshot_sha256": real_accounting_health.snapshot_digest(accounting),
         "snapshot_generated_at": accounting["generated_at"],
         "last_verified_generated_at": accounting["generated_at"],
+        "last_verified_block": 123,
         "updated_at": datetime.now(timezone.utc).isoformat(),
         "bot_reconciliation_status": "COMPLETE",
         "full_wallet_reconciliation_status": "INCOMPLETE",
@@ -168,6 +174,7 @@ def test_home_keeps_fresh_indicative_wallet_when_accounting_is_degraded(real_dat
     real_data["accounting_verified"] = True
     real_data["accounting_health_status"] = "DEGRADED"
     real_data["indicative_snapshot_current"] = True
+    real_data["indicative_snapshot_verified"] = True
     real_data["indicative_full_wallet_value"] = 122.0
     real_data["indicative_full_wallet_complete"] = True
     real_data["indicative_native_sda"] = 100.0
@@ -184,7 +191,7 @@ def test_dashboard_real_trading_portfolio_and_scanner_share_one_snapshot(ui, rea
     real_data.update({
         "accounting_current": True, "accounting_verified": True,
         "real_positions_verified": True, "indicative_snapshot_current": True,
-        "indicative_full_wallet_value": 127.0, "indicative_full_wallet_complete": True,
+        "indicative_snapshot_verified": True, "indicative_full_wallet_value": 127.0, "indicative_full_wallet_complete": True,
         "indicative_bot_portfolio_value": 122.0, "indicative_bot_portfolio_complete": True,
         "indicative_native_sda": 100.0, "native_balance_verified": True,
         "indicative_wsda_sda": 0.5, "indicative_valuation_status": "COMPLETE",
@@ -245,13 +252,16 @@ def test_partial_or_stale_valuation_is_never_labelled_complete(ui, real_data, mo
     monkeypatch.setattr(telegram_home, "real_capacity",
                         lambda _d, portfolio_data=None: _real(positions=1))
     real_data["indicative_snapshot_current"] = True
+    real_data["indicative_snapshot_verified"] = True
     real_data["indicative_full_wallet_complete"] = False
     partial = telegram_home.home_text(ui.dashboard)
     assert "Valuation: 🟡 PARTIAL" in partial
     real_data["indicative_snapshot_current"] = False
+    real_data["indicative_snapshot_verified"] = True
     stale = telegram_home.home_text(ui.dashboard)
-    assert "Portfolio: UNVERIFIED" in stale
-    assert "Valuation: 🟡 STALE" in stale
+    assert "Portfolio: STALE · 122.0000 SDA (partial)" in stale
+    assert "Available SDA: STALE · 100.0000 SDA" in stale
+    assert "Valuation: 🟡 PARTIAL" in stale
 
 
 
@@ -276,11 +286,10 @@ def test_staged_capacity_values_render_consistently_across_telegram_views():
     }
     expected = ("REAL capital: 280 SDA / 450 SDA", "Pending BUY reserve: 0 SDA",
                 "Available capital: 170 SDA", "Next BUY: 30 SDA")
-    for rendered in (
-        telegram_home.real_trading_text(model),
-        telegram_home.portfolio_text(model),
-        telegram_home.buy_scanner_text_from_model(model),
-    ):
+    main = telegram_home.real_trading_text(model)
+    assert "Positions: 10/15 (verified)" in main
+    assert "REAL capital:" not in main and "Pending BUY reserve:" not in main
+    for rendered in (telegram_home.portfolio_text(model), telegram_home.buy_scanner_text_from_model(model)):
         for line in expected:
             assert line in rendered
         assert "10/15" in rendered
@@ -316,7 +325,7 @@ def test_interactive_home_is_concise(ui):
     assert text.startswith("🤖 SDA REAL TRADING")
     for expected in ("Portfolio: 122.0000 SDA", "Available SDA: 100.0000 SDA",
                      "Positions: 1/10 (verified)", "Accounting: 🟢 VERIFIED",
-                     "Valuation: 🟢 COMPLETE", "BUY: 🟡 NO QUALIFYING SIGNAL", "REAL admission: NO QUALIFYING SIGNAL",
+                     "Valuation: 🟢 COMPLETE", "BUY: 🟡 NO QUALIFYING SIGNAL",
                      "SELL: ⚪ UNVERIFIED", "Market: 🟢 HEALTHY"):
         assert expected in text
     for removed in ("FULL WALLET", "BOT PORTFOLIO", "BOT PnL", "REAL BUY SCANNER",
