@@ -622,6 +622,8 @@ def transaction_detail_missing_from_address_index(row):
         and row.get("result") not in (None,"")
         and isinstance(fee,dict)
         and fee.get("value") is not None
+        and (row.get("method") not in (None,"")
+             or isinstance(row.get("decoded_input"),dict))
     )
 
 
@@ -909,6 +911,12 @@ def main():
             details[h]=detail
             if detail_error: errors[h]=detail_error
             if i%50==0: print(f"Transaction details {i}/{len(detail_hashes)}",flush=True)
+    # Keep one complete lookup map for downstream classification, gas allocation
+    # and native-transfer accounting. Address-index rows remain distinguishable
+    # via transaction_details_from_address_index in the evidence metadata.
+    for h in hashes:
+        if h not in details and h in txmap:
+            details[h]=txmap[h]
     router_hashes=[h for h in hashes
         if addr((details.get(h) or {}).get("to") or txmap.get(h,{}).get("to"))==ROUTER]
     def collect_router_logs(h):
