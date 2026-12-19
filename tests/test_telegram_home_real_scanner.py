@@ -51,28 +51,43 @@ def _set_state(env, state):
             if raw <= 0 or cost <= Decimal("0.1"):
                 continue
             rows.append({"token": token, "symbol": token[:8],
-                         "quantity": str(raw / Decimal(10**18)),
+                         "quantity": str(raw / Decimal(10**18)), "decimals": 18,
                          "cost_basis_sda": str(cost), "value_sda": str(cost)})
         except Exception:
             continue
+    generated = datetime.now(timezone.utc).isoformat()
+    wallet_assets = [{
+        "contract": row["token"], "token": row["symbol"], "quantity": row["quantity"],
+        "bot_owned_quantity": row["quantity"], "onchain_balance_raw": str(int(Decimal(row["quantity"]) * Decimal(10**18))),
+        "decimals": 18, "category": "BOT", "balance_verified": True, "decimals_verified": True,
+    } for row in rows]
     env.files["real_accounting_state.json"] = {
-        "schema_version": 1, "bot_reconciliation_status": "COMPLETE",
-        "generated_at": datetime.now(timezone.utc).isoformat(),
-        "blockchain_range": {"latest_block": 12345, "latest_timestamp": datetime.now(timezone.utc).isoformat()},
+        "schema_version": 1, "chain_id": 97453, "wallet": rb.BOT_WALLET_ADDRESS,
+        "pagination_exhausted": True, "bot_reconciliation_status": "COMPLETE",
+        "bot_unresolved_transactions": [], "bot_portfolio_value_lower_bound": True,
+        "generated_at": generated,
+        "blockchain_range": {"latest_block": 12345, "latest_timestamp": generated},
         "validation": {"router_evidence_verified": True, "wallet_balances_verified": True,
-                       "native_balance_verified": True},
-        "native_balance_sda": "1000", "open_positions": rows,
+                       "bot_wallet_balances_verified": True, "native_balance_verified": True,
+                       "all_pagination_exhausted": True, "detail_fetch_errors": {},
+                       "log_fetch_errors": {}, "unmatched_sell_count": 0,
+                       "cash_reconciliation_zero": True, "ledger_loaded": True},
+        "wallet_valuation": {"wallet_assets": wallet_assets},
+        "buy_transactions": [], "native_balance_sda": "1000", "open_positions": rows,
     }
     accounting = env.files["real_accounting_state.json"]
     env.files["real_accounting_sync_health.json"] = {
         "schema_version": 1, "status": "COMPLETE", "bot_reconciliation_status": "COMPLETE",
         "latest_rebuild_status": "COMPLETE", "latest_rebuild_unresolved_transactions": [],
+        "full_wallet_reconciliation_status": "INCOMPLETE",
         "updated_at": accounting["generated_at"],
         "snapshot_generated_at": accounting["generated_at"],
         "last_verified_generated_at": accounting["generated_at"],
         "last_verified_block": accounting["blockchain_range"]["latest_block"],
         "snapshot_sha256": real_accounting_health.snapshot_digest(accounting),
     }
+    env.worker["lastSuccessfulBotWalletSync"] = accounting["generated_at"]
+    env.worker["lastSyncError"] = None
     env.worker["lastBlockchainSnapshotGeneratedAt"] = accounting["generated_at"]
     env.worker["lastBlockchainSnapshotSha256"] = real_accounting_health.snapshot_digest(accounting)
     env.worker["lastBlockchainSnapshotBlock"] = accounting["blockchain_range"]["latest_block"]
@@ -96,8 +111,12 @@ def env(monkeypatch):
              "whale_state.json": {"updated_at": datetime.now(timezone.utc).isoformat(),
                                   "last_successful_whale_at": datetime.now(timezone.utc).isoformat(),
                                   "whale_source_health": "HEALTHY"}}
-    holder = SimpleNamespace(state=_state(), worker={"enabled": True, "dry_run": False,
-                             "syncStatus": "FRESH",
+    holder = SimpleNamespace(state=_state(), worker={"accounting_sync_health_version": 1,
+                             "enabled": True, "dry_run": False, "worker_code_approval": "APPROVED",
+                             "code_integrity": "OK", "worker_code_sha": "a" * 40,
+                             "worker_head_sha": "b" * 40, "worker_pinned_fingerprint": "c" * 64,
+                             "worker_run_id": "12345", "syncStatus": "FRESH",
+                             "lastWorkerHeartbeat": datetime.now(timezone.utc).isoformat(),
                              "lastSuccessfulWalletSync": datetime.now(timezone.utc).isoformat(),
                              "updated_at": datetime.now(timezone.utc).isoformat(),
                              "last_successful_scan_at": datetime.now(timezone.utc).isoformat()}, files=files,
@@ -142,8 +161,9 @@ def test_worker_snapshot_block_mismatch_blocks_capacity(env):
     assert telegram_home.real_capacity(env.dashboard) is None
 
 
-def test_scanner_blocks_when_blockchain_sync_degrades(env, monkeypatch):
+def test_scanner_blocks_when_bot_reconciliation_is_degraded(env, monkeypatch):
     env.files["real_accounting_sync_health.json"]["status"] = "DEGRADED"
+    env.files["real_accounting_sync_health.json"]["full_wallet_reconciliation_status"] = "COMPLETE"
     text = _home(env, monkeypatch, _rows(_row("XEN", "BUY")))
     assert telegram_home.real_capacity(env.dashboard) is None
     scanner_rows, real, diagnostics = telegram_home._scanner_inputs(env.dashboard)
@@ -153,23 +173,21 @@ def test_scanner_blocks_when_blockchain_sync_degrades(env, monkeypatch):
     assert "REAL BUY: ⚪ UNVERIFIED" in text
 
 
-def test_degraded_wallet_sync_keeps_position_count_verified_but_admission_unverified(env):
-    # The accounting snapshot and BOT reconciliation are current; only the
-    # broader wallet-sync health is degraded. This may verify held positions,
-    # but must never authorize a REAL BUY.
+def test_full_wallet_degradation_does_not_hide_verified_bot_admission(env):
+    # A fresh BOT checkpoint is sufficient for BOT admission; unrelated
+    # FULL WALLET incompleteness remains a separate valuation status.
     env.worker = {
         **env.worker,
         "syncStatus": "DEGRADED",
         "lastSuccessfulWalletSync": (datetime.now(timezone.utc) - timedelta(hours=4)).isoformat(),
         "lastSuccessfulBotWalletSync": datetime.now(timezone.utc).isoformat(),
+        "lastSyncError": "FULL_WALLET_BALANCE_VERIFICATION_INCOMPLETE",
     }
     real = telegram_home.real_capacity(env.dashboard)
     assert real is not None
     assert real["positions"] == 8
-    assert real["admission_verified"] is False
-    assert telegram_home.real_gate(real, XEN) == (
-        "UNVERIFIED", "wallet admission evidence degraded"
-    )
+    assert real["admission_verified"] is True
+    assert telegram_home.real_gate(real, XEN) == ("READY", None)
 
 
 def test_verified_full_position_limit_wins_over_degraded_buy_admission(env):
