@@ -778,8 +778,7 @@ def _build_dashboard_data(dashboard):
                             else cfg.MAX_OPEN_POSITIONS)
     expected_capital_cap=(cfg.REAL_CAPACITY_TARGET_CAPITAL_SDA if capacity_expansion_enabled
                           else cfg.TRADING_WALLET_CAPITAL_SDA)
-    profile_ok=bool(isinstance((worker or {}).get("real_capacity_expansion_enabled"),bool)
-        and capacity_max_positions==expected_max_positions
+    profile_ok=bool(capacity_max_positions==expected_max_positions
         and abs(capacity_cap_sda-expected_capital_cap)<1e-9
         and abs(capacity_buy_sda-cfg.position_sda())<1e-9)
     capacity_verified=bool(sell_positions_verified and sync_admission_ok and profile_ok
