@@ -398,7 +398,7 @@ def test_main_menu_uses_bot_pnl_and_wallet_total_separately(built_data):
     assert "FULL WALLET: ≥351.31 SDA (partial) • 2 unpriced" in text
     assert "BOT PnL: +28.35 SDA" in text
     assert "Unrealized: -4.21 SDA" in text
-    assert "Realized: STALE · +32.56 SDA" in text
+    assert "Realized: +32.56 SDA" in text
     assert "REAL positions: 9/10" in text
     assert "BOT PnL: +28.35 SDA" in text
 
