@@ -212,6 +212,18 @@ def built_data(portfolio_dashboard):
     return views._build_dashboard_data(portfolio_dashboard)
 
 
+def test_last_verified_snapshot_identity_is_hash_and_block_bound(portfolio_dashboard):
+    state=portfolio_dashboard.load("real_accounting_state.json",{})
+    health={"schema_version":1,"status":"COMPLETE","updated_at":state["generated_at"],
+        "snapshot_generated_at":state["generated_at"],
+        "last_verified_generated_at":state["generated_at"],
+        "last_verified_block":state["blockchain_range"]["latest_block"],
+        "bot_reconciliation_status":"COMPLETE",
+        "snapshot_sha256":real_accounting_health.snapshot_digest(state)}
+    assert views._indicative_snapshot_verified(state,health) is True
+    assert views._indicative_snapshot_is_current(state,health) is True
+
+
 def test_indicative_market_marks_do_not_replace_executable_sell_values(portfolio_dashboard, monkeypatch):
     state=portfolio_dashboard.load("real_accounting_state.json",{})
     first=state["open_positions"][0]
