@@ -368,8 +368,10 @@ def test_external_wallet_balance_mismatch_does_not_degrade_verified_bot_sync(tmp
     trader = FakeTrader()
     result = reconciliation.reconcile_manual_buys(trader, snapshot_path=path)
     assert result["ok"] is True
-    assert result["syncStatus"] == "FRESH"
-    assert result["syncError"] is None
+    assert result["syncStatus"] == "DEGRADED"
+    assert result["syncError"] == "FULL_WALLET_BALANCE_VERIFICATION_INCOMPLETE"
+    assert result["botWalletSyncStatus"] == "FRESH"
+    assert result["botWalletSyncError"] is None
     assert result["fullWalletSyncStatus"] == "DEGRADED"
     assert result["fullWalletSyncError"] == "FULL_WALLET_BALANCE_VERIFICATION_INCOMPLETE"
     assert result["valuationStatus"] == "PARTIAL"
