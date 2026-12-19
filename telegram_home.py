@@ -636,37 +636,61 @@ def _capacity_display_lines(real):
             f"Available capital: {free}", f"Next BUY: {next_buy}"]
 
 
-def real_trading_text(model, title="🤖 REAL TRADING"):
+def real_trading_text(model, title="🤖 SDA REAL TRADING"):
     data = model.get("data") if isinstance(model, dict) else None
     if not isinstance(data, dict) or data.get("source") == "unavailable":
         return "\n".join([title, "Portfolio: UNVERIFIED", "Available SDA: UNVERIFIED",
             "Positions: UNVERIFIED", "Accounting: ⚪ UNVERIFIED", "Valuation: ⚪ UNVERIFIED",
             "BUY: ⚪ UNVERIFIED", "SELL: ⚪ UNVERIFIED", "Market: ⚪ UNVERIFIED"])
+
     value = data.get("indicative_full_wallet_value")
-    if value is None or model.get("valuation_status") in {"STALE", "UNVERIFIED"}:
+    valuation_status = str(model.get("valuation_status") or "UNVERIFIED").upper()
+    if valuation_status == "STALE":
+        portfolio = "STALE"
+    elif value is None or valuation_status == "UNVERIFIED":
         portfolio = "UNVERIFIED"
+    elif valuation_status == "COMPLETE":
+        portfolio = f"{value:.2f} SDA"
+    elif data.get("indicative_full_wallet_lower_bound") is True:
+        portfolio = f"≥{value:.2f} SDA (PARTIAL)"
     else:
-        portfolio = f"{value:.4f} SDA" + ("" if model["valuation_status"] == "COMPLETE" else " (partial)")
+        portfolio = "PARTIAL / UNVERIFIED"
+
     native = (data.get("indicative_native_sda")
               if data.get("native_balance_verified") and data.get("indicative_snapshot_current") else None)
-    native_text = f"{native:.4f} SDA" if native is not None else "UNVERIFIED"
-    buy = model["buy_status"]
+    native_text = (f"{native:.4f} SDA" if native is not None else
+                   "STALE" if data.get("accounting_verified") is True else "UNVERIFIED")
+
+    raw_buy = str(model.get("buy_status") or "UNVERIFIED").upper()
+    if raw_buy == "NO QUALIFYING SIGNAL":
+        buy = "BLOCKED — NO SIGNAL"
+    elif raw_buy == "DATA STALE":
+        buy = "BLOCKED — DATA STALE"
+    elif raw_buy == "READY" or raw_buy == "UNVERIFIED" or raw_buy.startswith("BLOCKED"):
+        buy = raw_buy
+    else:
+        buy = "UNVERIFIED"
+    buy_icon = "🟢" if buy == "READY" else "🟡" if buy.startswith("BLOCKED") else "⚪"
+
     sell_status = str(data.get("real_sell_status") or "UNVERIFIED").upper()
     sell = ("ACTIVE" if sell_status == "ACTIVE" else
             "DEGRADED" if sell_status in {"DEGRADED", "FAILED"} else "UNVERIFIED")
-    market = model["diagnostics"].get("market_source", "DEGRADED")
-    buy_icon = ("🟢" if buy == "READY" else "🟡" if buy in {
-        "BLOCKED — POSITION LIMIT", "BLOCKED — CAPITAL LIMIT", "BLOCKED — ALREADY HELD",
-        "NO QUALIFYING SIGNAL", "DATA STALE"
-    } else "⚪")
+    market = str((model.get("diagnostics") or {}).get("market_source") or "UNVERIFIED").upper()
+
+    positions = str(model.get("positions_label") or "UNVERIFIED")
+    if positions.endswith(" (verified)"):
+        positions = positions[:-11]
+    elif positions == "UNVERIFIED" and data.get("accounting_verified") is True and not data.get("accounting_current"):
+        positions = "STALE"
+
     return "\n".join([
-        title, f"Portfolio: {portfolio}", f"Available SDA: {native_text}",
-        f"Positions: {model['positions_label']}",
-        *_capacity_display_lines(model.get("real")),
-        f"Accounting: {_status_icon(model['accounting_status'])} {model['accounting_status']}",
-        f"Valuation: {_status_icon(model['valuation_status'])} {model['valuation_status']}",
+        title,
+        f"Portfolio: {portfolio}",
+        f"Available SDA: {native_text}",
+        f"Positions: {positions}",
+        f"Accounting: {_status_icon(model.get('accounting_status', 'UNVERIFIED'))} {model.get('accounting_status', 'UNVERIFIED')}",
+        f"Valuation: {_status_icon(valuation_status)} {valuation_status}",
         f"BUY: {buy_icon} {buy}",
-        f"REAL admission: {buy}",
         f"SELL: {_status_icon(sell)} {sell}",
         f"Market: {_status_icon(market)} {market}",
     ])
