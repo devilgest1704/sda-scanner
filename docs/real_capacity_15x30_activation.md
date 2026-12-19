@@ -75,16 +75,23 @@ changed.
    `code_integrity=OK`, `worker_code_approval=APPROVED`, and exactly one
    active scanner workflow run. Do not manually restart or run a second
    executor.
-3. Confirm a fresh BOT wallet checkpoint and matching blockchain snapshot
-   hash; BOT reconciliation, per-position wallet quantities and native SDA
-   must be verified. FULL WALLET valuation may remain PARTIAL only when the
-   degradation is explicitly isolated to FULL WALLET balance completeness.
-   Any BOT mismatch, unresolved transaction, stale checkpoint or generic RPC
-   failure remains fail-closed.
-4. Confirm the verified REAL BOT position count, remaining cost basis,
+3. Confirm a fresh, approved SELL cycle trace that matches the worker SHA
+   and runtime position set. Require 100% evaluation coverage, zero skipped
+   positions, zero RPC failures, no pending SELL intent, and successful
+   per-position wallet-balance verification. The SELL trace is the live
+   position proof; an accounting snapshot mismatch cannot manufacture an
+   open position or invalidate a separately verified SELL cycle.
+4. Confirm a fresh direct RPC native SDA balance, exact remaining cost basis
+   for every open runtime position, pending BUY reserves, and cap headroom.
+   A known FULL WALLET-only degradation or an unresolved proceeds amount for
+   an already-closed manual disposal may leave accounting/valuation DEGRADED,
+   but must not block admission when live SELL coverage and native SDA proof
+   are complete. Generic RPC failures, stale SELL evidence, unresolved SELL
+   intents, or any open-position balance mismatch remain fail-closed.
+5. Confirm the verified REAL BOT position count, remaining cost basis,
    pending BUY reservations/claims, native SDA balance, no conflicting BUY
    or SELL intent, and active SELL V2 protection.
-5. Run the following read-only local preflight in the pinned worker checkout.
+6. Run the following read-only local preflight in the pinned worker checkout.
    It reads ledger/sync files and performs the existing read-only native SDA
    balance check; it does not prepare, sign, or broadcast a transaction:
 
@@ -124,7 +131,7 @@ changed.
    merge only after all required checks are green. The existing worker-code
    pin and watchdog are the only rollout path. Do not dispatch a second worker
    or force a restart.
-7. Verify the new worker reports 15 / 450 / 30 and the approved SHA. Telegram
+8. Verify the new worker reports 15 / 450 / 30 and the approved SHA. Telegram
    should then show REAL positions as X/15, REAL capital as verified
    deployed / 450 SDA, available capital after pending reservations and
    native-balance limits, and next BUY 30 SDA. Admission must still display
