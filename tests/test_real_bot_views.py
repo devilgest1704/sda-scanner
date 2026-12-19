@@ -387,7 +387,7 @@ def test_live_full_wallet_remains_visible_when_bot_accounting_is_stale(portfolio
     assert "WSDA: 0.84 SDA" in rendered
     assert "Tokeny: 253.64 SDA (priced subtotal)" in rendered
     assert "BOT PnL: N/A" in rendered
-    assert "Realized: +32.56 SDA" in rendered
+    assert "Realized: STALE · +32.56 SDA" in rendered
     assert "REAL capacity: UNVERIFIED" in rendered
 
 
