@@ -162,8 +162,7 @@ def real_capacity(dashboard, portfolio_data=None):
                   else cfg.MAX_OPEN_POSITIONS)
     expected_cap=(cfg.REAL_CAPACITY_TARGET_CAPITAL_SDA if expansion_enabled
                   else cfg.TRADING_WALLET_CAPITAL_SDA)
-    profile_ok=bool(isinstance(worker.get("real_capacity_expansion_enabled"),bool)
-                    and worker_max==expected_max
+    profile_ok=bool(worker_max==expected_max
                     and cap==Decimal(str(expected_cap))
                     and next_buy==Decimal(str(cfg.position_sda())))
     sync_status=str(worker.get("syncStatus") or "").upper()
