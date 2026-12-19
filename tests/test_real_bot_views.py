@@ -234,6 +234,13 @@ def portfolio_dashboard(monkeypatch):
     return dashboard
 
 
+def test_approved_worker_fixture_is_fresh_and_sell_cycle_complete(portfolio_dashboard):
+    worker=rb._load_worker_status(portfolio_dashboard)
+    assert real_accounting_health.worker_ready(worker,datetime.now(timezone.utc),max_age_seconds=900)
+    assert worker["real_positions_evaluated"] == worker["real_positions_total"] == 9
+    assert worker["real_sell_protection"] == "ACTIVE"
+
+
 @pytest.fixture
 def built_data(portfolio_dashboard):
     return views._use_last_verified_values(views._build_dashboard_data(portfolio_dashboard))
