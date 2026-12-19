@@ -91,6 +91,35 @@ def _set_state(env, state):
     env.worker["lastBlockchainSnapshotGeneratedAt"] = accounting["generated_at"]
     env.worker["lastBlockchainSnapshotSha256"] = real_accounting_health.snapshot_digest(accounting)
     env.worker["lastBlockchainSnapshotBlock"] = accounting["blockchain_range"]["latest_block"]
+    env.worker["real_max_open_positions"] = cfg.MAX_OPEN_POSITIONS
+    env.worker["real_capital_cap_sda"] = cfg.TRADING_WALLET_CAPITAL_SDA
+    env.worker["real_buy_size_sda"] = cfg.position_sda()
+    env.worker["lastWorkerHeartbeat"] = accounting["generated_at"]
+    env.worker["last_real_sell_evaluation_at"] = accounting["generated_at"]
+    env.worker["real_positions_total"] = len(state.get("positions", {}))
+    env.worker["real_positions_evaluated"] = len(state.get("positions", {}))
+    evidence = {
+        token: {
+            "failure_category": None, "status": "NO_THRESHOLD",
+            "wallet_verification_status": "UNCHANGED",
+            "last_successful_evaluation": accounting["generated_at"],
+            "timestamp": accounting["generated_at"], "price_age_seconds": 0,
+        }
+        for token in state.get("positions", {})
+    }
+    env.files["real_sell_cycle_trace.json"] = {
+        "updated_at": accounting["generated_at"],
+        "current": {
+            "cycle_id": accounting["generated_at"],
+            "worker_sha": env.worker["worker_code_sha"],
+            "worker_head_sha": env.worker["worker_head_sha"],
+            "sell_stage_completion": accounting["generated_at"],
+            "sell_stage_exit_code": 0,
+            "positions_total": len(evidence), "positions_evaluated": len(evidence),
+            "positions_skipped": 0, "rpc_failures": 0, "pending_intents": 0,
+            "sell_health": "ACTIVE", "position_evidence": evidence,
+        },
+    }
 
 
 @pytest.fixture
@@ -99,6 +128,8 @@ def env(monkeypatch):
     for name in ("send_transaction", "private_account", "quote_best_live_fee", "execute_buy", "rpc",
                  "persist_real_intent_before_broadcast"):
         monkeypatch.setattr(real_trader, name, forbidden)
+    monkeypatch.setattr(real_trader, "wallet_address", lambda: "0x" + "c" * 40)
+    monkeypatch.setattr(real_trader, "native_balance", lambda _wallet: 1000 * 10**18)
     files = {"token_metadata.json": {XEN: {"symbol": "XEN", "decimals": 18}},
              "real_accounting_state.json": {
                  "schema_version": 1, "bot_reconciliation_status": "COMPLETE",
