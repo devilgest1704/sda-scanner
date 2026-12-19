@@ -177,6 +177,20 @@ class ScannerFailureIsolationTests(unittest.TestCase):
         self.assertLess(real_buy, paper)
         self.assertIn('SDA_SCANNER_BUY_DATA_AVAILABLE="$buy_data_available"', source)
 
+    def test_real_sell_reconciliation_is_first_bounded_scan_stage(self):
+        source = Path("run_scanner_v18.sh").read_text(encoding="utf-8")
+        sell = source.index("from real_paper_bridge import reconcile")
+        whale = source.index("timeout --kill-after=15s 300s python whale_scanner.py")
+        market = source.index("if ! run_timed_stage market_scanner")
+        buy = source.index("if ! run_timed_stage real_buy_pipeline")
+        self.assertLess(sell, whale)
+        self.assertLess(sell, market)
+        self.assertLess(sell, buy)
+        self.assertEqual(source.count("from real_paper_bridge import reconcile"), 1)
+        sell_stage = source[sell - 160:sell + 160]
+        self.assertIn("timeout --kill-after=15s 300s", sell_stage)
+        self.assertIn("real_wallet_sell_reconciliation", source)
+
     def test_periodic_state_checkpoint_is_outside_the_scan_function(self):
         source = Path("run_scanner_v18.sh").read_text(encoding="utf-8")
         loop = source.index("while true; do")
