@@ -237,6 +237,39 @@ def test_full_wallet_degradation_does_not_hide_verified_bot_admission(env):
     assert telegram_home.real_gate(real, XEN) == ("READY", None)
 
 
+def test_verified_snapshot_native_balance_is_used_when_telegram_rpc_is_unavailable(env, monkeypatch):
+    stamp = datetime.now(timezone.utc).isoformat()
+    _set_state(env, _state(count=9, cost=30))
+    snapshot = env.files["real_accounting_state.json"]
+    snapshot.update({
+        "native_balance_sda": "276.452531573728801913",
+        "validation": {
+            "native_balance_verified": True,
+            "native_balance_index_verified": True,
+            "native_balance_index_lag_zero": True,
+            "all_pagination_exhausted": True,
+        },
+    })
+    env.files["real_accounting_sync_health.json"] = {"status": "COMPLETE"}
+    env.worker.update({
+        "real_capacity_expansion_enabled": True,
+        "real_max_open_positions": 15,
+        "real_capital_cap_sda": 450,
+        "real_buy_size_sda": 30,
+        "syncStatus": "DEGRADED",
+        "lastSyncError": "FULL_WALLET_BALANCE_VERIFICATION_INCOMPLETE",
+        "lastSuccessfulBotWalletSync": stamp,
+    })
+    monkeypatch.setattr(wallet_reconciliation, "bot_admission_health", lambda *args: (True, None))
+    monkeypatch.setattr(real_trader, "native_balance", lambda _wallet: None)
+    real = telegram_home.real_capacity(env.dashboard)
+    assert real is not None
+    assert real["native_balance_source"] == "VERIFIED_ACCOUNTING_SNAPSHOT"
+    assert real["native_available"] == pytest.approx(276.4525315737)
+    assert real["capacity_values_verified"] is True
+    assert real["admission_verified"] is True
+
+
 def test_approved_15_position_worker_profile_is_verified_by_telegram(env):
     stamp = datetime.now(timezone.utc).isoformat()
     _set_state(env, _state(count=9, cost=30))
