@@ -100,6 +100,21 @@ def verify_token_balance(contract, wallet, explorer_raw, explorer_decimals):
     }
 
 
+def apply_onchain_balance_proof(holding, proof):
+    """Replace explorer quantity with the canonical RPC balance after proof."""
+    result = dict(holding)
+    result.update(proof)
+    raw = proof.get("onchain_balance_raw")
+    decimals = proof.get("onchain_decimals")
+    if raw is not None and decimals is not None:
+        result["explorer_quantity"] = str(holding.get("quantity") or "0")
+        result["explorer_decimals"] = int(holding.get("decimals") or 0)
+        result["quantity"] = str(Decimal(str(raw)) / (Decimal(10) ** int(decimals)))
+        result["amount_raw"] = str(raw)
+        result["decimals"] = int(decimals)
+    return result
+
+
 def active_open_contracts_from_lots(open_lots):
     """Contracts with a meaningful blockchain open lot, used for ledger reconciliation."""
     return {str(x["contract"]).lower() for x in open_lots
@@ -1110,7 +1125,8 @@ def main():
             "name":t.get("name"),"decimals":places,"quantity":str(q),"amount_raw":str(item.get("value","0"))})
     def price_one(h):
         try:
-            h.update(verify_token_balance(h["contract"],WALLET,h["amount_raw"],h["decimals"]))
+            h.update(apply_onchain_balance_proof(
+                h, verify_token_balance(h["contract"],WALLET,h["amount_raw"],h["decimals"])))
         except Exception as exc:
             h.update({"balance_verified":False,"decimals_verified":False,
                 "onchain_decimals":None,"onchain_balance_raw":None,
