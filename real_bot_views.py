@@ -99,6 +99,30 @@ def _use_last_verified_values(data, accounting_current=False):
         "indicative_bot_positions_valued_count": indicative["bot_positions_valued_count"],
         "indicative_bot_positions_total_count": indicative["bot_positions_total_count"],
     })
+    # Canonical dashboard portfolio fields use indicative marks, while each
+    # position's value_sda/open_pnl_sda remain executable-SELL based for PnL.
+    data["full_wallet_value"] = indicative["full_wallet_value"]
+    data["full_wallet_complete"] = indicative["full_wallet_complete"]
+    data["full_wallet_lower_bound"] = indicative["full_wallet_lower_bound"]
+    data["portfolio_value"] = indicative["bot_portfolio_value"]
+    data["portfolio_complete"] = bool(indicative["bot_portfolio_complete"]
+                                      and data.get("bot_reconciliation_status") == "COMPLETE")
+    data["bot_portfolio_lower_bound"] = indicative["bot_portfolio_lower_bound"]
+    data["portfolio_token_value"] = sum(
+        (Decimal(str(value)) for value in (indicative.get("bot_position_values") or {}).values()),
+        Decimal(0))
+    data["portfolio_total_count"] = 1+int(indicative.get("bot_positions_total_count") or 0)+int(
+        indicative.get("wsda_balance_sda") is not None)
+    data["portfolio_valued_count"] = int(indicative.get("native_balance_verified") is True)+int(
+        indicative.get("bot_positions_valued_count") or 0)+int(indicative.get("wsda_balance_sda") is not None)
+    data["full_wallet_valued_count"] = int(indicative.get("full_wallet_valued_count") or 0)
+    data["full_wallet_total_count"] = int(indicative.get("full_wallet_total_count") or 0)
+    data["full_wallet_unpriced_assets"] = list(indicative.get("unpriced_assets") or [])
+    data["full_wallet_unpriced_count"] = len(data["full_wallet_unpriced_assets"])
+    data["portfolio_unpriced_assets"] = [
+        str(item) for item in (indicative.get("unpriced_assets") or [])
+    ]
+    data["portfolio_unpriced_count"] = len(data["portfolio_unpriced_assets"])
     for position in data.get("positions") or []:
         token = str(position.get("token") or "").lower()
         position["indicative_value_sda"] = indicative["bot_position_values"].get(token)
