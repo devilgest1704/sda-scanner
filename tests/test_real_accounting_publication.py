@@ -36,8 +36,8 @@ def paths(monkeypatch, tmp_path):
 
 
 def test_bot_snapshot_health_accepts_index_lag_when_latest_rpc_cash_is_verified():
-    now = datetime.now(timezone.utc)
     candidate = _candidate()
+    now = datetime.now(timezone.utc)
     candidate["wallet"] = "0xwallet"
     candidate["chain_id"] = 97453
     candidate["pagination_exhausted"] = True
