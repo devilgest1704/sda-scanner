@@ -304,6 +304,35 @@ def test_capacity_values_are_unverified_when_wallet_admission_is_degraded():
 
 
 
+
+
+
+def test_indicative_lower_bound_requires_verified_native_and_wsda_base():
+    accounting = _accounting()
+    accounting["wallet_valuation"]["wallet_assets"].append({
+        "contract": PINE, "token": "PINE", "category": "EXTERNAL", "quantity": "1",
+        "balance_verified": False, "decimals_verified": False,
+    })
+    positions = [{"token": BOT_TOKEN, "symbol": "BOT", "source": "BOT", "amount": "100"}]
+    health = {
+        "schema_version": 1, "status": "COMPLETE",
+        "snapshot_sha256": real_accounting_health.snapshot_digest(accounting),
+        "snapshot_generated_at": accounting["generated_at"],
+        "last_verified_generated_at": accounting["generated_at"],
+        "updated_at": datetime.now(timezone.utc).isoformat(),
+        "bot_reconciliation_status": "COMPLETE",
+    }
+    valued = views._indicative_portfolio_valuation(accounting, positions, health)
+    assert valued["full_wallet_value"] == pytest.approx(122.0)
+    assert valued["full_wallet_complete"] is False
+    assert valued["full_wallet_lower_bound"] is True
+
+    accounting["validation"]["native_balance_verified"] = False
+    health["snapshot_sha256"] = real_accounting_health.snapshot_digest(accounting)
+    unverified = views._indicative_portfolio_valuation(accounting, positions, health)
+    assert unverified["full_wallet_value"] is None
+    assert unverified["full_wallet_lower_bound"] is False
+
 def test_home_uses_lower_bound_only_when_mathematically_proven(ui, real_data, monkeypatch):
     monkeypatch.setattr(views, "_get_data", lambda _d, refresh=False, cache_only=False: real_data)
     monkeypatch.setattr(telegram_home, "real_capacity", lambda _d, portfolio_data=None: _real(positions=1))
