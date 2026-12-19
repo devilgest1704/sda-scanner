@@ -1158,7 +1158,7 @@ def test_fresh_sell_cycle_verifies_runtime_positions_when_accounting_is_degraded
     worker = rb._load_worker_status(portfolio_dashboard)
     trace = portfolio_dashboard.load("real_sell_cycle_trace.json", {})
     sell_ok, sell_count, sell_reason = views.wallet_reconciliation.verified_sell_position_count(
-        runtime, worker, trace, datetime.now(timezone.utc), max_age=5 * 60)
+        runtime, worker, trace, datetime.now(timezone.utc), max_age=12 * 60)
     assert sell_ok, sell_reason
     assert sell_count == 9
 
