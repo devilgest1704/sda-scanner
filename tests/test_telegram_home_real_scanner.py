@@ -497,8 +497,10 @@ def test_stale_worker_heartbeat_blocks_buy_even_with_fresh_wallet_snapshot(env, 
 
 
 def test_naive_wallet_and_sell_timestamps_are_unverified(env):
+    naive_stamp=datetime.now().replace(tzinfo=None).isoformat()
     env.worker = {**env.worker,
-                  "lastSuccessfulWalletSync": datetime.now().replace(tzinfo=None).isoformat(),
+                  "lastSuccessfulWalletSync": naive_stamp,
+                  "lastSuccessfulBotWalletSync": naive_stamp,
                   "real_sell_protection": "ACTIVE",
                   "last_real_sell_evaluation_at": datetime.now().replace(tzinfo=None).isoformat(),
                   "code_integrity": "OK"}
