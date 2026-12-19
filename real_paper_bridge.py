@@ -89,7 +89,8 @@ def sell_health(actions, positions=None):
         a for a in rows
         if str(a.get("status") or "").upper() in SELL_UNVERIFIED_STATUSES
         or a.get("failure_category") in {"COST_BASIS_UNVERIFIED", "INVALID_PRICE_TIMESTAMP",
-                                         "PRE_MIGRATION_OBSERVATION", "WALLET_BALANCE_UNVERIFIED"}
+                                         "PRE_MIGRATION_OBSERVATION", "WALLET_BALANCE_UNVERIFIED",
+                                         "GLOBAL_SELL_STAGE_FAILURE", "REAL_LEDGER_WRITE_FAILED"}
         or (a.get("action") == "SELL_DECISION" and not _wallet_balance_verified(a.get("wallet_verification_status")) )
     ]
     degraded_rows = [
@@ -386,6 +387,10 @@ def reconcile():
         actions.append({"action": "SELL_RECOVERY", "status": "ERROR",
                         "error": str(exc)[:500], "at": _now()})
 
+    # Keep a known ledger snapshot available even if a later market input
+    # read fails; the exception path must still mark every known position UNVERIFIED.
+    real_state = real_trader.load_state()
+
     # REAL positions now exit only through fresh market-price observations and
     # the authoritative Swing SELL V2 policy. A PAPER close is NOT a SELL signal.
     if not migrated:
@@ -611,12 +616,20 @@ def reconcile():
             real_state["syncStatus"] = wallet_sync.get("syncStatus") or "FAILED"
             real_state["lastSyncAttemptAt"] = wallet_sync.get("lastSyncAttemptAt") or real_state.get("lastSyncAttemptAt")
             real_state["lastSyncError"] = wallet_sync.get("syncError") or "blockchain snapshot reconciliation failed"
-        _safe_save_real_state(real_trader, real_state, wallet_sync, actions)
+        save_ok = _safe_save_real_state(real_trader, real_state, wallet_sync, actions)
+        if not save_ok:
+            actions.append({"action": "SELL_DECISION", "status": "ERROR",
+                            "failure_category": "REAL_LEDGER_WRITE_FAILED",
+                            "error": wallet_sync.get("syncError") or "REAL ledger write failed",
+                            "at": _now()})
     except Exception as exc:
         wallet_sync["ok"] = False
         wallet_sync["syncStatus"] = "DEGRADED"
         wallet_sync["syncError"] = f"REAL ledger health update failed: {type(exc).__name__}: {str(exc)[:240]}"
         actions.append({"action": "WALLET_RECONCILIATION", "status": "FAILED",
+                        "error": wallet_sync["syncError"], "at": _now()})
+        actions.append({"action": "SELL_DECISION", "status": "ERROR",
+                        "failure_category": "GLOBAL_SELL_STAGE_FAILURE",
                         "error": wallet_sync["syncError"], "at": _now()})
 
     state["pending_sell"] = []
