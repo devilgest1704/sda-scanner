@@ -105,11 +105,13 @@ def bot_admission_health(snapshot, health, worker, now=None, max_age=MAX_SNAPSHO
         return False, "BOT_SYNC_INVALID:" + str(reason)
     if not real_accounting_health.worker_ready(worker, now, max_age=15 * 60):
         return False, "REAL_WORKER_NOT_APPROVED_OR_FRESH"
-    sync_status = str(worker.get("syncStatus") or "").upper()
+    sync_status = str(worker.get("botWalletSyncStatus") or worker.get("syncStatus") or "").upper()
+    sync_error = (worker.get("botWalletSyncError") if worker.get("botWalletSyncStatus")
+                  else worker.get("lastSyncError"))
     if sync_status == "DEGRADED":
-        # The sole tolerated degradation is the independently incomplete FULL
-        # WALLET balance/valuation scope. Any BOT or generic sync failure blocks.
-        if (worker.get("lastSyncError") != "FULL_WALLET_BALANCE_VERIFICATION_INCOMPLETE"
+        # Legacy workers may only expose aggregate syncStatus. Accept its known
+        # FULL WALLET-only degradation, never a BOT-scope balance/evidence error.
+        if (sync_error != "FULL_WALLET_BALANCE_VERIFICATION_INCOMPLETE"
                 or health.get("full_wallet_reconciliation_status") != "INCOMPLETE"
                 or health.get("bot_reconciliation_status") != "COMPLETE"):
             return False, "REAL_BOT_SYNC_DEGRADED"
