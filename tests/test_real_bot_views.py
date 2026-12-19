@@ -225,6 +225,7 @@ def portfolio_dashboard(monkeypatch):
         },
     }
     monkeypatch.setattr(rb, "_load_worker_status", lambda _d: dict(worker_status))
+    monkeypatch.setattr(rb, "_state", lambda _d: runtime)
     monkeypatch.setattr(rb, "_status", lambda _w: "🟢 LIVE")
     tracked_snapshot = {
         "native_sda": 120.499217823303884285,
