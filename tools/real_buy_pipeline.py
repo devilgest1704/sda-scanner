@@ -187,6 +187,38 @@ def _capacity(real, sync_health=None, accounting_snapshot=None, worker_status=No
     positions=real.get("positions"); pending=real.get("pending_buys")
     if not isinstance(positions,dict) or not isinstance(pending,dict):
         return False,"REAL_POSITION_STATE_INVALID",None
+    # Backwards-compatible strict path for offline callers/tests that do not
+    # provide the production snapshot and worker checkpoint. It can never
+    # authorize a degraded wallet; the scanner passes both scoped proofs below.
+    if accounting_snapshot is None and worker_status is None:
+        if str(real.get("syncStatus") or "").upper() != "FRESH":
+            return False,"REAL_WALLET_SYNC_NOT_FRESH",None
+        synced=stamp(real.get("lastSuccessfulWalletSync"))
+        if synced is None or not 0 <= (now()-synced).total_seconds() <= wallet_reconciliation.MAX_SNAPSHOT_AGE_SECONDS:
+            return False,"REAL_WALLET_SYNC_STALE",None
+        healthy,reason=real_accounting_health.sync_status(
+            real.get("lastBlockchainSnapshotSha256"),real.get("lastBlockchainSnapshotGeneratedAt"),
+            sync_health,now(),wallet_reconciliation.MAX_SNAPSHOT_AGE_SECONDS,
+            verified_block=real.get("lastBlockchainSnapshotBlock"))
+        if not healthy:
+            return False,"REAL_ACCOUNTING_SYNC_UNVERIFIED:"+str(reason),None
+        count=len(positions)+len(pending)
+        if count>=cfg.MAX_OPEN_POSITIONS: return False,"REAL_POSITION_LIMIT",None
+        deployed=real_trader.deployed_cost_basis(real)
+        amount=cfg.position_sda()
+        if deployed+Decimal(str(amount))>Decimal(str(cfg.TRADING_WALLET_CAPITAL_SDA)):
+            return False,"REAL_CAPITAL_LIMIT",None
+        try:
+            wallet=real_trader.wallet_address()
+            balance=real_trader.native_balance(wallet)
+        except Exception as exc:
+            return False,"REAL_BALANCE_UNAVAILABLE:"+type(exc).__name__,None
+        if balance<int(amount*10**18): return False,"REAL_NATIVE_BALANCE_INSUFFICIENT",None
+        return True,"REAL_CAPACITY_AVAILABLE",{"positions":count,"max_positions":cfg.MAX_OPEN_POSITIONS,
+            "deployed_sda":float(deployed),"capital_cap_sda":cfg.TRADING_WALLET_CAPITAL_SDA,
+            "wallet_balance_sda":balance/10**18}
+    if accounting_snapshot is None or worker_status is None:
+        return False,"REAL_BOT_ADMISSION_EVIDENCE_MISSING",None
     if isinstance(sync_health,dict) and sync_health.get("fetch_error"):
         return False,"REAL_ACCOUNTING_SYNC_UNAVAILABLE:"+str(sync_health["fetch_error"]),None
     if accounting_snapshot is None:
