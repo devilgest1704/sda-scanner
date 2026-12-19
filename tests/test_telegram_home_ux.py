@@ -282,7 +282,15 @@ def test_stale_accounting_keeps_last_verified_values_and_independent_sell_cycle(
         "accounting_health_status": "DEGRADED", "real_positions_verified": False,
         "indicative_snapshot_verified": True, "indicative_snapshot_current": False,
         "indicative_full_wallet_value": 122.0, "indicative_full_wallet_complete": False,
-        "indicative_native_sda": 100.0, "native_balance_verified": True,
+        "indicative_full_wallet_lower_bound": True,
+        "indicative_bot_portfolio_value": 120.0, "indicative_bot_portfolio_complete": False,
+        "indicative_bot_portfolio_lower_bound": True,
+        "indicative_native_sda": 100.0, "indicative_wsda_sda": 0.5, "native_balance_verified": True,
+        "indicative_value_method": "PINETSWAP_1_SDA_BUY_SIDE_SPOT_MARK",
+        "wallet_executable_sell_value_sda": 110.0, "wallet_executable_sell_value_complete": False,
+        "wallet_executable_sell_value_lower_bound": True,
+        "bot_executable_sell_value_sda": 100.0, "bot_executable_sell_value_complete": False,
+        "bot_executable_sell_value_lower_bound": True,
     })
     model = telegram_home.presentation_model(ui.dashboard, data=real_data)
     rendered = telegram_home.real_trading_text(model)
@@ -293,6 +301,15 @@ def test_stale_accounting_keeps_last_verified_values_and_independent_sell_cycle(
     assert "Valuation: 🟡 PARTIAL" in rendered
     assert "SELL: 🟢 ACTIVE" in rendered
     assert "BUY: 🟢 READY" not in rendered
+    portfolio = telegram_home.portfolio_text(model)
+    assert "Full wallet: STALE · ≥122.0000 SDA (partial)" in portfolio
+    assert "BOT portfolio: STALE · ≥120.0000 SDA (partial)" in portfolio
+    assert "Native SDA: STALE · 100.0000 SDA" in portfolio
+    diagnostics = telegram_home.portfolio_diagnostics_text(model)
+    assert "Snapshot verified: YES" in diagnostics
+    assert "Snapshot current: NO" in diagnostics
+    assert "FULL WALLET executable SELL: STALE · ≥110.0000 SDA (partial)" in diagnostics
+    assert "BOT executable SELL: STALE · ≥100.0000 SDA (partial)" in diagnostics
 
 
 def test_staged_capacity_values_render_consistently_across_telegram_views():
