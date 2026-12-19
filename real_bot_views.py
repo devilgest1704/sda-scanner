@@ -723,7 +723,7 @@ def _build_dashboard_data(dashboard):
     sell_positions_verified,_sell_positions_count,_sell_position_reason=(
         wallet_reconciliation.verified_sell_position_count(
             runtime_state if isinstance(runtime_state,dict) else {},worker,sell_trace,
-            datetime.now(timezone.utc),max_age=7*60))
+            datetime.now(timezone.utc),max_age=12*60))
     if sell_positions_verified:
         runtime_tokens={str(token).lower() for token,item in runtime_positions.items()
                         if isinstance(item,dict)
