@@ -451,6 +451,7 @@ def test_bot_portfolio_scope_excludes_manual_external_and_dust_wallet_assets(por
     assert data["accounting_current"] is True
     assert data["indicative_bot_positions_total_count"] == 9
     assert data["indicative_bot_positions_valued_count"] == 9, data.get("portfolio_unpriced_assets")
+    assert data["indicative_bot_portfolio_value"] is not None
     assert data["portfolio_value"]==pytest.approx(float(bot_value))
     assert data["full_wallet_value"]==pytest.approx(float(Decimal(state["wallet_value_sda"])))
     assert data["portfolio_value"] < data["full_wallet_value"]
