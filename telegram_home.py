@@ -660,12 +660,13 @@ def real_trading_text(model, title="🤖 REAL TRADING"):
     if native is None and real is not None:
         native = real.get("native_available")
     native_text = f"{native:.4f} SDA" if native is not None else "UNVERIFIED"
-    positions_label = (f"{real['positions']}/{real['max_positions']}"
+    positions_label = (f"{real['positions']}/{real['max_positions']} (verified)"
                        if real is not None and real.get("positions_verified") is True
                        else "UNVERIFIED")
     buy = model["buy_status"]
-    admission = (real.get("admission_status") if real is not None
-                 else buy if str(buy).startswith("BLOCKED") else "UNVERIFIED")
+    admission = (real.get("admission_status") if real is not None and real.get("admission_status")
+                 else buy if (str(buy).startswith("BLOCKED") or buy in {"NO QUALIFYING SIGNAL", "DATA STALE"})
+                 else "UNVERIFIED")
     sell_status = str(data.get("real_sell_status") or "UNVERIFIED").upper()
     sell = ("ACTIVE" if sell_status == "ACTIVE" else
             "DEGRADED" if sell_status in {"DEGRADED", "FAILED"} else "UNVERIFIED")
