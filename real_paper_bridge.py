@@ -43,6 +43,8 @@ def _sell_failure_category(status, error=None):
         return "MARKET_PRICE_UNAVAILABLE"
     if status == "INVALID_POSITION_BASIS":
         return "COST_BASIS_UNVERIFIED"
+    if status == "BROADCAST_PREPARATION_FAILED" or "approval signing failed" in str(error or "").lower():
+        return "SELL_EXECUTION_PREPARATION_FAILED"
     if status == "PRICE_TIMESTAMP_INVALID":
         return "INVALID_PRICE_TIMESTAMP"
     if status == "PRE_MIGRATION_PRICE":
@@ -76,7 +78,7 @@ def sell_health(actions, positions=None):
     attempted_tokens = {str(a.get("token")).lower() for a in rows if a.get("token")}
     evaluated_tokens = {
         str(a.get("token")).lower() for a in rows
-        if a.get("token") and a.get("failure_category") is None
+        if a.get("token") and a.get("failure_category") in {None, "SELL_EXECUTION_PREPARATION_FAILED"}
         and _wallet_balance_verified(a.get("wallet_verification_status"))
     }
     expected_tokens = {
@@ -97,6 +99,7 @@ def sell_health(actions, positions=None):
         a for a in rows
         if str(a.get("status") or "").upper() in SELL_ERROR_STATUSES | SELL_QUARANTINE_STATUSES
         or str(a.get("status") or "").upper() in SELL_DEGRADED_STATUSES
+        or a.get("failure_category") == "SELL_EXECUTION_PREPARATION_FAILED"
     ]
     if unverified_rows or missing_tokens:
         protection_status = "UNVERIFIED"
@@ -446,7 +449,9 @@ def reconcile():
                     failure = failure or "WALLET_BALANCE_UNVERIFIED"
                 previous = previous_evidence.get(token)
                 previous = previous if isinstance(previous, dict) else {}
-                successful = failure is None
+                # The decision evaluation can be valid even when the existing
+                # signer fails before broadcast; preserve its timestamp separately.
+                successful = failure is None or failure == "SELL_EXECUTION_PREPARATION_FAILED"
                 last_success = stamp if successful else previous.get("last_successful_evaluation")
                 record = {
                     "token": token,
