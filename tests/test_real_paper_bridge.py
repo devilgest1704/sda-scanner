@@ -86,6 +86,7 @@ class BridgeTests(unittest.TestCase):
         self.trader.load_state.return_value = {
             "positions": {}, "lastBlockchainSnapshotGeneratedAt": fresh,
             "lastSuccessfulWalletSync": fresh,
+            "lastSuccessfulBotWalletSync": fresh,
             "lastSuccessfulReconciliation": fresh,
             "syncStatus": "FRESH",
         }
@@ -129,6 +130,64 @@ class BridgeTests(unittest.TestCase):
         self.assertEqual(result, "RETRY_WAIT")
         self.swing._request_accounting_refresh.assert_not_called()
 
+    def test_bot_wallet_verified_degraded_snapshot_clears_refresh_request(self):
+        now = datetime.now(timezone.utc)
+        old = (now - timedelta(minutes=8)).isoformat()
+        generated = (now - timedelta(minutes=1)).isoformat()
+        self.trader.load_state.return_value = {
+            "positions": {}, "lastBlockchainSnapshotGeneratedAt": generated,
+            "accounting_refresh_requested_from_snapshot_at": old,
+            "lastSuccessfulBotWalletSync": now.isoformat(),
+            "lastSuccessfulReconciliation": now.isoformat(),
+            "syncStatus": "DEGRADED",
+            "lastSyncError": "FULL_WALLET_BALANCE_VERIFICATION_INCOMPLETE",
+        }
+        result = bridge._request_snapshot_refresh_if_stale(self.trader, self.swing)
+        self.assertEqual(result, "REFRESH_CONFIRMED")
+        saved = self.trader.save_state.call_args.args[0]
+        self.assertNotIn("accounting_refresh_requested_from_snapshot_at", saved)
+        self.swing._request_accounting_refresh.assert_not_called()
+
+    def test_degraded_snapshot_without_fresh_bot_wallet_sync_does_not_confirm(self):
+        now = datetime.now(timezone.utc)
+        old = (now - timedelta(minutes=8)).isoformat()
+        generated = (now - timedelta(minutes=1)).isoformat()
+        stale_bot_sync = (now - timedelta(minutes=30)).isoformat()
+        attempted = (now - timedelta(seconds=30)).isoformat()
+        self.trader.load_state.return_value = {
+            "positions": {}, "lastBlockchainSnapshotGeneratedAt": generated,
+            "accounting_refresh_requested_from_snapshot_at": old,
+            "lastSuccessfulBotWalletSync": stale_bot_sync,
+            "lastSuccessfulReconciliation": now.isoformat(),
+            "accounting_refresh_last_attempt_at": attempted,
+            "syncStatus": "DEGRADED",
+            "lastSyncError": "FULL_WALLET_BALANCE_VERIFICATION_INCOMPLETE",
+        }
+        result = bridge._request_snapshot_refresh_if_stale(self.trader, self.swing)
+        self.assertEqual(result, "RETRY_WAIT")
+        self.swing._request_accounting_refresh.assert_not_called()
+
+    def test_bot_snapshot_sync_requires_explicit_balance_proof(self):
+        self.assertTrue(bridge._bot_snapshot_sync_usable({
+            "ok": False, "syncStatus": "DEGRADED",
+            "syncError": "FULL_WALLET_BALANCE_VERIFICATION_INCOMPLETE",
+            "botWalletBalancesVerified": True,
+        }))
+        self.assertFalse(bridge._bot_snapshot_sync_usable({
+            "ok": False, "syncStatus": "DEGRADED",
+            "syncError": "FULL_WALLET_BALANCE_VERIFICATION_INCOMPLETE",
+            "botWalletBalancesVerified": False,
+        }))
+        self.assertFalse(bridge._bot_snapshot_sync_usable({
+            "ok": False, "syncStatus": "DEGRADED",
+            "syncError": "unmatched transaction evidence",
+            "botWalletBalancesVerified": True,
+        }))
+        self.assertFalse(bridge._bot_snapshot_sync_usable({
+            "ok": True, "syncStatus": "FRESH",
+            "syncError": None,
+        }))
+
     def test_refresh_only_clears_after_new_snapshot_and_reconciliation(self):
         now = datetime.now(timezone.utc)
         old = (now - timedelta(minutes=8)).isoformat()
@@ -137,6 +196,7 @@ class BridgeTests(unittest.TestCase):
             "positions": {}, "lastBlockchainSnapshotGeneratedAt": generated,
             "accounting_refresh_requested_from_snapshot_at": old,
             "lastSuccessfulWalletSync": now.isoformat(),
+            "lastSuccessfulBotWalletSync": now.isoformat(),
             "lastSuccessfulReconciliation": now.isoformat(),
             "syncStatus": "FRESH",
         }

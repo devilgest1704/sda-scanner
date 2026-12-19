@@ -210,13 +210,46 @@ def _refresh_timestamp(value):
         return None
 
 
-def _request_snapshot_refresh_if_stale(real_trader, swing_executor):
-    """Proactively refresh after 5m; retry every 2m until load + reconciliation.
+def _bot_snapshot_sync_usable(wallet_sync):
+    """True only when BOT balances are verified, even if FULL WALLET is partial."""
+    if not isinstance(wallet_sync, dict):
+        return False
+    status = str(wallet_sync.get("syncStatus") or "").upper()
+    if status == "FRESH":
+        return (wallet_sync.get("ok") is True
+                and wallet_sync.get("botWalletBalancesVerified") is True)
+    return (
+        status == "DEGRADED"
+        and wallet_sync.get("syncError") == "FULL_WALLET_BALANCE_VERIFICATION_INCOMPLETE"
+        and wallet_sync.get("botWalletBalancesVerified") is True
+    )
 
-    Dispatch is never treated as success. Success requires a newer snapshot to be
-    loaded by the worker, FRESH wallet sync, and successful reconciliation. This
-    path only dispatches the read-only collector and cannot block independent SELL
-    management.
+
+def _bot_snapshot_reconciled(state, generated):
+    """Require a newer BOT-wallet sync and SELL-position reconciliation."""
+    status = str(state.get("syncStatus") or "").upper()
+    bot_sync = _refresh_timestamp(state.get("lastSuccessfulBotWalletSync"))
+    if status == "FRESH":
+        full_wallet_sync = _refresh_timestamp(state.get("lastSuccessfulWalletSync"))
+        if full_wallet_sync is None or full_wallet_sync < generated:
+            return False
+    elif not (status == "DEGRADED"
+              and state.get("lastSyncError") == "FULL_WALLET_BALANCE_VERIFICATION_INCOMPLETE"):
+        return False
+    reconciliation = _refresh_timestamp(state.get("lastSuccessfulReconciliation"))
+    return bool(bot_sync is not None and bot_sync >= generated
+                and reconciliation is not None and reconciliation >= generated)
+
+
+def _request_snapshot_refresh_if_stale(real_trader, swing_executor):
+    """Proactively refresh after 5m; retry every 2m until BOT sync + SELL reconciliation.
+
+    FULL WALLET valuation/balance completeness is an independent dimension. A
+    verified BOT wallet may remain DEGRADED solely because unrelated external
+    wallet assets are incomplete; that state is sufficient for BOT admission,
+    but must never be displayed as a complete FULL WALLET reconciliation.
+    Dispatch is never treated as success. Success requires a newer snapshot,
+    verified BOT-wallet sync, and successful per-position SELL reconciliation.
     """
     try:
         state = real_trader.load_state()
@@ -230,13 +263,8 @@ def _request_snapshot_refresh_if_stale(real_trader, swing_executor):
         request_pending = requested_from is not None
         if request_pending:
             loaded_new_snapshot = generated is not None and generated > requested_from
-            wallet_sync = _refresh_timestamp(state.get("lastSuccessfulWalletSync"))
-            reconciliation = _refresh_timestamp(state.get("lastSuccessfulReconciliation"))
             fully_reconciled = (
-                loaded_new_snapshot
-                and str(state.get("syncStatus") or "").upper() == "FRESH"
-                and wallet_sync is not None and wallet_sync >= generated
-                and reconciliation is not None and reconciliation >= generated
+                loaded_new_snapshot and _bot_snapshot_reconciled(state, generated)
             )
             if fully_reconciled:
                 state.pop("accounting_refresh_requested_from_snapshot_at", None)
@@ -250,12 +278,9 @@ def _request_snapshot_refresh_if_stale(real_trader, swing_executor):
                 return "RETRY_WAIT"
 
         elif snapshot_age is not None and 0 <= snapshot_age < SNAPSHOT_REFRESH_TRIGGER_SECONDS:
-            wallet_sync = _refresh_timestamp(state.get("lastSuccessfulWalletSync"))
-            reconciliation = _refresh_timestamp(state.get("lastSuccessfulReconciliation"))
-            if (str(state.get("syncStatus") or "").upper() == "FRESH"
-                    and wallet_sync is not None and wallet_sync >= generated
-                    and reconciliation is not None and reconciliation >= generated):
-                return "FRESH"
+            if _bot_snapshot_reconciled(state, generated):
+                return ("FRESH" if str(state.get("syncStatus") or "").upper() == "FRESH"
+                        else "BOT_SYNC_FRESH_FULL_WALLET_PARTIAL")
 
         # Missing/invalid/future timestamps fail closed and trigger collection.
         # Record the baseline before dispatch so a 204 response cannot be
@@ -331,7 +356,7 @@ def reconcile():
     # newly discovered manual BUY lots. This path never signs or broadcasts.
     migrated = swing_executor.migrate_if_needed()
     refresh_dispatch = _request_snapshot_refresh_if_stale(real_trader, swing_executor)
-    if refresh_dispatch not in {"FRESH", "DISPATCH_RECENT"}:
+    if refresh_dispatch not in {"FRESH", "BOT_SYNC_FRESH_FULL_WALLET_PARTIAL", "REFRESH_CONFIRMED", "DISPATCH_RECENT"}:
         print(f"REAL blockchain snapshot refresh: {refresh_dispatch}", flush=True)
     import real_wallet_reconciliation
     try:
@@ -353,7 +378,7 @@ def reconcile():
     # first resolves any pending SELL intent and then verifies its live balance.
     # This avoids serial duplicate RPC reads while preserving BUY fail-closed:
     # snapshot health and every position-level wallet result are combined below.
-    snapshot_sync_ok = bool(wallet_sync.get("ok"))
+    snapshot_sync_ok = _bot_snapshot_sync_usable(wallet_sync)
     wallet_position_errors = []
     if migrated and real_trader.load_state().get("positions"):
         wallet_position_errors.append({
@@ -597,12 +622,26 @@ def reconcile():
     try:
         real_state = real_trader.load_state()
         if snapshot_sync_ok and not wallet_position_errors:
-            wallet_sync["ok"] = True
-            wallet_sync["syncStatus"] = "FRESH"
-            wallet_sync["syncError"] = None
+            # Keep FULL WALLET incompleteness visible while confirming BOT sync.
+            # The BOT BUY gate accepts only this exact, independently verified
+            # degraded state; it does not accept generic reconciliation errors.
+            full_wallet_partial = (
+                str(wallet_sync.get("syncStatus") or "").upper() == "DEGRADED"
+                and wallet_sync.get("syncError") == "FULL_WALLET_BALANCE_VERIFICATION_INCOMPLETE"
+            )
             real_state["lastSuccessfulReconciliation"] = _now()
-            real_state["syncStatus"] = "FRESH"
-            real_state["lastSyncError"] = None
+            if full_wallet_partial:
+                wallet_sync["ok"] = False
+                wallet_sync["syncStatus"] = "DEGRADED"
+                wallet_sync["syncError"] = "FULL_WALLET_BALANCE_VERIFICATION_INCOMPLETE"
+                real_state["syncStatus"] = "DEGRADED"
+                real_state["lastSyncError"] = "FULL_WALLET_BALANCE_VERIFICATION_INCOMPLETE"
+            else:
+                wallet_sync["ok"] = True
+                wallet_sync["syncStatus"] = "FRESH"
+                wallet_sync["syncError"] = None
+                real_state["syncStatus"] = "FRESH"
+                real_state["lastSyncError"] = None
             wallet_sync["lastSuccessfulReconciliation"] = real_state["lastSuccessfulReconciliation"]
         elif snapshot_sync_ok:
             wallet_sync["ok"] = False

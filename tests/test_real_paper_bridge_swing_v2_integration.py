@@ -106,13 +106,18 @@ def _run_case(price=None, unavailable=False, buy_data_available=True, paper_open
             return {"status": "UNCHANGED"}
         wallet_reconcile = Mock(side_effect=reconcile_wallet)
         wallet_sync = Mock(return_value={"ok": True, "syncStatus": "FRESH", "imported": [],
+                                           "botWalletBalancesVerified": True,
+                                           "fullWalletBalancesVerified": True,
                                            "lastSuccessfulWalletSync": datetime.now(timezone.utc).isoformat(),
+                                           "lastSuccessfulBotWalletSync": datetime.now(timezone.utc).isoformat(),
                                            "lastSuccessfulReconciliation": datetime.now(timezone.utc).isoformat()})
         if wallet_sync_exception:
             wallet_sync.side_effect = RuntimeError("wallet snapshot persistence failed")
         if wallet_sync_incomplete:
             wallet_sync.return_value = {"ok": False, "syncStatus": "DEGRADED",
-                                        "syncError": "FULL_WALLET_BALANCE_VERIFICATION_INCOMPLETE", "imported": []}
+                                        "syncError": "FULL_WALLET_BALANCE_VERIFICATION_INCOMPLETE",
+                                        "botWalletBalancesVerified": True,
+                                        "fullWalletBalancesVerified": False, "imported": []}
         with ExitStack() as stack:
             stack.enter_context(patch.object(bridge, "STATE_FILE", bridge_state_file))
             stack.enter_context(patch.object(bridge, "EVENTS_FILE", events_file))
