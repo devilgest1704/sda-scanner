@@ -161,12 +161,18 @@ def real_capacity(dashboard, portfolio_data=None):
                     and cap==Decimal(str(cfg.TRADING_WALLET_CAPITAL_SDA))
                     and next_buy==Decimal(str(cfg.position_sda())))
     sync_status=str(worker.get("syncStatus") or "").upper()
+    last_sync_error=str(worker.get("lastSyncError") or "")
     allowed_degraded_errors={
         "FULL_WALLET_BALANCE_VERIFICATION_INCOMPLETE",
         "ValueError: wallet balance below blockchain open-lot quantity",
     }
-    sync_ok=(sync_status=="FRESH" or
-             (sync_status=="DEGRADED" and worker.get("lastSyncError") in allowed_degraded_errors))
+    stale_prefix="stale blockchain snapshot ("
+    stale_suffix="s old)"
+    stale_age=(last_sync_error[len(stale_prefix):-len(stale_suffix)]
+               if last_sync_error.startswith(stale_prefix) and last_sync_error.endswith(stale_suffix) else "")
+    sync_ok=(sync_status=="FRESH"
+             or (sync_status=="DEGRADED" and last_sync_error in allowed_degraded_errors)
+             or (sync_status=="STALE" and stale_age.isdigit()))
     deployed_open=Decimal("0")
     pending_cost=Decimal("0")
     try:
