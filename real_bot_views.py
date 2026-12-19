@@ -74,6 +74,7 @@ def _use_last_verified_values(data, accounting_current=False):
         "indicative_snapshot_current": indicative["snapshot_current"],
         "indicative_full_wallet_value": indicative["full_wallet_value"],
         "indicative_full_wallet_complete": indicative["full_wallet_complete"],
+        "indicative_full_wallet_lower_bound": indicative["full_wallet_lower_bound"],
         "indicative_bot_portfolio_value": indicative["bot_portfolio_value"],
         "indicative_bot_portfolio_complete": indicative["bot_portfolio_complete"],
         "indicative_native_sda": indicative["native_balance_sda"],
@@ -347,7 +348,7 @@ def _indicative_portfolio_valuation(accounting, positions, health):
     snapshot_current = _indicative_snapshot_is_current(accounting, health)
     result = {
         "snapshot_current": snapshot_current,
-        "full_wallet_value": None, "full_wallet_complete": False,
+        "full_wallet_value": None, "full_wallet_complete": False, "full_wallet_lower_bound": False,
         "bot_portfolio_value": None, "bot_portfolio_complete": False,
         "full_wallet_valued_count": 0, "full_wallet_total_count": 0,
         "bot_positions_valued_count": 0, "bot_positions_total_count": len(positions or []),
@@ -453,10 +454,12 @@ def _indicative_portfolio_valuation(accounting, positions, health):
         valued_count += 1
 
     full_available = base_verified and valued_count > 0
+    full_wallet_complete = bool(full_available and not full_unpriced
+                                and valued_count == total_count)
     result.update({
         "full_wallet_value": float(full_total) if full_available else None,
-        "full_wallet_complete": bool(full_available and not full_unpriced
-                                     and valued_count == total_count),
+        "full_wallet_complete": full_wallet_complete,
+        "full_wallet_lower_bound": bool(full_available and not full_wallet_complete),
         "full_wallet_valued_count": valued_count,
         "full_wallet_total_count": total_count,
         "unpriced_assets": full_unpriced,
@@ -1370,7 +1373,7 @@ def render_view(dashboard,view="main",refresh=False,cache_only=False):
         import telegram_home
         model = telegram_home.presentation_model(dashboard, data=data)
         if view == "main":
-            return telegram_home.real_trading_text(model, title="🤖 REAL TRADING"), _main_keyboard()
+            return telegram_home.real_trading_text(model, title="🤖 SDA REAL TRADING"), _main_keyboard()
         if view == "portfolio":
             return telegram_home.portfolio_text(model), _submenu_keyboard(view)
         return telegram_home.portfolio_diagnostics_text(model), _submenu_keyboard(view)
