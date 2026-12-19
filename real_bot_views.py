@@ -719,7 +719,7 @@ def _build_dashboard_data(dashboard):
         sell_trace=dashboard.load("real_sell_cycle_trace.json",{})
     except Exception:
         sell_trace={}
-    sell_positions_verified,sell_positions_count,_sell_position_reason=(
+    sell_positions_verified,_sell_positions_count,_sell_position_reason=(
         wallet_reconciliation.verified_sell_position_count(
             runtime_state if isinstance(runtime_state,dict) else {},worker,sell_trace,
             datetime.now(timezone.utc),max_age=5*60))
