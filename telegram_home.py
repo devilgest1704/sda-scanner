@@ -125,171 +125,92 @@ def _held_tokens(positions):
 
 
 def real_capacity(dashboard, portfolio_data=None):
-    """REAL capacity; position count may be verified by SELL coverage independently."""
-    if isinstance(portfolio_data, dict):
-        worker = portfolio_data.get("worker") or {}
-        accounting = portfolio_data.get("state") or {}
-        state = portfolio_data.get("runtime_state") or {}
-        sync_health = portfolio_data.get("accounting_sync_health") or {}
-        accounting_current = portfolio_data.get("accounting_current") is True
-        accounting_verified = portfolio_data.get("accounting_verified") is True
+    """REAL capacity from fresh SELL position proof and a live native-SDA RPC read."""
+    if isinstance(portfolio_data,dict):
+        worker=portfolio_data.get("worker") or {}
+        state=portfolio_data.get("runtime_state") or {}
     else:
-        worker = rb._load_worker_status(dashboard) or {}
+        worker=rb._load_worker_status(dashboard) or {}
         try:
-            accounting = _safe_load(dashboard, "real_accounting_state.json", {})
-            state = rb._state(dashboard) or {}
-            sync_health = _safe_load(dashboard, "real_accounting_sync_health.json", {})
+            state=rb._state(dashboard) or {}
         except Exception:
-            accounting, state, sync_health = {}, {}, {}
-        accounting_current = real_bot_views._accounting_is_current(dashboard, accounting)
-        accounting_verified = accounting.get("bot_reconciliation_status") == "COMPLETE"
+            state={}
     if not state:
         try:
-            state = rb._state(dashboard) or {}
+            state=rb._state(dashboard) or {}
         except Exception:
-            state = {}
+            state={}
     try:
-        trace = _safe_load(dashboard, "real_sell_cycle_trace.json", {})
+        trace=_safe_load(dashboard,"real_sell_cycle_trace.json",{})
     except Exception:
-        trace = {}
-    sell_count_ok, sell_count, _sell_count_reason = wallet_reconciliation.verified_sell_position_count(
-        state, worker, trace, datetime.now(timezone.utc), max_age=5 * 60)
-    validation = accounting.get("validation") if isinstance(accounting,dict) else None
-    if (not accounting_verified or not accounting_current
-            or not isinstance(validation,dict)
-            or validation.get("router_evidence_verified") is not True):
-        if not sell_count_ok:
-            return None
-        pending_state = state.get("pending_buys") if isinstance(state,dict) else {}
-        pending = {k:v for k,v in (pending_state or {}).items() if isinstance(v,dict)}
-        cap_value = worker.get("real_capital_cap_sda") or cfg.TRADING_WALLET_CAPITAL_SDA
-        return {
-            "positions": sell_count, "positions_verified": True,
-            "reserved_positions": sell_count + len(pending), "pending": len(pending),
-            "pending_capital": None,
-            "max_positions": int(worker.get("real_max_open_positions") or cfg.MAX_OPEN_POSITIONS),
-            "cap": float(cap_value), "deployed_open": None, "deployed": None,
-            "available": None, "next_buy": None,
-            "held": _held_tokens(state.get("positions") or {}),
-            "sync_status": worker.get("syncStatus"), "admission_verified": False,
-            "position_evidence_source": "FRESH_SELL_CYCLE",
-        }
-    if (worker.get("lastBlockchainSnapshotGeneratedAt") != accounting.get("generated_at")):
-        if not sell_count_ok:
-            return None
-        pending_state = state.get("pending_buys") if isinstance(state,dict) else {}
-        pending = {k:v for k,v in (pending_state or {}).items() if isinstance(v,dict)}
-        return {
-            "positions": sell_count, "positions_verified": True,
-            "reserved_positions": sell_count + len(pending), "pending": len(pending),
-            "pending_capital": None,
-            "max_positions": int(worker.get("real_max_open_positions") or cfg.MAX_OPEN_POSITIONS),
-            "cap": float(worker.get("real_capital_cap_sda") or cfg.TRADING_WALLET_CAPITAL_SDA),
-            "deployed_open": None, "deployed": None, "available": None, "next_buy": None,
-            "held": _held_tokens(state.get("positions") or {}),
-            "sync_status": worker.get("syncStatus"), "admission_verified": False,
-            "position_evidence_source": "FRESH_SELL_CYCLE",
-        }
-    consumed_sha = worker.get("lastBlockchainSnapshotSha256")
-    expected_sha = real_bot_views.real_accounting_health.snapshot_digest(accounting)
-    raw_block = (accounting.get("blockchain_range") or {}).get("latest_block")
-    try:
-        expected_block = int(raw_block, 0) if isinstance(raw_block, str) else int(raw_block)
-        consumed_block = int(worker.get("lastBlockchainSnapshotBlock"))
-    except (TypeError, ValueError, OverflowError):
+        trace={}
+    sell_ok,sell_count,_sell_reason=wallet_reconciliation.verified_sell_position_count(
+        state,worker,trace,datetime.now(timezone.utc),max_age=5*60)
+    if not sell_ok:
         return None
-    if consumed_sha != expected_sha or consumed_block != expected_block:
-        if not sell_count_ok:
-            return None
-        pending_state = state.get("pending_buys") if isinstance(state,dict) else {}
-        pending = {k:v for k,v in (pending_state or {}).items() if isinstance(v,dict)}
-        return {
-            "positions": sell_count, "positions_verified": True,
-            "reserved_positions": sell_count + len(pending), "pending": len(pending),
-            "pending_capital": None,
-            "max_positions": int(worker.get("real_max_open_positions") or cfg.MAX_OPEN_POSITIONS),
-            "cap": float(worker.get("real_capital_cap_sda") or cfg.TRADING_WALLET_CAPITAL_SDA),
-            "deployed_open": None, "deployed": None, "available": None, "next_buy": None,
-            "held": _held_tokens(state.get("positions") or {}),
-            "sync_status": worker.get("syncStatus"), "admission_verified": False,
-            "position_evidence_source": "FRESH_SELL_CYCLE",
-        }
-    sync_stamp = (worker.get("lastSuccessfulBotWalletSync")
-                  or worker.get("lastSuccessfulWalletSync")
-                  or accounting.get("generated_at"))
+    positions=state.get("positions") or {}
+    pending_state=state.get("pending_buys") or {}
+    pending={k:v for k,v in pending_state.items() if isinstance(v,dict)}
     try:
-        stamp = datetime.fromisoformat(str(sync_stamp).replace("Z", "+00:00"))
-        if stamp.tzinfo is None:
-            return None
-        age = (datetime.now(timezone.utc) - stamp.astimezone(timezone.utc)).total_seconds()
-        if not 0 <= age <= wallet_reconciliation.MAX_SNAPSHOT_AGE_SECONDS:
-            return None
-    except (TypeError, ValueError):
+        worker_max=int(worker.get("real_max_open_positions"))
+        cap=Decimal(str(worker.get("real_capital_cap_sda")))
+        next_buy=Decimal(str(worker.get("real_buy_size_sda")))
+    except (TypeError,ValueError,ArithmeticError):
         return None
-    # Position evidence and BUY admission are deliberately separate.
-    # A current, reconciled BOT snapshot can verify the held-position count
-    # while degraded wallet-sync health must still fail closed for admission.
-    worker_status = rb._status(worker)
-    if "STATUS UNKNOWN" in worker_status:
-        return None
-    state = (portfolio_data.get("runtime_state") if isinstance(portfolio_data, dict)
-             else rb._state(dashboard)) or {}
-    sync_health = (portfolio_data.get("accounting_sync_health")
-                   if isinstance(portfolio_data,dict) else None)
-    if not isinstance(sync_health,dict):
-        try:
-            sync_health=rb._remote_json(dashboard,"real_accounting_sync_health.json")
-        except Exception:
-            sync_health={}
-    bot_admission_ok,_bot_admission_reason=wallet_reconciliation.bot_admission_health(
-        accounting,sync_health,worker,datetime.now(timezone.utc),
-        wallet_reconciliation.MAX_SNAPSHOT_AGE_SECONDS)
-    bot_positions_ok,_bot_positions_reason=wallet_reconciliation.bot_positions_match_snapshot(
-        state,accounting)
-    admission_verified=bool(bot_admission_ok and bot_positions_ok)
+    profile_ok=bool(worker_max==cfg.MAX_OPEN_POSITIONS
+                    and cap==Decimal(str(cfg.TRADING_WALLET_CAPITAL_SDA))
+                    and next_buy==Decimal(str(cfg.position_sda())))
+    sync_status=str(worker.get("syncStatus") or "").upper()
+    allowed_degraded_errors={
+        "FULL_WALLET_BALANCE_VERIFICATION_INCOMPLETE",
+        "ValueError: wallet balance below blockchain open-lot quantity",
+    }
+    sync_ok=(sync_status=="FRESH" or
+             (sync_status=="DEGRADED" and worker.get("lastSyncError") in allowed_degraded_errors))
+    deployed_open=Decimal("0")
+    pending_cost=Decimal("0")
     try:
-        metadata = _safe_load(dashboard, "token_metadata.json", {})
-    except Exception:
-        metadata = {}
-    accounting_positions = {}
-    deployed = Decimal("0")
-    for item in accounting.get("open_positions") or []:
-        if not isinstance(item, dict) or not item.get("token"):
-            continue
-        token = str(item["token"]).lower()
-        try:
-            cost = Decimal(str(item.get("cost_basis_sda")))
-            quantity = Decimal(str(item.get("quantity")))
-            if cost <= 0 or quantity <= 0:
-                continue
-        except Exception:
-            continue
-        accounting_positions[token] = item
-        deployed += cost
-    pending = {k: v for k, v in (state.get("pending_buys") or {}).items() if isinstance(v, dict)}
-    deployed_open = deployed
-    pending_cost = sum((Decimal(str(v.get("position_sda") or 0)) for v in pending.values()), Decimal("0"))
-    deployed += pending_cost
-    cap = Decimal(str(worker.get("real_capital_cap_sda") or cfg.TRADING_WALLET_CAPITAL_SDA))
-    native = Decimal(str(accounting.get("native_balance_sda") or 0))
-    available = max(Decimal("0"), min(cap - deployed, native))
-    bot_positions = [p for p in (portfolio_data.get("positions") or [])
-                     if isinstance(p, dict) and str(p.get("source") or "").upper() == "BOT"] if isinstance(portfolio_data, dict) else []
-    positions_verified = bool(bot_positions_ok and (
-        portfolio_data.get("real_positions_verified") is True
-        and len(bot_positions) == len(accounting_positions)
-        if isinstance(portfolio_data,dict) else True))
+        for position in positions.values():
+            if not isinstance(position,dict):
+                return None
+            cost=Decimal(str(position.get("remaining_cost_basis")
+                              or position.get("cost_sda") or position.get("amount_sda") or "0"))
+            if not cost.is_finite() or cost<0:
+                return None
+            deployed_open+=cost
+        for intent in pending.values():
+            reserve=Decimal(str(intent.get("position_sda") or intent.get("amount_sda")
+                                 or intent.get("reserved_sda") or "0"))
+            if not reserve.is_finite() or reserve<0:
+                return None
+            pending_cost+=reserve
+    except (TypeError,ValueError,ArithmeticError):
+        return None
+    deployed=deployed_open+pending_cost
+    native=None
+    try:
+        wallet=real_bot_views.real_trader.wallet_address()
+        native=Decimal(real_bot_views.real_trader.native_balance(wallet))/Decimal(10**18)
+        if not native.is_finite() or native<0:
+            native=None
+    except (OSError,RuntimeError,TypeError,ValueError):
+        native=None
+    available=(max(Decimal("0"),min(cap-deployed,native))
+               if native is not None else None)
+    reserved_positions=sell_count+len(pending)
+    admission_verified=bool(
+        profile_ok and sync_ok and native is not None and not pending
+        and reserved_positions<worker_max and available is not None and available>=next_buy)
     return {
-        "positions": len(accounting_positions), "positions_verified": positions_verified,
-        "reserved_positions": len(accounting_positions) + len(pending),
-        "pending": len(pending), "pending_capital": float(pending_cost),
-        "max_positions": int(worker.get("real_max_open_positions") or cfg.MAX_OPEN_POSITIONS),
-        "cap": float(cap), "deployed_open": float(deployed_open),
-        "deployed": float(deployed), "available": float(available),
-        "next_buy": float(worker.get("real_buy_size_sda") or cfg.position_sda()),
-        "held": set(accounting_positions) | _held_tokens(pending),
-        "sync_status": worker.get("syncStatus"),
-        "admission_verified": admission_verified,
+        "positions":sell_count,"positions_verified":True,
+        "reserved_positions":reserved_positions,"pending":len(pending),
+        "pending_capital":float(pending_cost),"max_positions":worker_max,
+        "cap":float(cap),"deployed_open":float(deployed_open),"deployed":float(deployed),
+        "available":float(available) if available is not None else None,
+        "native_available":float(native) if native is not None else None,
+        "next_buy":float(next_buy),"held":_held_tokens(positions),
+        "sync_status":worker.get("syncStatus"),"admission_verified":admission_verified,
+        "position_evidence_source":"FRESH_SELL_CYCLE",
     }
 
 def real_gate(real, token=None):
