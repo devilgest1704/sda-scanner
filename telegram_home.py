@@ -715,22 +715,29 @@ def portfolio_text(model):
     full_value = data.get("indicative_full_wallet_value") if snapshot_current else None
     bot_value = data.get("indicative_bot_portfolio_value") if snapshot_current else None
     full_label, bot_label = _portfolio_value_labels(full_value, bot_value)
-    def amount(label, complete=False):
-        if label == "UNVERIFIED":
+    stale = not snapshot_current and data.get("accounting_verified") is True
+    def amount(label, complete=False, lower_bound=False):
+        if label in {"UNVERIFIED", "STALE"}:
             return label
-        return f"{label} SDA" + ("" if complete else " (partial)")
+        prefix = "≥" if lower_bound and not complete else ""
+        return f"{prefix}{label} SDA" + ("" if complete else " (partial)")
+    if stale:
+        full_label = bot_label = "STALE"
     lines = ["📊 REAL PORTFOLIO", "",
-        f"Full wallet: {amount(full_label, data.get('indicative_full_wallet_complete') is True)}",
-        f"BOT portfolio: {amount(bot_label, data.get('indicative_bot_portfolio_complete') is True)}",
-        f"Native SDA: {data.get('indicative_native_sda'):.4f} SDA" if snapshot_current and data.get("indicative_native_sda") is not None else "Native SDA: UNVERIFIED",
-        f"WSDA: {data.get('indicative_wsda_sda'):.4f} SDA" if snapshot_current and data.get("indicative_wsda_sda") is not None else "WSDA: UNVERIFIED",
+        f"Full wallet: {amount(full_label, data.get('indicative_full_wallet_complete') is True, data.get('indicative_full_wallet_lower_bound') is True)}",
+        f"BOT portfolio: {amount(bot_label, data.get('indicative_bot_portfolio_complete') is True, data.get('indicative_bot_portfolio_lower_bound') is True)}",
+        f"Native SDA: {data.get('indicative_native_sda'):.4f} SDA" if snapshot_current and data.get('indicative_native_sda') is not None else f"Native SDA: {'STALE' if stale else 'UNVERIFIED'}",
+        f"WSDA: {data.get('indicative_wsda_sda'):.4f} SDA" if snapshot_current and data.get('indicative_wsda_sda') is not None else f"WSDA: {'STALE' if stale else 'UNVERIFIED'}",
         "", f"BOT positions ({model['positions_label']})"]
     bot_positions = [position for position in (data.get("positions") or [])
                      if str(position.get("source") or "").upper() == "BOT"]
-    for position in bot_positions:
-        symbol = str(position.get("symbol") or "UNKNOWN")[:12]
-        value = position.get("indicative_value_sda") if snapshot_current else None
-        lines.append(f"{symbol}: {value:.2f} SDA" if value is not None else f"{symbol}: UNPRICED")
+    if stale:
+        lines.append("BOT position marks: STALE")
+    else:
+        for position in bot_positions:
+            symbol = str(position.get("symbol") or "UNKNOWN")[:12]
+            value = position.get("indicative_value_sda") if snapshot_current else None
+            lines.append(f"{symbol}: {value:.2f} SDA" if value is not None else f"{symbol}: UNPRICED")
     if not bot_positions:
         lines.append("No verified BOT positions")
     lines += [""] + _capacity_display_lines(model.get("real"))
