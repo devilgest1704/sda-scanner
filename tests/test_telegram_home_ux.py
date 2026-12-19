@@ -178,7 +178,9 @@ def test_home_keeps_fresh_indicative_wallet_when_accounting_is_degraded(real_dat
     text = telegram_home.home_text(ui.dashboard)
     assert "Portfolio: 122.0000 SDA" in text
     assert "Available SDA: 100.0000 SDA" in text
-    assert "Accounting: 🟡 DEGRADED" in text
+    # BOT accounting integrity remains verified even if aggregate health
+    # carries an independent FULL WALLET/rebuild warning.
+    assert "Accounting: 🟢 VERIFIED" in text
     assert "Valuation: 🟢 COMPLETE" in text
 
 

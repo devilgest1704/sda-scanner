@@ -87,13 +87,32 @@ def verify_token_balance(contract, wallet, explorer_raw, explorer_decimals):
         "onchain_decimals": onchain_decimals,
         "onchain_balance_raw": str(onchain_balance),
         "explorer_balance_raw": str(explorer_balance),
+        # Canonical eth_call at the snapshot block is authoritative for the
+        # actual wallet balance. Explorer balances are retained as an indexer
+        # cross-check, not allowed to invalidate a successful on-chain proof.
         "decimals_verified": onchain_decimals == explorer_places,
-        "balance_verified": onchain_balance == explorer_balance,
+        "balance_verified": True,
+        "explorer_balance_matches": onchain_balance == explorer_balance,
         "integrity_error": (
             "TOKEN_DECIMALS_MISMATCH" if onchain_decimals != explorer_places else
-            "TOKEN_BALANCE_MISMATCH" if onchain_balance != explorer_balance else None
+            "EXPLORER_BALANCE_INDEX_MISMATCH" if onchain_balance != explorer_balance else None
         ),
     }
+
+
+def apply_onchain_balance_proof(holding, proof):
+    """Replace explorer quantity with the canonical RPC balance after proof."""
+    result = dict(holding)
+    result.update(proof)
+    raw = proof.get("onchain_balance_raw")
+    decimals = proof.get("onchain_decimals")
+    if raw is not None and decimals is not None:
+        result["explorer_quantity"] = str(holding.get("quantity") or "0")
+        result["explorer_decimals"] = int(holding.get("decimals") or 0)
+        result["quantity"] = str(Decimal(str(raw)) / (Decimal(10) ** int(decimals)))
+        result["amount_raw"] = str(raw)
+        result["decimals"] = int(decimals)
+    return result
 
 
 def active_open_contracts_from_lots(open_lots):
@@ -216,9 +235,13 @@ def wallet_asset_valuations(priced, open_contracts, ledger_contracts, wsda, retr
         assets.append({
             "token":holding.get("symbol") or contract[:10],"contract":contract,
             "quantity":str(quantity),"decimals":int(holding.get("decimals") or 0),
+            "explorer_quantity":holding.get("explorer_quantity"),
+            "explorer_decimals":holding.get("explorer_decimals"),
             "onchain_decimals":holding.get("onchain_decimals"),
             "onchain_balance_raw":holding.get("onchain_balance_raw"),
             "explorer_balance_raw":holding.get("explorer_balance_raw"),
+            "explorer_balance_matches":holding.get("explorer_balance_matches"),
+            "integrity_error":holding.get("integrity_error"),
             "balance_verified":balance_verified,"decimals_verified":decimals_verified,
             "category":category,"valuation_status":status,
             "price_sda":str(price) if price is not None else None,
@@ -642,6 +665,22 @@ def native_cash_expected(opening_balance, opening_wsda, native_in, native_out,
     return (opening_balance + opening_wsda + native_in - native_out - router_buy_spend
             + wsda_external_in - wsda_external_out - wsda_router_spend
             + sell_proceeds - residual_wsda - wallet_fees)
+
+
+def native_cash_reconciliation_delta(latest_rpc_balance_sda, expected_cash_sda):
+    """Reconcile the current RPC native balance against verified transaction cash."""
+    return Decimal(str(latest_rpc_balance_sda)) - Decimal(str(expected_cash_sda))
+
+
+def native_cash_reconciliation_verified(latest_rpc_balance_sda, expected_cash_sda,
+                                        explorer_balance_matches):
+    """Prove BOT cash from latest RPC + transaction history, independently of index lag."""
+    return (
+        explorer_balance_matches is True
+        and abs(native_cash_reconciliation_delta(
+            latest_rpc_balance_sda, expected_cash_sda
+        )) <= Decimal("0.00000001")
+    )
 
 
 def native_balance_index_state(indexed_raw, latest_raw, explorer_raw):
@@ -1088,7 +1127,8 @@ def main():
             "name":t.get("name"),"decimals":places,"quantity":str(q),"amount_raw":str(item.get("value","0"))})
     def price_one(h):
         try:
-            h.update(verify_token_balance(h["contract"],WALLET,h["amount_raw"],h["decimals"]))
+            h.update(apply_onchain_balance_proof(
+                h, verify_token_balance(h["contract"],WALLET,h["amount_raw"],h["decimals"])))
         except Exception as exc:
             h.update({"balance_verified":False,"decimals_verified":False,
                 "onchain_decimals":None,"onchain_balance_raw":None,
@@ -1277,11 +1317,14 @@ def main():
     expected=native_cash_expected(opening_native,opening_wsda,native_in,native_out,
         router_buy_spend,wsda_external_in,wsda_external_out,wsda_router_spend,
         all_proceeds,residual_wsda,wallet_fees)
-    # The transaction history is indexed by Blockscout. Reconcile it against
-    # the RPC balance at Blockscout's own balance-update block, not latest.
-    # Keep the latest RPC balance for the displayed wallet value and flag any
-    # difference as index lag so the snapshot cannot be marked current.
-    cash_delta=native_indexed_sda-expected
+    # Reconcile BOT cash against the current RPC balance, not the explorer's
+    # potentially lagging balance-index block. The index delta remains a separate
+    # FULL WALLET freshness signal; it must not invalidate independently verified
+    # native cash when latest RPC exactly matches the complete transaction ledger.
+    cash_delta=native_cash_reconciliation_delta(native_sda,expected)
+    native_balance_verified=native_cash_reconciliation_verified(
+        native_sda,expected,explorer_native_balance_matches
+    )
 
     # Compare, never substitute, the bot ledger with blockchain facts.
     ledger=None; ledger_error=None
@@ -1452,6 +1495,7 @@ def main():
             "native_balance_index_lag_sda":str(native_index_state["index_lag_sda"]),
             "native_balance_index_lag_detected":native_index_lag_detected,
             "explorer_native_balance_matches":explorer_native_balance_matches,
+            "native_balance_rpc_matches_expected":native_balance_verified,
             "cash_reconciliation_delta_sda":str(cash_delta)},
         "residual_wsda_sda":str(residual_wsda),"current_wallet_value_sda":str(wallet_value_partial),
         "current_wallet_value_complete":wallet_value_complete,"unpriced_assets":unpriced,
@@ -1472,6 +1516,7 @@ def main():
         "validation":{"all_pagination_exhausted":True,"detail_fetch_errors":errors,
             "log_fetch_errors":log_errors,
             "cash_reconciliation_zero":abs(cash_delta)<=Decimal("0.00000001"),
+            "native_balance_verified":native_balance_verified,
             "native_balance_index_verified":explorer_native_balance_matches,
             "native_balance_index_lag_zero":not native_index_lag_detected,
             "native_balance_index_block":native_index_block,
@@ -1515,8 +1560,7 @@ def main():
                         if x.get("value_sda") is not None),Decimal(0))
     bot_portfolio_value=native_sda+wsda_value_for_portfolio+bot_open_value
     bot_portfolio_complete=(bot_open_complete and wsda_balance_verified
-                            and not native_index_lag_detected and explorer_native_balance_matches
-                            and abs(cash_delta)<=Decimal("0.00000001"))
+                            and native_balance_verified)
     bot_unmatched=[x for x in unmatched if str(x.get("contract") or "").lower() in bot_buy_contracts
                    and (str(x.get("token") or "").upper()!="PINE"
                         or verified_bot_sell_contracts.get(str(x.get("sell_tx") or "").lower()) == str(x.get("contract") or "").lower())]
@@ -1524,7 +1568,6 @@ def main():
     if errors: bot_blockers.extend(sorted(errors))
     if log_errors: bot_blockers.extend(sorted(log_errors))
     if abs(cash_delta)>Decimal("0.00000001"): bot_blockers.append("NATIVE_CASH_RECONCILIATION_DELTA")
-    if native_index_lag_detected: bot_blockers.append("NATIVE_BALANCE_INDEX_LAG")
     if not explorer_native_balance_matches: bot_blockers.append("EXPLORER_NATIVE_BALANCE_MISMATCH")
     bot_blockers.extend(x["sell_tx"] for x in bot_unmatched)
     bot_unmatched_transfer_outs=[x for x in unmatched_transfer_outs if x["contract"] in bot_buy_contracts]
@@ -1545,8 +1588,8 @@ def main():
     excluded_external_sells=[x for x in unmatched if x not in bot_unmatched]
     bot_wallet_balances_verified=verify_bot_wallet_balances(
         holdmap,bot_open_positions,bot_active_contracts)
-    bot_portfolio_lower_bound=bool(wsda_balance_verified and bot_wallet_balances_verified
-                                   and not bot_blockers)
+    bot_portfolio_lower_bound=bool(native_balance_verified and wsda_balance_verified
+                                   and bot_wallet_balances_verified and not bot_blockers)
     bot_state={"schema_version":1,"generated_at":evidence["meta"]["retrieved_at"],
         "wallet":WALLET,"chain_id":CHAIN,"source":"blockchain_raw.json / confirmed router transactions / FIFO",
         "raw_evidence_sha256":raw_sha,"blockchain_range":report["blockchain_range"],
@@ -1598,7 +1641,7 @@ def main():
             "native_balance_index_block":native_index_block,
             "ledger_loaded":ledger is not None,
             "open_positions_valued":bot_open_complete,
-            "native_balance_verified":explorer_native_balance_matches and not native_index_lag_detected,
+            "native_balance_verified":native_balance_verified,
             "wallet_value_complete":wallet_value_complete,
             "wallet_balances_verified":all(x.get("balance_verified") is True and x.get("decimals_verified") is True for x in priced),
             "bot_wallet_balances_verified":bot_wallet_balances_verified,
@@ -1610,7 +1653,7 @@ def main():
             "dust_threshold_token_quantity":str(DUST_TOKEN_QUANTITY),
             "external_receipts":"excluded from BOT performance without verified router BUY cost basis",
             "wallet_value":"native SDA + WSDA + full-balance executable SELL quotes for all verified token balances; external assets included separately",
-            "bot_portfolio_value":"native SDA + WSDA + pro-rata full-balance SELL quotes for verified BOT open positions"}}
+            "bot_portfolio_value":"latest RPC native SDA reconciled to transaction cash + WSDA + pro-rata full-balance SELL quotes for verified BOT open positions; explorer balance-index lag remains a separate FULL WALLET freshness signal"}}
     report["bot_reconciliation_status"]=bot_state["bot_reconciliation_status"]
     report["bot_unresolved_transactions"]=bot_blockers
     report["bot_buy_transactions"]=bot_buy_records

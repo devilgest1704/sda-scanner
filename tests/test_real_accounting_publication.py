@@ -4,6 +4,7 @@ from datetime import datetime, timedelta, timezone
 import pytest
 
 import real_accounting_health
+import real_wallet_reconciliation
 from scripts import publish_real_accounting as publication
 
 
@@ -32,6 +33,80 @@ def paths(monkeypatch, tmp_path):
     monkeypatch.setattr(publication, "HEALTH", tmp_path / "health.json")
     publication.SNAPSHOT.write_text('{"last":"verified"}\n', encoding="utf-8")
     return evidence
+
+
+def test_bot_snapshot_health_accepts_index_lag_when_latest_rpc_cash_is_verified():
+    candidate = _candidate()
+    now = datetime.now(timezone.utc)
+    candidate["wallet"] = "0xwallet"
+    candidate["chain_id"] = 97453
+    candidate["pagination_exhausted"] = True
+    candidate["bot_unresolved_transactions"] = []
+    candidate["validation"].update({
+        "all_pagination_exhausted": True,
+        "router_evidence_verified": True,
+        "ledger_loaded": True,
+        "native_balance_verified": True,
+        "bot_wallet_balances_verified": True,
+        "unmatched_sell_count": 0,
+        "native_balance_index_verified": True,
+        "native_balance_index_lag_zero": False,
+    })
+    health = {
+        "schema_version": 1,
+        "status": "COMPLETE",
+        "bot_reconciliation_status": "COMPLETE",
+        "full_wallet_reconciliation_status": "INCOMPLETE",
+        "snapshot_sha256": real_accounting_health.snapshot_digest(candidate),
+        "snapshot_generated_at": candidate["generated_at"],
+        "last_verified_generated_at": candidate["generated_at"],
+        "last_verified_block": 123456,
+        "updated_at": now.isoformat(),
+    }
+    assert real_wallet_reconciliation.snapshot_health(candidate, now=now)[0] is True
+    assert real_accounting_health.sync_health(
+        candidate, health, now, max_age=20 * 60
+    )[0] is True
+
+
+def test_bot_snapshot_remains_fresh_when_full_wallet_rebuild_finishes_incomplete():
+    snapshot = _candidate()
+    now = datetime.now(timezone.utc)
+    health = {
+        "schema_version": 1,
+        "status": "DEGRADED",
+        "bot_reconciliation_status": "COMPLETE",
+        "full_wallet_reconciliation_status": "INCOMPLETE",
+        "wallet_value_complete": False,
+        "latest_rebuild_status": "COMPLETE",
+        "latest_rebuild_unresolved_transactions": [],
+        "snapshot_sha256": real_accounting_health.snapshot_digest(snapshot),
+        "snapshot_generated_at": snapshot["generated_at"],
+        "last_verified_generated_at": snapshot["generated_at"],
+        "last_verified_block": snapshot["blockchain_range"]["latest_block"],
+        "updated_at": now.isoformat(),
+    }
+    assert real_accounting_health.sync_health(snapshot, health, now, 1200) == (True, None)
+
+
+def test_verified_wallet_balances_remain_fresh_when_only_valuation_is_partial():
+    snapshot = _candidate()
+    now = datetime.now(timezone.utc)
+    health = {
+        "schema_version": 1,
+        "status": "DEGRADED",
+        "bot_reconciliation_status": "COMPLETE",
+        "full_wallet_reconciliation_status": "COMPLETE",
+        "wallet_value_complete": False,
+        "latest_rebuild_status": "COMPLETE",
+        "latest_rebuild_unresolved_transactions": [],
+        "snapshot_sha256": real_accounting_health.snapshot_digest(snapshot),
+        "snapshot_generated_at": snapshot["generated_at"],
+        "last_verified_generated_at": snapshot["generated_at"],
+        "last_verified_block": snapshot["blockchain_range"]["latest_block"],
+        "updated_at": now.isoformat(),
+    }
+    assert real_accounting_health.sync_health(snapshot, health, now, 1200) == (True, None)
 
 
 @pytest.mark.parametrize("failure", ["start", "failure", "missing", "incomplete", "logs"])
@@ -356,4 +431,6 @@ def test_last_verified_snapshot_remains_valid_during_new_rebuild(paths):
     assert not real_accounting_health.sync_health(snapshot, wrong_verified_time, now, 1200)[0]
 
     failed_rebuild = {**health, "latest_rebuild_status": "FAILED"}
-    assert not real_accounting_health.sync_health(snapshot, failed_rebuild, now, 1200)[0]
+    # A failed new attempt does not invalidate the last verified snapshot while
+    # its own digest, bot ledger and 20-minute freshness window remain valid.
+    assert real_accounting_health.sync_health(snapshot, failed_rebuild, now, 1200) == (True, None)

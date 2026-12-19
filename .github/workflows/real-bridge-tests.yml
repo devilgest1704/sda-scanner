@@ -205,17 +205,41 @@ jobs:
         run: |
           python - <<'PY'
           import json
-          from pathlib import Path
           from types import SimpleNamespace
+          import requests
           import real_bot_menu as rb
           import real_bot_views as views
+          import telegram_home
 
-          accounting=json.loads(Path("real_accounting_state.json").read_text(encoding="utf-8"))
-          runtime=json.loads(Path("real_trade_state.json").read_text(encoding="utf-8"))
-          metadata=json.loads(Path("token_metadata.json").read_text(encoding="utf-8"))
+          def main_json(name):
+              response=requests.get(
+                  f"https://raw.githubusercontent.com/devilgest1704/sda-scanner/main/{name}",
+                  timeout=20)
+              response.raise_for_status()
+              return response.json()
+
+          # Fetch live production state from main; the PR merge base can lag the
+          # continuously published worker/accounting snapshots.
+          accounting=main_json("real_accounting_state.json")
+          runtime=main_json("real_trade_state.json")
+          metadata=main_json("token_metadata.json")
+          worker=main_json("real_worker_status.json")
+          sell_trace=main_json("real_sell_cycle_trace.json")
+          market_source=main_json("market_source_state.json")
+          market_analysis=main_json("market_analysis.json")
+          buy_signal=main_json("real_buy_signal_state.json")
+          whale_state=main_json("whale_state.json")
+          whale_data=main_json("whale_data.json")
+          accounting_health=main_json("real_accounting_sync_health.json")
           files={"real_accounting_state.json":accounting,"real_trade_state.json":runtime,
-                 "token_metadata.json":metadata}
-          rb._load_worker_status=lambda _dashboard: {"enabled": True, "dry_run": False}
+                 "token_metadata.json":metadata,"real_sell_cycle_trace.json":sell_trace,
+                 "market_source_state.json":market_source,"market_analysis.json":market_analysis,
+                 "real_buy_signal_state.json":buy_signal,"whale_state.json":whale_state,
+                 "whale_data.json":whale_data,
+                 "real_accounting_sync_health.json":accounting_health}
+          # Render against the actual pinned worker and latest SELL proof, not a
+          # synthetic minimal worker that necessarily makes capacity UNVERIFIED.
+          rb._load_worker_status=lambda _dashboard: worker
           rb._status=lambda _worker: "🟢 LIVE"
           dashboard=SimpleNamespace(load=lambda path, default: files.get(path,default))
           views.clear_cache()
@@ -226,10 +250,16 @@ jobs:
           runtime_tokens={str(t).lower() for t,p in (runtime.get("positions") or {}).items()
                           if isinstance(p,dict) and float(p.get("remaining_quantity") or p.get("token_amount_raw") or 0)>0
                           and not views._runtime_dust(t,p,metadata)}
-          assert {str(p["token"]).lower() for p in data["positions"]} == accounting_tokens
-          missing_runtime_tokens=accounting_tokens-runtime_tokens
-          assert all(p["source"]=="MANUAL" for p in data["positions"]
-                     if str(p["token"]).lower() in missing_runtime_tokens)
+          displayed_tokens={str(p["token"]).lower() for p in data["positions"]}
+          if data.get("sell_positions_verified"):
+              # Only a fresh SELL-cycle proof filters the displayed set to current runtime tokens.
+              assert displayed_tokens == runtime_tokens
+          else:
+              # Accounting-verified positions remain the display source until SELL proof is fresh.
+              assert displayed_tokens == accounting_tokens
+              missing_runtime_tokens=accounting_tokens-runtime_tokens
+              assert all(p["source"]=="MANUAL" for p in data["positions"]
+                         if str(p["token"]).lower() in missing_runtime_tokens)
           runtime_buy_txs={str(trade.get("tx") or trade.get("tx_hash") or "").lower()
                            for trade in runtime.get("trades") or []
                            if isinstance(trade,dict)
@@ -259,4 +289,9 @@ jobs:
               text,_=views.render_view(dashboard,view,refresh=(view=="main"))
               print(f"===== REAL {view.upper()} =====")
               print(text)
+          print("===== TELEGRAM HOME =====")
+          home_model=telegram_home.presentation_model(dashboard)
+          print("TELEGRAM HOME REAL CAPACITY:",home_model.get("real"))
+          print("TELEGRAM HOME BUY STATE:",home_model.get("buy_status"),home_model.get("buy_reason"))
+          print(telegram_home.real_trading_text(home_model))
           PY

@@ -723,7 +723,7 @@ def _build_dashboard_data(dashboard):
     sell_positions_verified,_sell_positions_count,_sell_position_reason=(
         wallet_reconciliation.verified_sell_position_count(
             runtime_state if isinstance(runtime_state,dict) else {},worker,sell_trace,
-            datetime.now(timezone.utc),max_age=5*60))
+            datetime.now(timezone.utc),max_age=12*60))
     if sell_positions_verified:
         runtime_tokens={str(token).lower() for token,item in runtime_positions.items()
                         if isinstance(item,dict)
@@ -760,8 +760,11 @@ def _build_dashboard_data(dashboard):
                                   and math.isfinite(capacity_native) and capacity_native>=0)
         except (OSError,RuntimeError,TypeError,ValueError):
             capacity_native=None
-    worker_sync_status=str((worker or {}).get("syncStatus") or "").upper()
-    worker_sync_error=str((worker or {}).get("lastSyncError") or "")
+    worker_sync_status=str((worker or {}).get("botWalletSyncStatus")
+                            or (worker or {}).get("syncStatus") or "").upper()
+    worker_sync_error=str((worker or {}).get("botWalletSyncError")
+                          if (worker or {}).get("botWalletSyncStatus")
+                          else (worker or {}).get("lastSyncError") or "")
     allowed_degraded_errors={
         "FULL_WALLET_BALANCE_VERIFICATION_INCOMPLETE",
     }
@@ -773,9 +776,13 @@ def _build_dashboard_data(dashboard):
         or (worker_sync_status=="DEGRADED" and worker_sync_error in allowed_degraded_errors)
         or (worker_sync_status=="STALE" and stale_age.isdigit()
          and int(stale_age)<=wallet_reconciliation.MAX_SNAPSHOT_AGE_SECONDS))
-    profile_ok=bool(
-        capacity_max_positions==cfg.MAX_OPEN_POSITIONS
-        and abs(capacity_cap_sda-cfg.TRADING_WALLET_CAPITAL_SDA)<1e-9
+    capacity_expansion_enabled=(worker or {}).get("real_capacity_expansion_enabled") is True
+    expected_max_positions=(cfg.REAL_CAPACITY_TARGET_MAX_POSITIONS if capacity_expansion_enabled
+                            else cfg.MAX_OPEN_POSITIONS)
+    expected_capital_cap=(cfg.REAL_CAPACITY_TARGET_CAPITAL_SDA if capacity_expansion_enabled
+                          else cfg.TRADING_WALLET_CAPITAL_SDA)
+    profile_ok=bool(capacity_max_positions==expected_max_positions
+        and abs(capacity_cap_sda-expected_capital_cap)<1e-9
         and abs(capacity_buy_sda-cfg.position_sda())<1e-9)
     capacity_verified=bool(sell_positions_verified and sync_admission_ok and profile_ok
                             and live_native_verified and deployed_open_sda is not None
@@ -1385,11 +1392,20 @@ def accounting_status_lines(data):
     health=data.get("accounting_health_status") or ("COMPLETE" if data.get("accounting_current") else "DEGRADED")
     snapshot_sync=("FRESH" if data.get("accounting_current") and data.get("accounting_verified") else
                    "STALE" if data.get("accounting_verified") else "INCOMPLETE")
-    worker_sync=str((data.get("worker") or {}).get("syncStatus") or "").upper()
-    if worker_sync == "FRESH":
-        sync = ("FRESH" if _worker_timestamp_fresh(
-            (data.get("worker") or {}).get("lastSuccessfulWalletSync"), WALLET_SYNC_MAX_AGE_SECONDS
-        ) else "STALE")
+    worker_data=data.get("worker") or {}
+    worker_sync=str(worker_data.get("syncStatus") or "").upper()
+    bot_sync_status=str(worker_data.get("botWalletSyncStatus") or worker_sync).upper()
+    bot_sync_error=str(worker_data.get("botWalletSyncError")
+                       if worker_data.get("botWalletSyncStatus") else worker_data.get("lastSyncError") or "")
+    bot_sync_healthy=(bot_sync_status=="FRESH"
+        or (bot_sync_status=="DEGRADED"
+            and bot_sync_error=="FULL_WALLET_BALANCE_VERIFICATION_INCOMPLETE"
+            and worker_data.get("lastSuccessfulBotWalletSync")))
+    bot_sync_stamp=(worker_data.get("lastSuccessfulBotWalletSync")
+                    if bot_sync_healthy else worker_data.get("lastSuccessfulWalletSync"))
+    if bot_sync_healthy:
+        sync=("FRESH" if _worker_timestamp_fresh(bot_sync_stamp,WALLET_SYNC_MAX_AGE_SECONDS)
+              else "STALE")
     elif worker_sync == "STALE":
         sync = "STALE"
     elif worker_sync == "DEGRADED":

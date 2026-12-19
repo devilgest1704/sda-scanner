@@ -190,9 +190,10 @@ def _capacity(real, sync_health=None, accounting_snapshot=None, worker_status=No
     # Offline callers without worker/snapshot arguments retain the old,
     # stricter snapshot gate. The production scanner always supplies both.
     if accounting_snapshot is None and worker_status is None:
-        if str(real.get("syncStatus") or "").upper() != "FRESH":
+        bot_sync_status=str(real.get("botWalletSyncStatus") or real.get("syncStatus") or "").upper()
+        if bot_sync_status != "FRESH":
             return False,"REAL_WALLET_SYNC_NOT_FRESH",None
-        synced=stamp(real.get("lastSuccessfulWalletSync"))
+        synced=stamp(real.get("lastSuccessfulBotWalletSync") or real.get("lastSuccessfulWalletSync"))
         if synced is None or not 0 <= (now()-synced).total_seconds() <= wallet_reconciliation.MAX_SNAPSHOT_AGE_SECONDS:
             return False,"REAL_WALLET_SYNC_STALE",None
         healthy,reason=real_accounting_health.sync_status(
@@ -220,18 +221,16 @@ def _capacity(real, sync_health=None, accounting_snapshot=None, worker_status=No
         return False,"REAL_WORKER_STATUS_UNAVAILABLE",None
     trace=real_trader.load_json("real_sell_cycle_trace.json",{})
     sell_ok,sell_count,sell_reason=wallet_reconciliation.verified_sell_position_count(
-        real,worker_status,trace,now(),max_age=5*60)
+        real,worker_status,trace,now(),max_age=12*60)
     if not sell_ok:
         return False,"REAL_SELL_COVERAGE_UNVERIFIED:"+str(sell_reason),None
     if sell_count!=len(positions):
         return False,"REAL_POSITION_COUNT_MISMATCH",None
-    sync_status=str(worker_status.get("syncStatus") or "").upper()
-    last_sync_error=str(worker_status.get("lastSyncError") or "")
+    sync_status=str(worker_status.get("botWalletSyncStatus") or worker_status.get("syncStatus") or "").upper()
+    last_sync_error=str(worker_status.get("botWalletSyncError")
+                        if worker_status.get("botWalletSyncStatus") else worker_status.get("lastSyncError") or "")
     if sync_status=="DEGRADED":
-        allowed_errors={
-            "FULL_WALLET_BALANCE_VERIFICATION_INCOMPLETE",
-        }
-        if last_sync_error not in allowed_errors:
+        if last_sync_error!="FULL_WALLET_BALANCE_VERIFICATION_INCOMPLETE":
             return False,"REAL_WALLET_SYNC_DEGRADED",None
     elif sync_status=="STALE":
         prefix="stale blockchain snapshot ("
@@ -247,8 +246,11 @@ def _capacity(real, sync_health=None, accounting_snapshot=None, worker_status=No
         worker_buy=Decimal(str(worker_status.get("real_buy_size_sda")))
     except (TypeError,ValueError,ArithmeticError):
         return False,"REAL_CAPACITY_PROFILE_UNVERIFIED",None
-    if (worker_max!=cfg.MAX_OPEN_POSITIONS
-            or worker_cap!=Decimal(str(cfg.TRADING_WALLET_CAPITAL_SDA))
+    expansion_enabled=worker_status.get("real_capacity_expansion_enabled") is True
+    expected_max=(cfg.REAL_CAPACITY_TARGET_MAX_POSITIONS if expansion_enabled else cfg.MAX_OPEN_POSITIONS)
+    expected_cap=(cfg.REAL_CAPACITY_TARGET_CAPITAL_SDA if expansion_enabled else cfg.TRADING_WALLET_CAPITAL_SDA)
+    if (worker_max!=expected_max
+            or worker_cap!=Decimal(str(expected_cap))
             or worker_buy!=Decimal(str(cfg.position_sda()))):
         return False,"REAL_CAPACITY_PROFILE_MISMATCH",None
     count=sell_count+len(pending)

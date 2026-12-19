@@ -105,11 +105,13 @@ def bot_admission_health(snapshot, health, worker, now=None, max_age=MAX_SNAPSHO
         return False, "BOT_SYNC_INVALID:" + str(reason)
     if not real_accounting_health.worker_ready(worker, now, max_age=15 * 60):
         return False, "REAL_WORKER_NOT_APPROVED_OR_FRESH"
-    sync_status = str(worker.get("syncStatus") or "").upper()
+    sync_status = str(worker.get("botWalletSyncStatus") or worker.get("syncStatus") or "").upper()
+    sync_error = (worker.get("botWalletSyncError") if worker.get("botWalletSyncStatus")
+                  else worker.get("lastSyncError"))
     if sync_status == "DEGRADED":
-        # The sole tolerated degradation is the independently incomplete FULL
-        # WALLET balance/valuation scope. Any BOT or generic sync failure blocks.
-        if (worker.get("lastSyncError") != "FULL_WALLET_BALANCE_VERIFICATION_INCOMPLETE"
+        # Legacy workers may only expose aggregate syncStatus. Accept its known
+        # FULL WALLET-only degradation, never a BOT-scope balance/evidence error.
+        if (sync_error != "FULL_WALLET_BALANCE_VERIFICATION_INCOMPLETE"
                 or health.get("full_wallet_reconciliation_status") != "INCOMPLETE"
                 or health.get("bot_reconciliation_status") != "COMPLETE"):
             return False, "REAL_BOT_SYNC_DEGRADED"
@@ -203,8 +205,13 @@ def bot_positions_match_snapshot(real_state, snapshot):
     return True, None
 
 
-def verified_sell_position_count(real_state, worker, trace, now=None, max_age=5 * 60):
-    """Verify the current open-position count from fresh, complete SELL-first evidence."""
+def verified_sell_position_count(real_state, worker, trace, now=None, max_age=12 * 60):
+    """Verify fresh SELL-first evidence within the live worker-cycle bound.
+
+    Observed complete scanner cycles take roughly 6–8 minutes because of
+    external data-source waits. Twelve minutes accommodates that bounded cycle
+    while remaining stricter than the worker's 15-minute liveness limit.
+    """
     now = now or datetime.now(UTC)
     if not real_accounting_health.worker_ready(worker, now, max_age=15 * 60):
         return False, 0, "REAL_WORKER_NOT_APPROVED_OR_FRESH"
@@ -625,21 +632,43 @@ def reconcile_manual_buys(real_trader, *, snapshot_path=None,
             # BOT valuation is reported independently and cannot make verified
             # balances stale merely because an executable price is unavailable.
             bot_valuation_complete = snapshot.get("bot_portfolio_value_complete") is True
+            # REAL BUY/SELL admission consumes the BOT-owned scope. An unrelated
+            # external wallet token mismatch must remain visible as FULL WALLET
+            # degradation, but must not stale a fully verified BOT checkpoint.
             if skipped:
-                sync_error = "; ".join(item["reason"] for item in skipped)
-            elif not full_wallet_balances_verified:
-                sync_error = "FULL_WALLET_BALANCE_VERIFICATION_INCOMPLETE"
+                bot_sync_error = "; ".join(item["reason"] for item in skipped)
+                full_wallet_sync_error = bot_sync_error
+            elif not bot_wallet_balances_verified:
+                bot_sync_error = "BOT_WALLET_BALANCE_VERIFICATION_INCOMPLETE"
+                full_wallet_sync_error = "BOT_WALLET_BALANCE_VERIFICATION_INCOMPLETE"
             else:
-                sync_error = None
-            sync_status = ("FRESH" if not skipped and full_wallet_balances_verified
-                           else "DEGRADED")
+                bot_sync_error = None
+                full_wallet_sync_error = (None if full_wallet_balances_verified
+                    else "FULL_WALLET_BALANCE_VERIFICATION_INCOMPLETE")
+            bot_sync_status = ("FRESH" if not skipped and bot_wallet_balances_verified
+                               else "DEGRADED")
+            full_wallet_sync_status = ("FRESH" if full_wallet_balances_verified and not skipped
+                                       else "DEGRADED")
+            # Legacy syncStatus remains the aggregate FULL WALLET result. Trading
+            # admission consumes the independent BOT scope and its own checkpoint.
+            sync_status = ("FRESH" if bot_sync_status == "FRESH"
+                           and full_wallet_sync_status == "FRESH" else "DEGRADED")
+            sync_error = full_wallet_sync_error or bot_sync_error
             state["syncStatus"] = sync_status
             state["lastSyncError"] = sync_error
+            state["botWalletSyncStatus"] = bot_sync_status
+            state["botWalletSyncError"] = bot_sync_error
+            state["fullWalletSyncStatus"] = full_wallet_sync_status
+            state["fullWalletSyncError"] = full_wallet_sync_error
             state["lastSyncValuationStatus"] = "COMPLETE" if bot_valuation_complete else "PARTIAL"
             state["walletSyncSource"] = snapshot_source
             real_trader.save_state(state)
-            return {"ok": sync_status == "FRESH", "syncStatus": state["syncStatus"],
+            return {"ok": bot_sync_status == "FRESH", "syncStatus": state["syncStatus"],
                     "syncError": state["lastSyncError"],
+                    "botWalletSyncStatus": bot_sync_status,
+                    "botWalletSyncError": bot_sync_error,
+                    "fullWalletSyncStatus": full_wallet_sync_status,
+                    "fullWalletSyncError": full_wallet_sync_error,
                     "valuationStatus": state["lastSyncValuationStatus"],
                     "lastSyncAttemptAt": attempted,
                     "lastSuccessfulWalletSync": state.get("lastSuccessfulWalletSync"),

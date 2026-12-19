@@ -321,6 +321,17 @@ def write_status(cwd=None, output=STATUS_FILE):
     status["ledgerUpdatedAt"] = wallet_sync.get("ledgerUpdatedAt") or ledger.get("ledgerUpdatedAt") or ledger.get("updated_at")
     status["lastSyncError"] = wallet_sync.get("lastSyncError") or ledger.get("lastSyncError")
     status["syncStatus"] = wallet_sync.get("syncStatus") or ledger.get("syncStatus") or "UNKNOWN"
+    status["botWalletSyncStatus"] = (wallet_sync.get("botWalletSyncStatus")
+                                      or ledger.get("botWalletSyncStatus")
+                                      or status["syncStatus"])
+    status["botWalletSyncError"] = (wallet_sync.get("botWalletSyncError")
+                                     if "botWalletSyncStatus" in wallet_sync
+                                     else ledger.get("botWalletSyncError"))
+    status["fullWalletSyncStatus"] = (wallet_sync.get("fullWalletSyncStatus")
+                                       or ledger.get("fullWalletSyncStatus")
+                                       or status["syncStatus"])
+    status["fullWalletSyncError"] = (wallet_sync.get("fullWalletSyncError")
+                                      or ledger.get("fullWalletSyncError"))
     whale = _read_json(root, "whale_state.json")
     market_data = _read_json(root, "market_data.json")
     market_source = _read_json(root, "market_source_state.json")

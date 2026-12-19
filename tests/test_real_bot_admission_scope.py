@@ -222,7 +222,7 @@ def test_live_sell_coverage_rejects_runtime_position_mismatch():
 
 def test_live_sell_coverage_rejects_stale_cycle():
     _, _, worker, runtime, _ = _evidence()
-    old = datetime.now(UTC) - timedelta(minutes=10)
+    old = datetime.now(UTC) - timedelta(minutes=13)
     trace = _sell_trace(worker, runtime, old)
     # Keep worker liveness fresh so this test isolates stale SELL-cycle evidence.
     worker["lastWorkerHeartbeat"] = datetime.now(UTC).isoformat()

@@ -18,6 +18,8 @@ from scripts.rebuild_real_accounting import (
     consume_fifo_lots,
     router_buy_calldata_matches,
     native_cash_expected,
+    native_cash_reconciliation_delta,
+    native_cash_reconciliation_verified,
     native_balance_index_state,
     wsda_sell_proceeds,
     wsda_external_in_for_transaction,
@@ -25,6 +27,32 @@ from scripts.rebuild_real_accounting import (
     is_user_confirmed_zero_value,
 )
 
+
+
+def test_native_cash_uses_latest_rpc_balance_while_index_lag_remains_separate():
+    indexed = Decimal("276.560826090054999081")
+    latest = Decimal("276.452531573728801913")
+    expected = latest
+    index_state = native_balance_index_state(
+        int(indexed * Decimal(10**18)),
+        int(latest * Decimal(10**18)),
+        int(indexed * Decimal(10**18)),
+    )
+    assert index_state["index_lag_detected"] is True
+    assert index_state["explorer_balance_matches"] is True
+    assert native_cash_reconciliation_delta(latest, expected) == Decimal("0")
+    assert native_cash_reconciliation_verified(latest, expected, True) is True
+    assert native_cash_reconciliation_verified(latest, expected + Decimal("0.01"), True) is False
+    assert native_cash_reconciliation_verified(latest, expected, False) is False
+
+
+def test_native_cash_reconciliation_does_not_use_lagging_index_balance():
+    indexed = Decimal("276.560826090054999081")
+    latest = Decimal("276.452531573728801913")
+    expected = latest
+    delta = native_cash_reconciliation_delta(latest, expected)
+    assert delta == Decimal("0")
+    assert abs(indexed - expected) > Decimal("0.00000001")
 
 
 def test_user_confirmed_external_assets_are_zero_value_without_masking_integrity_failures():
@@ -230,9 +258,9 @@ def test_wallet_asset_valuations_distinguish_verified_external_and_unpriced():
 
 
 @pytest.mark.parametrize("onchain_decimals,onchain_balance,expected", [
-    (18, 123456, (True, True)),
-    (6, 123456, (False, True)),
-    (18, 123455, (True, False)),
+    (18, 123456, (True, True, True)),
+    (6, 123456, (False, True, True)),
+    (18, 123455, (True, True, False)),
 ])
 def test_token_balance_and_decimals_are_verified_against_rpc(monkeypatch, onchain_decimals, onchain_balance, expected):
     calls=[]
@@ -244,10 +272,29 @@ def test_token_balance_and_decimals_are_verified_against_rpc(monkeypatch, onchai
     monkeypatch.setattr(accounting,"rpc",fake_rpc)
     result=accounting.verify_token_balance(
         "0x"+"1"*40,"0x"+"2"*40,"123456",18)
-    assert (result["decimals_verified"],result["balance_verified"])==expected
+    assert (result["decimals_verified"],result["balance_verified"],
+            result["explorer_balance_matches"])==expected
+    if not expected[2]:
+        assert result["integrity_error"]=="EXPLORER_BALANCE_INDEX_MISMATCH"
     assert len(calls)==2
     assert calls[0][1][0]["data"]=="0x313ce567"
     assert calls[1][1][0]["data"]=="0x70a08231"+"0"*24+"2"*40
+
+
+def test_explorer_balance_mismatch_uses_canonical_rpc_quantity(monkeypatch):
+    monkeypatch.setattr(accounting, "rpc", lambda method, params:
+        hex(18) if params[0]["data"] == "0x313ce567" else hex(10**18))
+    holding = {"contract": "0x" + "1" * 40, "symbol": "SPAM",
+               "quantity": "1000000", "amount_raw": str(10**24), "decimals": 18}
+    proof = accounting.verify_token_balance(
+        holding["contract"], "0x" + "2" * 40, holding["amount_raw"], holding["decimals"])
+    result = accounting.apply_onchain_balance_proof(holding, proof)
+    assert result["balance_verified"] is True
+    assert result["explorer_balance_matches"] is False
+    assert result["explorer_quantity"] == "1000000"
+    assert result["quantity"] == "1"
+    assert result["amount_raw"] == str(10**18)
+    assert result["decimals"] == 18
 
 
 def test_wallet_asset_valuation_splits_bot_lots_from_external_surplus_quantity():

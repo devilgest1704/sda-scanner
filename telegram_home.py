@@ -19,6 +19,9 @@ from tools.timestamp_freshness import parse_utc_timestamp, age_seconds
 SCANNER_LIMIT = 5
 # Same freshness window the shared signal engine applies to entry data.
 SCANNER_STALE_SECONDS = float(v30_view.v30.MAX_ENTRY_DATA_AGE_SEC)
+# Market source status tolerates the observed 6–8 minute full scanner cycle.
+# BUY quote freshness remains on the stricter V30 entry-data threshold above.
+MARKET_STATUS_STALE_SECONDS = max(SCANNER_STALE_SECONDS, 7 * 60)
 STATUS_ICONS = {"READY": "🟢", "NO SIGNAL": "🟡", "BLOCKED": "🟡", "DATA STALE": "🟡",
                 "DATA UNAVAILABLE": "⚪", "UNVERIFIED": "⚪", "UNKNOWN": "⚪"}
 
@@ -107,9 +110,9 @@ def _counts(rows):
     return ready, watch
 
 
-def _scanner_stale(rows, now=None):
+def _scanner_stale(rows, now=None, max_age=SCANNER_STALE_SECONDS):
     age = age_seconds(rows.updated_at, now=now)
-    return age is None or age > SCANNER_STALE_SECONDS
+    return age is None or age > max_age
 
 
 def _sda(value):
@@ -145,7 +148,7 @@ def real_capacity(dashboard, portfolio_data=None):
     except Exception:
         trace={}
     sell_ok,sell_count,_sell_reason=wallet_reconciliation.verified_sell_position_count(
-        state,worker,trace,datetime.now(timezone.utc),max_age=5*60)
+        state,worker,trace,datetime.now(timezone.utc),max_age=12*60)
     if not sell_ok:
         return None
     positions=state.get("positions") or {}
@@ -157,11 +160,17 @@ def real_capacity(dashboard, portfolio_data=None):
         next_buy=Decimal(str(worker.get("real_buy_size_sda") or cfg.position_sda()))
     except (TypeError,ValueError,ArithmeticError):
         return None
-    profile_ok=bool(worker_max==cfg.MAX_OPEN_POSITIONS
-                    and cap==Decimal(str(cfg.TRADING_WALLET_CAPITAL_SDA))
+    expansion_enabled=worker.get("real_capacity_expansion_enabled") is True
+    expected_max=(cfg.REAL_CAPACITY_TARGET_MAX_POSITIONS if expansion_enabled
+                  else cfg.MAX_OPEN_POSITIONS)
+    expected_cap=(cfg.REAL_CAPACITY_TARGET_CAPITAL_SDA if expansion_enabled
+                  else cfg.TRADING_WALLET_CAPITAL_SDA)
+    profile_ok=bool(worker_max==expected_max
+                    and cap==Decimal(str(expected_cap))
                     and next_buy==Decimal(str(cfg.position_sda())))
-    sync_status=str(worker.get("syncStatus") or "").upper()
-    last_sync_error=str(worker.get("lastSyncError") or "")
+    sync_status=str(worker.get("botWalletSyncStatus") or worker.get("syncStatus") or "").upper()
+    last_sync_error=str(worker.get("botWalletSyncError")
+                        if worker.get("botWalletSyncStatus") else worker.get("lastSyncError") or "")
     allowed_degraded_errors={
         "FULL_WALLET_BALANCE_VERIFICATION_INCOMPLETE",
     }
@@ -169,9 +178,28 @@ def real_capacity(dashboard, portfolio_data=None):
     stale_suffix="s old)"
     stale_age=(last_sync_error[len(stale_prefix):-len(stale_suffix)]
                if last_sync_error.startswith(stale_prefix) and last_sync_error.endswith(stale_suffix) else "")
-    sync_ok=(sync_status=="FRESH"
-             or (sync_status=="DEGRADED" and last_sync_error in allowed_degraded_errors)
-             or (sync_status=="STALE" and stale_age.isdigit() and int(stale_age)<=wallet_reconciliation.MAX_SNAPSHOT_AGE_SECONDS))
+    accounting_snapshot=_safe_load(dashboard,"real_accounting_state.json",{})
+    accounting_health=_safe_load(dashboard,"real_accounting_sync_health.json",{})
+    has_accounting_evidence=(isinstance(accounting_snapshot,dict) and bool(accounting_snapshot)
+                             and isinstance(accounting_health,dict) and bool(accounting_health))
+    admission_evidence_ok=False
+    if has_accounting_evidence:
+        admission_evidence_ok,_=wallet_reconciliation.bot_admission_health(
+            accounting_snapshot,accounting_health,worker,datetime.now(timezone.utc))
+    bot_sync_stamp=(worker.get("lastSuccessfulBotWalletSync")
+                    or worker.get("lastSuccessfulWalletSync"))
+    bot_sync_age=age_seconds(bot_sync_stamp,now=datetime.now(timezone.utc))
+    bot_sync_fresh=(bot_sync_age is not None
+                    and 0<=bot_sync_age<=wallet_reconciliation.MAX_SNAPSHOT_AGE_SECONDS)
+    manual_sync_ok=bot_sync_fresh and (
+        sync_status=="FRESH"
+        or (sync_status=="DEGRADED" and last_sync_error in allowed_degraded_errors)
+        or (sync_status=="STALE" and stale_age.isdigit()
+            and int(stale_age)<=wallet_reconciliation.MAX_SNAPSHOT_AGE_SECONDS))
+    # Prefer the exact snapshot identity proof. If that proof is unavailable,
+    # a fresh direct RPC native-balance read plus a fresh SELL cycle can still
+    # verify capacity without blessing stale accounting valuation.
+    sync_ok=admission_evidence_ok or manual_sync_ok
     deployed_open=Decimal("0")
     pending_cost=Decimal("0")
     try:
@@ -193,13 +221,30 @@ def real_capacity(dashboard, portfolio_data=None):
         return None
     deployed=deployed_open+pending_cost
     native=None
-    try:
-        wallet=real_bot_views.real_trader.wallet_address()
-        native=Decimal(real_bot_views.real_trader.native_balance(wallet))/Decimal(10**18)
-        if not native.is_finite() or native<0:
+    native_source=None
+    snapshot_validation=(accounting_snapshot.get("validation")
+                         if isinstance(accounting_snapshot.get("validation"),dict) else {})
+    if admission_evidence_ok and all(snapshot_validation.get(key) is True for key in (
+            "native_balance_verified","native_balance_index_verified",
+            "native_balance_index_lag_zero","all_pagination_exhausted")):
+        try:
+            native=Decimal(str(accounting_snapshot.get("native_balance_sda")))
+            if native.is_finite() and native>=0:
+                native_source="VERIFIED_ACCOUNTING_SNAPSHOT"
+            else:
+                native=None
+        except (TypeError,ValueError,ArithmeticError):
             native=None
-    except (OSError,RuntimeError,TypeError,ValueError):
-        native=None
+    if native is None:
+        try:
+            wallet=real_bot_views.real_trader.wallet_address()
+            native=Decimal(real_bot_views.real_trader.native_balance(wallet))/Decimal(10**18)
+            if not native.is_finite() or native<0:
+                native=None
+            else:
+                native_source="LIVE_RPC"
+        except (OSError,RuntimeError,TypeError,ValueError):
+            native=None
     available=(max(Decimal("0"),min(cap-deployed,native))
                if native is not None else None)
     reserved_positions=sell_count+len(pending)
@@ -220,6 +265,7 @@ def real_capacity(dashboard, portfolio_data=None):
         "cap":float(cap),"deployed_open":float(deployed_open),"deployed":float(deployed),
         "available":float(available) if available is not None else None,
         "native_available":float(native) if native is not None else None,
+        "native_balance_source":native_source,
         "next_buy":float(next_buy),"held":_held_tokens(positions),
         "sync_status":worker.get("syncStatus"),"capacity_values_verified":capacity_values_verified,
         "admission_verified":admission_verified,
@@ -359,7 +405,8 @@ def _scanner_inputs(dashboard, portfolio_data=None):
     market_unavailable = (not isinstance(market_state, dict)
                           or market_health in unavailable_health
                           or worker_market_health in unavailable_health)
-    market_stale = (_scanner_stale(market_rows) or _scanner_stale(rows)
+    market_stale = (_scanner_stale(market_rows, max_age=MARKET_STATUS_STALE_SECONDS)
+                    or _scanner_stale(rows, max_age=MARKET_STATUS_STALE_SECONDS)
                     or market_health in degraded_health or worker_market_health in degraded_health)
     fresh_quotes = sum(
         1 for row in rows
@@ -462,14 +509,22 @@ def _scanner_inputs(dashboard, portfolio_data=None):
         admission = "UNVERIFIED"
         capacity_detail = "capacity evidence unavailable"
 
-    sync_stamp_value = worker.get("lastSuccessfulWalletSync")
+    bot_sync_status=str(worker.get("botWalletSyncStatus") or worker.get("syncStatus") or "").upper()
+    bot_sync_error=str(worker.get("botWalletSyncError")
+                       if worker.get("botWalletSyncStatus") else worker.get("lastSyncError") or "")
+    bot_sync_healthy=(bot_sync_status=="FRESH"
+        or (bot_sync_status=="DEGRADED"
+            and bot_sync_error=="FULL_WALLET_BALANCE_VERIFICATION_INCOMPLETE"
+            and worker.get("lastSuccessfulBotWalletSync")))
+    sync_stamp_value = (worker.get("lastSuccessfulBotWalletSync")
+                        if bot_sync_healthy else worker.get("lastSuccessfulWalletSync"))
     try:
         sync_stamp = datetime.fromisoformat(str(sync_stamp_value).replace("Z", "+00:00"))
         if sync_stamp.tzinfo is None:
             wallet_sync = "UNVERIFIED"
         else:
             sync_age = (datetime.now(timezone.utc) - sync_stamp.astimezone(timezone.utc)).total_seconds()
-            wallet_sync = ("FRESH" if worker.get("syncStatus") == "FRESH"
+            wallet_sync = ("FRESH" if bot_sync_healthy
                            and 0 <= sync_age <= wallet_reconciliation.MAX_SNAPSHOT_AGE_SECONDS
                            else "STALE")
     except (TypeError, ValueError):
@@ -521,7 +576,7 @@ def _scanner_inputs(dashboard, portfolio_data=None):
         "accounting_health_updated_at": ((portfolio_data or {}).get("accounting_sync_health", {}).get("updated_at")
                                          if isinstance(portfolio_data, dict) else sync_health.get("updated_at")),
         "worker_updated_at": worker.get("updated_at"),
-        "wallet_sync_at": worker.get("lastSuccessfulWalletSync"),
+        "wallet_sync_at": worker.get("lastSuccessfulBotWalletSync") or worker.get("lastSuccessfulWalletSync"),
         "market_updated_at": market_stamp,
         "whale_updated_at": whale_stamp,
         "signal_updated_at": signal_state.get("updated_at") if isinstance(signal_state, dict) else None,
@@ -598,9 +653,13 @@ def presentation_model(dashboard, data=None):
     count_verified = bool(real is not None and real.get("positions_verified", True) is True)
     positions_label = (f"{real['positions']}/{real['max_positions']} (verified)"
                        if count_verified else "UNVERIFIED")
+    # BOT accounting integrity is independent from FULL WALLET completeness
+    # and a concurrent read-only rebuild. Keep the verified BOT ledger green
+    # while the separate full-wallet/valuation diagnostics remain explicit.
     accounting_status = ("UNVERIFIED" if data.get("accounting_verified") is not True
                          else "VERIFIED" if data.get("accounting_current") is True
-                         and data.get("accounting_health_status") == "COMPLETE" else "DEGRADED")
+                         and data.get("accounting_bot_reconciliation_status") == "COMPLETE"
+                         else "DEGRADED")
     if data.get("indicative_snapshot_current") is True:
         valuation_status = ("COMPLETE" if data.get("indicative_full_wallet_complete") is True
                             else "PARTIAL")
