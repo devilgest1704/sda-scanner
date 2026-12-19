@@ -204,9 +204,15 @@ def real_capacity(dashboard, portfolio_data=None):
     available=(max(Decimal("0"),min(cap-deployed,native))
                if native is not None else None)
     reserved_positions=sell_count+len(pending)
-    admission_verified=bool(
-        profile_ok and sync_ok and native is not None and not pending
-        and reserved_positions<worker_max and available is not None and available>=next_buy)
+    admission_verified=bool(profile_ok and sync_ok and native is not None and not pending)
+    if reserved_positions>=worker_max:
+        admission_status="BLOCKED — POSITION LIMIT"
+    elif not admission_verified:
+        admission_status="UNVERIFIED"
+    elif available is None or available<next_buy:
+        admission_status="BLOCKED — CAPITAL LIMIT"
+    else:
+        admission_status="READY"
     return {
         "positions":sell_count,"positions_verified":True,
         "reserved_positions":reserved_positions,"pending":len(pending),
@@ -216,7 +222,7 @@ def real_capacity(dashboard, portfolio_data=None):
         "native_available":float(native) if native is not None else None,
         "next_buy":float(next_buy),"held":_held_tokens(positions),
         "sync_status":worker.get("syncStatus"),"admission_verified":admission_verified,
-        "position_evidence_source":"FRESH_SELL_CYCLE",
+        "admission_status":admission_status,"position_evidence_source":"FRESH_SELL_CYCLE",
     }
 
 def real_gate(real, token=None):
@@ -652,7 +658,7 @@ def real_trading_text(model, title="🤖 REAL TRADING"):
                        if real is not None and real.get("positions_verified") is True
                        else "UNVERIFIED")
     buy = model["buy_status"]
-    admission = ("READY" if real is not None and real.get("admission_verified") is True
+    admission = (real.get("admission_status") if real is not None
                  else buy if str(buy).startswith("BLOCKED") else "UNVERIFIED")
     sell_status = str(data.get("real_sell_status") or "UNVERIFIED").upper()
     sell = ("ACTIVE" if sell_status == "ACTIVE" else
