@@ -258,9 +258,9 @@ def test_wallet_asset_valuations_distinguish_verified_external_and_unpriced():
 
 
 @pytest.mark.parametrize("onchain_decimals,onchain_balance,expected", [
-    (18, 123456, (True, True)),
-    (6, 123456, (False, True)),
-    (18, 123455, (True, False)),
+    (18, 123456, (True, True, True)),
+    (6, 123456, (False, True, True)),
+    (18, 123455, (True, True, False)),
 ])
 def test_token_balance_and_decimals_are_verified_against_rpc(monkeypatch, onchain_decimals, onchain_balance, expected):
     calls=[]
@@ -272,7 +272,10 @@ def test_token_balance_and_decimals_are_verified_against_rpc(monkeypatch, onchai
     monkeypatch.setattr(accounting,"rpc",fake_rpc)
     result=accounting.verify_token_balance(
         "0x"+"1"*40,"0x"+"2"*40,"123456",18)
-    assert (result["decimals_verified"],result["balance_verified"])==expected
+    assert (result["decimals_verified"],result["balance_verified"],
+            result["explorer_balance_matches"])==expected
+    if not expected[2]:
+        assert result["integrity_error"]=="EXPLORER_BALANCE_INDEX_MISMATCH"
     assert len(calls)==2
     assert calls[0][1][0]["data"]=="0x313ce567"
     assert calls[1][1][0]["data"]=="0x70a08231"+"0"*24+"2"*40
