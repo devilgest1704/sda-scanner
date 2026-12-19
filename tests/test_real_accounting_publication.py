@@ -70,6 +70,26 @@ def test_bot_snapshot_health_accepts_index_lag_when_latest_rpc_cash_is_verified(
 
 
 @pytest.mark.parametrize("failure", ["start", "failure", "missing", "incomplete", "logs"])
+def test_verified_wallet_balances_remain_fresh_when_only_valuation_is_partial():
+    snapshot = _candidate()
+    now = datetime.now(timezone.utc)
+    health = {
+        "schema_version": 1,
+        "status": "DEGRADED",
+        "bot_reconciliation_status": "COMPLETE",
+        "full_wallet_reconciliation_status": "COMPLETE",
+        "wallet_value_complete": False,
+        "latest_rebuild_status": "COMPLETE",
+        "latest_rebuild_unresolved_transactions": [],
+        "snapshot_sha256": real_accounting_health.snapshot_digest(snapshot),
+        "snapshot_generated_at": snapshot["generated_at"],
+        "last_verified_generated_at": snapshot["generated_at"],
+        "last_verified_block": snapshot["blockchain_range"]["latest_block"],
+        "updated_at": now.isoformat(),
+    }
+    assert real_accounting_health.sync_health(snapshot, health, now, 1200) == (True, None)
+
+
 def test_incomplete_rebuild_never_replaces_snapshot(paths, failure):
     original = publication.SNAPSHOT.read_bytes()
     candidate = _candidate()
