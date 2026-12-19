@@ -619,3 +619,14 @@ def test_positions_remain_verified_from_live_sell_trace_when_bot_accounting_is_i
     assert real["max_positions"] == 15
     assert real["admission_verified"] is False
     assert real["native_available"] == 1000.0
+
+
+
+def test_stale_accounting_snapshot_does_not_block_fresh_sell_and_native_admission(env):
+    env.worker["syncStatus"] = "STALE"
+    env.worker["lastSyncError"] = "stale blockchain snapshot (1282s old)"
+    real = telegram_home.real_capacity(env.dashboard)
+    assert real is not None
+    assert real["positions_verified"] is True
+    assert real["admission_verified"] is True
+    assert real["available"] == 140.0
