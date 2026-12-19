@@ -397,13 +397,16 @@ def test_bot_portfolio_scope_excludes_manual_external_and_dust_wallet_assets(por
     extra=[
         {"contract":"0x"+"d"*40,"token":"MANUAL","quantity":"5","decimals":18,
          "category":"MANUAL","valuation_status":"VERIFIED","balance_verified":True,
-         "decimals_verified":True,"value_sda":"2.5"},
+         "decimals_verified":True,"value_sda":"2.5","spot_mark_price_sda":"0.5",
+         "spot_mark_value_sda":"2.5","spot_mark_timestamp":state["generated_at"]},
         {"contract":"0x"+"e"*40,"token":"AIRDROP","quantity":"1000","decimals":18,
          "category":"EXTERNAL","valuation_status":"VERIFIED","balance_verified":True,
-         "decimals_verified":True,"value_sda":"12.5"},
+         "decimals_verified":True,"value_sda":"12.5","spot_mark_price_sda":"0.0125",
+         "spot_mark_value_sda":"12.5","spot_mark_timestamp":state["generated_at"]},
         {"contract":"0x"+"f"*40,"token":"DUST","quantity":"0.0000000000001","decimals":18,
          "category":"DUST","valuation_status":"VERIFIED","balance_verified":True,
-         "decimals_verified":True,"value_sda":"0.0001"},
+         "decimals_verified":True,"value_sda":"0.0001","spot_mark_price_sda":"1000000000",
+         "spot_mark_value_sda":"0.0001","spot_mark_timestamp":state["generated_at"]},
     ]
     state["wallet_valuation"]["wallet_assets"].extend(extra)
     state["wallet_valuation"]["total_assets_count"]+=len(extra)
