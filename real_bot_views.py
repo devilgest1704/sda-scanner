@@ -1185,6 +1185,8 @@ def _portfolio_text(data):
         value,pnl=p.get("value_sda"),p.get("pnl_sda")
         if value is None:
             indicative=p.get("indicative_value_sda")
+            if indicative is None and not stale:
+                indicative=p.get("mark_value_sda")
             if indicative is not None:
                 mark_pnl_text=(f" • indicative PnL {p['mark_pnl_sda']:+.2f}"
                     if p.get("mark_pnl_sda") is not None and not stale else "")
