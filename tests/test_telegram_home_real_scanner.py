@@ -157,7 +157,12 @@ def test_degraded_wallet_sync_keeps_position_count_verified_but_admission_unveri
     # The accounting snapshot and BOT reconciliation are current; only the
     # broader wallet-sync health is degraded. This may verify held positions,
     # but must never authorize a REAL BUY.
-    env.worker = {**env.worker, "syncStatus": "DEGRADED"}
+    env.worker = {
+        **env.worker,
+        "syncStatus": "DEGRADED",
+        "lastSuccessfulWalletSync": (datetime.now(timezone.utc) - timedelta(hours=4)).isoformat(),
+        "lastSuccessfulBotWalletSync": datetime.now(timezone.utc).isoformat(),
+    }
     real = telegram_home.real_capacity(env.dashboard)
     assert real is not None
     assert real["positions"] == 8
