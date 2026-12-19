@@ -460,7 +460,9 @@ def test_trading_strategy_modules_unchanged_by_presentation():
 
 
 def test_stale_worker_heartbeat_blocks_buy_even_with_fresh_wallet_snapshot(env, monkeypatch):
-    env.worker["updated_at"] = (datetime.now(timezone.utc) - timedelta(minutes=20)).isoformat()
+    stale = (datetime.now(timezone.utc) - timedelta(minutes=20)).isoformat()
+    env.worker["updated_at"] = stale
+    env.worker["lastWorkerHeartbeat"] = stale
     _set_state(env, _state(count=8))
     rows = _rows(_row("XEN", "WATCH"))
     _set_signals(env, rows)
@@ -521,17 +523,18 @@ def test_partial_external_wallet_does_not_hide_bot_capacity(env, monkeypatch):
     assert "REAL BUY: 🟡 BLOCKED — POSITION LIMIT" in text
 
 
-def test_unverified_position_count_does_not_claim_position_limit(env, monkeypatch):
+def test_fresh_sell_coverage_verifies_position_limit_even_when_accounting_is_degraded(env, monkeypatch):
     _set_state(env, _state(count=10, cost=1))
     env.files["real_accounting_sync_health.json"]["status"] = "DEGRADED"
     env.worker = {**env.worker, "real_positions_total": 10, "real_max_open_positions": 10}
     text = _home(env, monkeypatch, _rows(_row("ACV", "BUY", 89, blocked=False)))
-    scanner_rows, _real, diagnostics = telegram_home._scanner_inputs(env.dashboard)
-    assert diagnostics["positions"] == "UNVERIFIED"
-    assert diagnostics["admission"] == "UNVERIFIED"
-    assert "REAL BUY: ⚪ UNVERIFIED" in text
-    assert "POSITION LIMIT" not in text
-    assert telegram_home.real_capacity(env.dashboard) is None
+    scanner_rows, real, diagnostics = telegram_home._scanner_inputs(env.dashboard)
+    assert real is not None
+    assert real["positions_verified"] is True
+    assert diagnostics["positions"] == "10/10"
+    assert diagnostics["admission"] == "POSITION LIMIT"
+    assert "REAL BUY: 🟡 BLOCKED — POSITION LIMIT" in text
+    assert telegram_home.real_capacity(env.dashboard)["positions"] == 10
 
 
 
