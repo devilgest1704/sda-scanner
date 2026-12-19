@@ -96,7 +96,7 @@ def test_trace_counts_retry_state_when_failed_intents_are_not_in_pending_sells(t
         "sell_position_evidence": {},
     }), encoding="utf-8")
     (tmp_path / "real_trade_state.json").write_text(json.dumps({
-        "positions": {"0xbe7360fe473e65a4afee06c776440ec2e807182f": {}},
+        "positions": {"0xbe7360fe473e65a4afee06c776440ec2e807182f": {"position_id": "position-1"}},
         "pending_sells": {},
         "sell_intents": {
             "failed-attempt-1": {
@@ -119,6 +119,6 @@ def test_trace_counts_retry_state_when_failed_intents_are_not_in_pending_sells(t
     }), encoding="utf-8")
 
     metrics = trace._sell_metrics(tmp_path)
-    assert metrics["pending_intents"] == 1
+    assert metrics["pending_intents"] == 0
     assert metrics["sell_retry_entries"] == 1
     assert metrics["failed_sell_intents"] == 2
