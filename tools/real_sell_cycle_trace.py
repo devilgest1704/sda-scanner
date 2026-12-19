@@ -65,6 +65,7 @@ def record(stage: str, root: str | Path = ".", now: str | None = None, exit_code
         cycle = {
             "cycle_id": stamp,
             "worker_sha": os.getenv("WORKER_CODE_SHA") or None,
+            "worker_head_sha": os.getenv("GITHUB_SHA") or None,
             "cycle_start": stamp,
         }
         cycles.append(cycle)
@@ -74,6 +75,7 @@ def record(stage: str, root: str | Path = ".", now: str | None = None, exit_code
             cycles.append({
                 "cycle_id": stamp,
                 "worker_sha": os.getenv("WORKER_CODE_SHA") or None,
+                "worker_head_sha": os.getenv("GITHUB_SHA") or None,
                 "cycle_start": None,
                 "trace_incomplete": True,
             })
