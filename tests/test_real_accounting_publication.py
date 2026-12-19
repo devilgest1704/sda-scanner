@@ -431,4 +431,6 @@ def test_last_verified_snapshot_remains_valid_during_new_rebuild(paths):
     assert not real_accounting_health.sync_health(snapshot, wrong_verified_time, now, 1200)[0]
 
     failed_rebuild = {**health, "latest_rebuild_status": "FAILED"}
-    assert not real_accounting_health.sync_health(snapshot, failed_rebuild, now, 1200)[0]
+    # A failed new attempt does not invalidate the last verified snapshot while
+    # its own digest, bot ledger and 20-minute freshness window remain valid.
+    assert real_accounting_health.sync_health(snapshot, failed_rebuild, now, 1200) == (True, None)
