@@ -265,6 +265,7 @@ def test_transaction_detail_fetch_skips_complete_address_index_rows():
         "status": "ok",
         "result": "success",
         "fee": {"value": "123"},
+        "method": "transfer",
     }
     incomplete = {**complete, "fee": None}
     txmap = {"complete": complete, "incomplete": incomplete}
