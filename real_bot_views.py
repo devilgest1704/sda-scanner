@@ -901,6 +901,8 @@ def _build_dashboard_data(dashboard):
         "bot_unresolved_transactions":unresolved,"pnl_model":pnl_model,
         "max_positions":capacity_max_positions,
         "real_positions_verified":real_positions_verified,
+        "sell_positions_verified":sell_positions_verified,
+        "sell_position_evidence_reason":_sell_position_reason,
         "real_capacity_verified":capacity_verified,
         "real_capital_deployed_sda":deployed_open_sda,
         "real_pending_buy_reservations":len(pending_buys) if isinstance(pending_buys,dict) else None,
