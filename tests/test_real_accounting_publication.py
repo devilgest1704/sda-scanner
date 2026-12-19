@@ -338,6 +338,7 @@ def test_last_verified_snapshot_remains_valid_during_new_rebuild(paths):
         "status": "DEGRADED",
         "latest_rebuild_status": "IN_PROGRESS",
         "bot_reconciliation_status": "COMPLETE",
+        "full_wallet_reconciliation_status": "INCOMPLETE",
         "latest_rebuild_unresolved_transactions": [],
         "reason": "rebuild in progress",
         "snapshot_sha256": digest,
