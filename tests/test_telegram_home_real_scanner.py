@@ -96,8 +96,14 @@ def _set_state(env, state):
     env.worker["real_buy_size_sda"] = cfg.position_sda()
     env.worker["lastWorkerHeartbeat"] = accounting["generated_at"]
     env.worker["last_real_sell_evaluation_at"] = accounting["generated_at"]
-    env.worker["real_positions_total"] = len(state.get("positions", {}))
-    env.worker["real_positions_evaluated"] = len(state.get("positions", {}))
+    material_positions = {}
+    for token, position in state.get("positions", {}).items():
+        raw = Decimal(str(position.get("remaining_quantity", position.get("token_amount_raw", 0))))
+        cost = Decimal(str(position.get("remaining_cost_basis", position.get("amount_sda", position.get("cost_sda", 0)))))
+        if raw > 0 and cost > Decimal("0.1"):
+            material_positions[token] = position
+    env.worker["real_positions_total"] = len(material_positions)
+    env.worker["real_positions_evaluated"] = len(material_positions)
     evidence = {
         token: {
             "failure_category": None, "status": "NO_THRESHOLD",
@@ -105,7 +111,7 @@ def _set_state(env, state):
             "last_successful_evaluation": accounting["generated_at"],
             "timestamp": accounting["generated_at"], "price_age_seconds": 0,
         }
-        for token in state.get("positions", {})
+        for token in material_positions
     }
     env.files["real_sell_cycle_trace.json"] = {
         "updated_at": accounting["generated_at"],
