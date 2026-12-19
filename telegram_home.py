@@ -165,8 +165,9 @@ def real_capacity(dashboard, portfolio_data=None):
     profile_ok=bool(worker_max==expected_max
                     and cap==Decimal(str(expected_cap))
                     and next_buy==Decimal(str(cfg.position_sda())))
-    sync_status=str(worker.get("syncStatus") or "").upper()
-    last_sync_error=str(worker.get("lastSyncError") or "")
+    sync_status=str(worker.get("botWalletSyncStatus") or worker.get("syncStatus") or "").upper()
+    last_sync_error=str(worker.get("botWalletSyncError")
+                        if worker.get("botWalletSyncStatus") else worker.get("lastSyncError") or "")
     allowed_degraded_errors={
         "FULL_WALLET_BALANCE_VERIFICATION_INCOMPLETE",
     }
@@ -467,9 +468,11 @@ def _scanner_inputs(dashboard, portfolio_data=None):
         admission = "UNVERIFIED"
         capacity_detail = "capacity evidence unavailable"
 
-    bot_sync_error=str(worker.get("lastSyncError") or "")
-    bot_sync_healthy=(worker.get("syncStatus")=="FRESH"
-        or (worker.get("syncStatus")=="DEGRADED"
+    bot_sync_status=str(worker.get("botWalletSyncStatus") or worker.get("syncStatus") or "").upper()
+    bot_sync_error=str(worker.get("botWalletSyncError")
+                       if worker.get("botWalletSyncStatus") else worker.get("lastSyncError") or "")
+    bot_sync_healthy=(bot_sync_status=="FRESH"
+        or (bot_sync_status=="DEGRADED"
             and bot_sync_error=="FULL_WALLET_BALANCE_VERIFICATION_INCOMPLETE"
             and worker.get("lastSuccessfulBotWalletSync")))
     sync_stamp_value = (worker.get("lastSuccessfulBotWalletSync")
