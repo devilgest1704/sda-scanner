@@ -235,7 +235,7 @@ def portfolio_dashboard(monkeypatch):
 
 @pytest.fixture
 def built_data(portfolio_dashboard):
-    return views._build_dashboard_data(portfolio_dashboard)
+    return views._use_last_verified_values(views._build_dashboard_data(portfolio_dashboard))
 
 
 def test_last_verified_snapshot_identity_is_hash_and_block_bound(portfolio_dashboard):
@@ -312,14 +312,14 @@ def test_cached_telegram_values_are_unverified_when_sync_degrades(portfolio_dash
     monkeypatch.setattr(rb, "_remote_json", lambda _dashboard, _path: health)
     text, _ = views.render_view(portfolio_dashboard, "main", refresh=True)
     assert "Accounting: 🟢 VERIFIED" in text
-    assert "Valuation: 🟡 PARTIAL" in text
+    assert "Valuation: ⚪ UNVERIFIED" in text
+    assert "Portfolio: PARTIAL / UNVERIFIED" in text
     health["status"] = "DEGRADED"
     health["bot_reconciliation_status"] = "INCOMPLETE"
     text, _ = views.render_view(portfolio_dashboard, "main", cache_only=True)
     assert "Accounting: 🟡 DEGRADED" in text
-    assert "Portfolio: UNVERIFIED" in text
-    assert "Valuation: ⚪ UNVERIFIED" in text
     assert "Portfolio: PARTIAL / UNVERIFIED" in text
+    assert "Valuation: ⚪ UNVERIFIED" in text
     assert "Unrealized" not in text and "Realized" not in text
     assert "BOT PORTFOLIO MARK" not in text
     assert "FULL WALLET reconciliation" not in text
