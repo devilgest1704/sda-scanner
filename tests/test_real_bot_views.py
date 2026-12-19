@@ -696,6 +696,8 @@ def test_real_capacity_reports_position_limit_only_with_matching_verified_10_of_
     runtime["trades"].append({"action":"BUY","tx":"buy-NEW","token":token})
     monkeypatch.setattr(rb, "_load_worker_status", lambda _d: {
         "enabled": True, "dry_run": False, "syncStatus": "FRESH",
+        "accounting_sync_health_version": 1, "worker_code_approval": "APPROVED",
+        "code_integrity": "OK", "worker_code_sha": "a" * 40, "worker_head_sha": "a" * 40,
         "lastSuccessfulWalletSync": datetime.now(timezone.utc).isoformat(),
         "last_real_sell_evaluation_at": datetime.now(timezone.utc).isoformat(),
         "lastWorkerHeartbeat": datetime.now(timezone.utc).isoformat(),
@@ -726,6 +728,8 @@ def test_real_sell_status_is_independent_of_unverified_buy_capacity(portfolio_da
     runtime["positions"].pop(next(iter(runtime["positions"])))
     monkeypatch.setattr(rb, "_load_worker_status", lambda _d: {
         "enabled": True, "dry_run": False, "syncStatus": "FRESH",
+        "accounting_sync_health_version": 1, "worker_code_approval": "APPROVED",
+        "code_integrity": "OK", "worker_code_sha": "a" * 40, "worker_head_sha": "a" * 40,
         "lastSuccessfulWalletSync": datetime.now(timezone.utc).isoformat(),
         "last_real_sell_evaluation_at": datetime.now(timezone.utc).isoformat(),
         "lastWorkerHeartbeat": datetime.now(timezone.utc).isoformat(),
@@ -751,7 +755,9 @@ def test_real_sell_status_reflects_worker_degradation_in_main_menu(portfolio_das
     runtime["sell_strategy_version"]="swing_v2"
     runtime["sell_strategy_migration_complete"]=True
     monkeypatch.setattr(rb,"_load_worker_status",lambda _d:{
-        "enabled":True,"dry_run":False,
+        "enabled":True,"dry_run":False,"accounting_sync_health_version":1,
+        "worker_code_approval":"APPROVED","code_integrity":"OK",
+        "worker_code_sha":"a"*40,"worker_head_sha":"a"*40,
         "last_real_sell_evaluation_at":datetime.now(timezone.utc).isoformat(),
         "lastWorkerHeartbeat":datetime.now(timezone.utc).isoformat(),
         "real_sell_protection":"FAILING",
