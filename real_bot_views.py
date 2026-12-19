@@ -1161,6 +1161,8 @@ def _main_text(data):
     realized=f"{_fmt(data.get('realized_pnl'),signed=True)} SDA"
     if data.get("realized_partial") and data.get("realized_pnl") is not None:realized+=" (partial)"
     if data.get("realized_pnl_stale") and data.get("realized_pnl") is not None:realized="STALE · "+realized
+    sell_status=str(data.get("real_sell_status") or "UNVERIFIED").upper()
+    sell_icon="🟢" if sell_status=="ACTIVE" else "🟡" if sell_status=="DEGRADED" else "⚪"
     open_pnl=f"{_fmt(data.get('open_pnl'),signed=True)} SDA"
     if data.get("open_pnl") is not None and not data.get("open_complete"):open_pnl+=" (partial)"
     accounting_label=("CURRENT VERIFIED" if data.get("accounting_current") and data.get("accounting_verified") else
@@ -1180,7 +1182,7 @@ def _main_text(data):
         f"   Realized: {realized} • Unrealized: {open_pnl}",
         *_capacity_presentation_lines(data),
         f"🚫 REAL capacity: {data.get('capacity_status') or 'UNVERIFIED'}",
-        f"🔴 REAL SELL: {data.get('real_sell_status') or 'UNVERIFIED'}",
+        f"{sell_icon} REAL SELL: {sell_status}",
         f"🔗 FULL WALLET reconciliation: {data.get('accounting_full_wallet_reconciliation_status') or 'UNKNOWN'}",
         f"💠 Valuation: {data.get('valuation_status') or 'UNVERIFIED'}",
     ]
