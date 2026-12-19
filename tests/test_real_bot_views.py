@@ -129,6 +129,7 @@ def _accounting_state():
         "bot_portfolio_value_complete":True,
         "bot_portfolio_value_lower_bound":True,
         "native_balance_sda": "120.499217823303884285",
+        "residual_wsda_sda": "0.8423",
         "wallet_valuation": {
             "valuation_method":"PINETSWAP_1_SDA_BUY_SIDE_SPOT_MARK",
             "valued_assets_count": 31,
