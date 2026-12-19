@@ -27,6 +27,37 @@ def _read(root: Path, name: str, default):
         return default
 
 
+def _pending_sell_intent_count(ledger: dict) -> int:
+    keys = set()
+
+    pending = ledger.get("pending_sells") or {}
+    pending_items = pending.values() if isinstance(pending, dict) else pending if isinstance(pending, list) else []
+    for index, item in enumerate(pending_items):
+        if isinstance(item, dict):
+            keys.add(str(item.get("token") or item.get("position_id") or item.get("intent_id") or index).lower())
+        else:
+            keys.add(str(index))
+
+    terminal = {"FAILED", "CONFIRMED", "CANCELLED", "REJECTED", "EXPIRED", "SUPERSEDED"}
+    intents = ledger.get("sell_intents") or {}
+    intent_items = intents.values() if isinstance(intents, dict) else intents if isinstance(intents, list) else []
+    for index, item in enumerate(intent_items):
+        if not isinstance(item, dict):
+            continue
+        status = str(item.get("status") or item.get("stage") or "").upper()
+        if status and status not in terminal:
+            keys.add(str(item.get("token") or item.get("position_id") or item.get("intent_id") or index).lower())
+
+    retries = ledger.get("sell_retry") or {}
+    retry_items = retries.values() if isinstance(retries, dict) else retries if isinstance(retries, list) else []
+    for index, item in enumerate(retry_items):
+        if not isinstance(item, dict) or item.get("quarantined"):
+            continue
+        if item.get("next_retry_at") or int(item.get("consecutive_failures") or 0) > 0:
+            keys.add(str(item.get("token") or item.get("position_id") or index).lower())
+    return len(keys)
+
+
 def _sell_metrics(root: Path):
     bridge = _read(root, "real_paper_bridge_state.json", {})
     ledger = _read(root, "real_trade_state.json", {})
@@ -47,7 +78,12 @@ def _sell_metrics(root: Path):
         "sell_decisions": sum(1 for row in decisions if row.get("decision_action") == "SELL"),
         "sell_holds": sum(1 for row in decisions if row.get("decision_action") == "HOLD"),
         "sell_decision_rows": len(decisions),
-        "pending_intents": len(ledger.get("pending_sells") or {}),
+        "pending_intents": _pending_sell_intent_count(ledger),
+        "sell_retry_entries": len(ledger.get("sell_retry") or {}),
+        "failed_sell_intents": sum(
+            1 for item in (ledger.get("sell_intents") or {}).values()
+            if isinstance(item, dict) and str(item.get("status") or item.get("stage") or "").upper() == "FAILED"
+        ) if isinstance(ledger.get("sell_intents") or {}, dict) else 0,
         "sell_health": (bridge.get("sell_health") or {}).get("protection_status")
                        or (bridge.get("sell_health") or {}).get("health") or "UNVERIFIED",
         "position_evidence": evidence,
