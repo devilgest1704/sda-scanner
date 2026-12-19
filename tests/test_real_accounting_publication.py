@@ -69,6 +69,26 @@ def test_bot_snapshot_health_accepts_index_lag_when_latest_rpc_cash_is_verified(
     )[0] is True
 
 
+def test_bot_snapshot_remains_fresh_when_full_wallet_rebuild_finishes_incomplete():
+    snapshot = _candidate()
+    now = datetime.now(timezone.utc)
+    health = {
+        "schema_version": 1,
+        "status": "DEGRADED",
+        "bot_reconciliation_status": "COMPLETE",
+        "full_wallet_reconciliation_status": "INCOMPLETE",
+        "wallet_value_complete": False,
+        "latest_rebuild_status": "COMPLETE",
+        "latest_rebuild_unresolved_transactions": [],
+        "snapshot_sha256": real_accounting_health.snapshot_digest(snapshot),
+        "snapshot_generated_at": snapshot["generated_at"],
+        "last_verified_generated_at": snapshot["generated_at"],
+        "last_verified_block": snapshot["blockchain_range"]["latest_block"],
+        "updated_at": now.isoformat(),
+    }
+    assert real_accounting_health.sync_health(snapshot, health, now, 1200) == (True, None)
+
+
 def test_verified_wallet_balances_remain_fresh_when_only_valuation_is_partial():
     snapshot = _candidate()
     now = datetime.now(timezone.utc)
