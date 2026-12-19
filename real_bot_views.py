@@ -115,7 +115,8 @@ def _use_last_verified_values(data, accounting_current=False):
         indicative.get("wsda_balance_sda") is not None)
     data["portfolio_valued_count"] = int(indicative.get("native_balance_verified") is True)+int(
         indicative.get("bot_positions_valued_count") or 0)+int(indicative.get("wsda_balance_sda") is not None)
-    data["full_wallet_valued_count"] = int(indicative.get("full_wallet_valued_count") or 0)
+    data["full_wallet_valued_count"] = int(indicative.get("native_balance_verified") is True)+int(
+        indicative.get("full_wallet_valued_count") or 0)
     data["full_wallet_total_count"] = int(indicative.get("full_wallet_total_count") or 0)
     data["full_wallet_unpriced_assets"] = list(indicative.get("unpriced_assets") or [])
     data["full_wallet_unpriced_count"] = len(data["full_wallet_unpriced_assets"])
