@@ -603,7 +603,7 @@ def presentation_model(dashboard, data=None):
         and real_bot_views._worker_timestamp_fresh(
             worker.get("last_real_sell_evaluation_at"), real_bot_views.SELL_HEALTH_MAX_AGE_SECONDS))
     if sell_cycle_fresh:
-        positions_label = f"{evaluated}/{evaluated_total} evaluated"
+        positions_label = f"{evaluated}/{maximum} evaluated"
     else:
         positions_label = f"{len(bot_positions)}/{maximum} (verified)" if count_verified else "UNVERIFIED"
     accounting_status = ("UNVERIFIED" if data.get("accounting_verified") is not True
