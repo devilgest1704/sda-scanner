@@ -171,7 +171,7 @@ def real_capacity(dashboard, portfolio_data=None):
                if last_sync_error.startswith(stale_prefix) and last_sync_error.endswith(stale_suffix) else "")
     sync_ok=(sync_status=="FRESH"
              or (sync_status=="DEGRADED" and last_sync_error in allowed_degraded_errors)
-             or (sync_status=="STALE" and stale_age.isdigit() and int(stale_age)<=20*60))
+             or (sync_status=="STALE" and stale_age.isdigit() and int(stale_age)<=wallet_reconciliation.MAX_SNAPSHOT_AGE_SECONDS))
     deployed_open=Decimal("0")
     pending_cost=Decimal("0")
     try:
@@ -203,7 +203,8 @@ def real_capacity(dashboard, portfolio_data=None):
     available=(max(Decimal("0"),min(cap-deployed,native))
                if native is not None else None)
     reserved_positions=sell_count+len(pending)
-    admission_verified=bool(profile_ok and sync_ok and native is not None and not pending)
+    capacity_values_verified=bool(profile_ok and sync_ok and native is not None)
+    admission_verified=bool(capacity_values_verified and not pending)
     if reserved_positions>=worker_max:
         admission_status="BLOCKED — POSITION LIMIT"
     elif not admission_verified:
@@ -220,7 +221,8 @@ def real_capacity(dashboard, portfolio_data=None):
         "available":float(available) if available is not None else None,
         "native_available":float(native) if native is not None else None,
         "next_buy":float(next_buy),"held":_held_tokens(positions),
-        "sync_status":worker.get("syncStatus"),"admission_verified":admission_verified,
+        "sync_status":worker.get("syncStatus"),"capacity_values_verified":capacity_values_verified,
+        "admission_verified":admission_verified,
         "admission_status":admission_status,"position_evidence_source":"FRESH_SELL_CYCLE",
     }
 
@@ -626,7 +628,7 @@ def _capacity_display_lines(real):
         return ["REAL capital: UNVERIFIED", "Pending BUY reserve: UNVERIFIED",
                 "Available capital: UNVERIFIED", "Next BUY: UNVERIFIED"]
     next_buy = _sda(_n(real.get("next_buy"), None)) if real.get("next_buy") is not None else "UNVERIFIED"
-    if real.get("admission_verified") is not True:
+    if real.get("capacity_values_verified", real.get("admission_verified")) is not True:
         return ["REAL capital: UNVERIFIED", "Pending BUY reserve: UNVERIFIED",
                 "Available capital: UNVERIFIED", f"Next BUY: {next_buy}"]
     deployed = _n(real.get("deployed_open", real.get("deployed")), None)
