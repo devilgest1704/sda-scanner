@@ -1110,9 +1110,10 @@ def _main_text(data):
         data.get("indicative_full_wallet_lower_bound") if snapshot_verified else data.get("full_wallet_lower_bound"))
     if full_wallet!="PARTIAL / UNVERIFIED":
         full_wallet=f"{freshness}{full_wallet}"
-    live_wallet_available=not snapshot_verified and not data.get("accounting_current") and any(
-        data.get(key) is not None for key in ("live_wallet_native_sda","live_wallet_wsda",
-            "live_wallet_value","live_wallet_token_value_sda"))
+    live_wallet_available=bool(
+        not data.get("accounting_current")
+        and data.get("live_wallet_lower_bound") is True
+        and data.get("live_wallet_value") is not None)
     if live_wallet_available:
         live_total=data.get("live_wallet_value")
         unpriced_tokens=data.get("live_wallet_unpriced_tokens") or []
