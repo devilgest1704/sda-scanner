@@ -260,7 +260,7 @@ def test_verified_snapshot_native_balance_is_used_when_telegram_rpc_is_unavailab
         "lastSyncError": "FULL_WALLET_BALANCE_VERIFICATION_INCOMPLETE",
         "lastSuccessfulBotWalletSync": stamp,
     })
-    monkeypatch.setattr(wallet_reconciliation, "bot_admission_health", lambda *args: (True, None))
+    monkeypatch.setattr(telegram_home.wallet_reconciliation, "bot_admission_health", lambda *args: (True, None))
     monkeypatch.setattr(real_trader, "native_balance", lambda _wallet: None)
     real = telegram_home.real_capacity(env.dashboard)
     assert real is not None
