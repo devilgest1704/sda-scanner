@@ -209,6 +209,7 @@ jobs:
           from types import SimpleNamespace
           import real_bot_menu as rb
           import real_bot_views as views
+          import telegram_home
 
           accounting=json.loads(Path("real_accounting_state.json").read_text(encoding="utf-8"))
           runtime=json.loads(Path("real_trade_state.json").read_text(encoding="utf-8"))
@@ -216,9 +217,11 @@ jobs:
           worker=json.loads(Path("real_worker_status.json").read_text(encoding="utf-8"))
           sell_trace=json.loads(Path("real_sell_cycle_trace.json").read_text(encoding="utf-8"))
           market_source=json.loads(Path("market_source_state.json").read_text(encoding="utf-8"))
+          accounting_health=json.loads(Path("real_accounting_sync_health.json").read_text(encoding="utf-8"))
           files={"real_accounting_state.json":accounting,"real_trade_state.json":runtime,
                  "token_metadata.json":metadata,"real_sell_cycle_trace.json":sell_trace,
-                 "market_source_state.json":market_source}
+                 "market_source_state.json":market_source,
+                 "real_accounting_sync_health.json":accounting_health}
           # Render against the actual pinned worker and latest SELL proof, not a
           # synthetic minimal worker that necessarily makes capacity UNVERIFIED.
           rb._load_worker_status=lambda _dashboard: worker
@@ -271,4 +274,6 @@ jobs:
               text,_=views.render_view(dashboard,view,refresh=(view=="main"))
               print(f"===== REAL {view.upper()} =====")
               print(text)
+          print("===== TELEGRAM HOME =====")
+          print(telegram_home.home_text(dashboard))
           PY
