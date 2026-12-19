@@ -180,14 +180,18 @@ def real_capacity(dashboard, portfolio_data=None):
                if last_sync_error.startswith(stale_prefix) and last_sync_error.endswith(stale_suffix) else "")
     accounting_snapshot=_safe_load(dashboard,"real_accounting_state.json",{})
     accounting_health=_safe_load(dashboard,"real_accounting_sync_health.json",{})
+    has_accounting_evidence=(isinstance(accounting_snapshot,dict) and bool(accounting_snapshot)
+                             and isinstance(accounting_health,dict) and bool(accounting_health))
     admission_evidence_ok=False
-    if isinstance(accounting_snapshot,dict) and isinstance(accounting_health,dict):
+    if has_accounting_evidence:
         admission_evidence_ok,_=wallet_reconciliation.bot_admission_health(
             accounting_snapshot,accounting_health,worker,datetime.now(timezone.utc))
-    sync_ok=(admission_evidence_ok or (
-             sync_status=="FRESH"
-             or (sync_status=="DEGRADED" and last_sync_error in allowed_degraded_errors)
-             or (sync_status=="STALE" and stale_age.isdigit() and int(stale_age)<=wallet_reconciliation.MAX_SNAPSHOT_AGE_SECONDS)))
+        sync_ok=admission_evidence_ok
+    else:
+        sync_ok=(sync_status=="FRESH"
+                 or (sync_status=="DEGRADED" and last_sync_error in allowed_degraded_errors)
+                 or (sync_status=="STALE" and stale_age.isdigit()
+                     and int(stale_age)<=wallet_reconciliation.MAX_SNAPSHOT_AGE_SECONDS))
     deployed_open=Decimal("0")
     pending_cost=Decimal("0")
     try:
