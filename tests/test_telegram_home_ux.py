@@ -174,7 +174,7 @@ def test_home_keeps_fresh_indicative_wallet_when_accounting_is_degraded(real_dat
     real_data["native_balance_verified"] = True
 
     text = telegram_home.home_text(ui.dashboard)
-    assert "Portfolio: 122.0000 SDA" in text
+    assert "Portfolio: 122.00 SDA" in text
     assert "Available SDA: 100.0000 SDA" in text
     assert "Accounting: 🟡 DEGRADED" in text
     assert "Valuation: 🟢 COMPLETE" in text
@@ -203,10 +203,12 @@ def test_dashboard_real_trading_portfolio_and_scanner_share_one_snapshot(ui, rea
     scanner_detail = telegram_home.buy_scanner_text(ui.dashboard, detail=True)
 
     for screen in (home, real):
-        assert "Portfolio: 127.0000 SDA" in screen
+        assert "Portfolio: 127.00 SDA" in screen
         assert "Available SDA: 100.0000 SDA" in screen
-        assert "Positions: 1/10 (verified)" in screen
-        assert "BUY: 🟡 NO QUALIFYING SIGNAL" in screen
+        assert "Positions: 1/10" in screen
+        assert "BUY: 🟡 BLOCKED — NO SIGNAL" in screen
+        assert "REAL admission:" not in screen
+        assert "REAL capital:" not in screen
         assert "SELL: ⚪ UNVERIFIED" in screen
     assert "Full wallet: 127.0000 SDA" in portfolio
     assert "BOT portfolio: 122.0000 SDA" in portfolio
@@ -250,7 +252,8 @@ def test_partial_or_stale_valuation_is_never_labelled_complete(ui, real_data, mo
     assert "Valuation: 🟡 PARTIAL" in partial
     real_data["indicative_snapshot_current"] = False
     stale = telegram_home.home_text(ui.dashboard)
-    assert "Portfolio: UNVERIFIED" in stale
+    assert "Portfolio: STALE" in stale
+    assert "Available SDA: STALE" in stale
     assert "Valuation: 🟡 STALE" in stale
 
 
@@ -274,14 +277,14 @@ def test_staged_capacity_values_render_consistently_across_telegram_views():
         "buy_status": "UNVERIFIED", "valuation_status": "COMPLETE",
         "accounting_status": "VERIFIED", "diagnostics": {"market_source": "HEALTHY"},
     }
-    expected = ("REAL capital: 280 SDA / 450 SDA", "Pending BUY reserve: 0 SDA",
-                "Available capital: 170 SDA", "Next BUY: 30 SDA")
-    for rendered in (
-        telegram_home.real_trading_text(model),
-        telegram_home.portfolio_text(model),
-        telegram_home.buy_scanner_text_from_model(model),
-    ):
-        for line in expected:
+    main = telegram_home.real_trading_text(model)
+    assert "Positions: 10/15" in main
+    assert "REAL capital:" not in main
+    assert "Pending BUY reserve:" not in main
+    assert "REAL admission:" not in main
+    for rendered in (telegram_home.portfolio_text(model), telegram_home.buy_scanner_text_from_model(model)):
+        for line in ("REAL capital: 280 SDA / 450 SDA", "Pending BUY reserve: 0 SDA",
+                     "Available capital: 170 SDA", "Next BUY: 30 SDA"):
             assert line in rendered
         assert "10/15" in rendered
 
@@ -297,6 +300,55 @@ def test_capacity_values_are_unverified_when_wallet_admission_is_degraded():
         "Next BUY: 30 SDA",
     ]
 
+
+
+
+
+def test_home_uses_lower_bound_only_when_mathematically_proven(ui, real_data, monkeypatch):
+    monkeypatch.setattr(views, "_get_data", lambda _d, refresh=False, cache_only=False: real_data)
+    monkeypatch.setattr(telegram_home, "real_capacity", lambda _d, portfolio_data=None: _real(positions=1))
+    real_data.update({
+        "accounting_current": True, "accounting_verified": True,
+        "indicative_snapshot_current": True, "indicative_full_wallet_value": 127.0,
+        "indicative_full_wallet_complete": False, "indicative_full_wallet_lower_bound": True,
+    })
+    proven = telegram_home.home_text(ui.dashboard)
+    assert "Portfolio: ≥127.00 SDA (PARTIAL)" in proven
+
+    real_data["indicative_full_wallet_lower_bound"] = False
+    unproven = telegram_home.home_text(ui.dashboard)
+    assert "Portfolio: PARTIAL / UNVERIFIED" in unproven
+    assert "≥127.00 SDA" not in unproven
+
+
+def test_active_sell_is_green_in_compact_home(ui, real_data, monkeypatch):
+    monkeypatch.setattr(views, "_get_data", lambda _d, refresh=False, cache_only=False: real_data)
+    monkeypatch.setattr(telegram_home, "real_capacity", lambda _d, portfolio_data=None: _real(positions=10))
+    real_data.update({
+        "accounting_current": True, "accounting_verified": True,
+        "indicative_snapshot_current": True, "indicative_full_wallet_value": 127.0,
+        "indicative_full_wallet_complete": True, "indicative_native_sda": 100.0,
+        "native_balance_verified": True, "real_positions_verified": True,
+        "real_sell_status": "ACTIVE",
+    })
+    text = telegram_home.home_text(ui.dashboard)
+    assert "SELL: 🟢 ACTIVE" in text
+
+
+def test_position_limit_is_never_rendered_as_buy_ready():
+    model = {
+        "data": {"source": "authoritative", "indicative_snapshot_current": True,
+                 "indicative_full_wallet_value": 505.0, "indicative_full_wallet_complete": True,
+                 "native_balance_verified": True, "indicative_native_sda": 100.0,
+                 "real_sell_status": "ACTIVE"},
+        "positions_label": "10/10 (verified)", "buy_status": "BLOCKED — POSITION LIMIT",
+        "valuation_status": "COMPLETE", "accounting_status": "VERIFIED",
+        "diagnostics": {"market_source": "HEALTHY"}, "real": _real(positions=10),
+    }
+    text = telegram_home.real_trading_text(model)
+    assert "Positions: 10/10" in text
+    assert "BUY: 🟡 BLOCKED — POSITION LIMIT" in text
+    assert "BUY: 🟢 READY" not in text
 
 def test_automatic_dashboard_push_disabled(monkeypatch):
     text = (ROOT / ".github/workflows/telegram_hourly.yml").read_text(encoding="utf-8")
@@ -314,14 +366,15 @@ def test_interactive_home_is_concise(ui):
     screen = press(ui, "MAIN")
     text = screen["text"]
     assert text.startswith("🤖 SDA REAL TRADING")
-    for expected in ("Portfolio: 122.0000 SDA", "Available SDA: 100.0000 SDA",
-                     "Positions: 1/10 (verified)", "Accounting: 🟢 VERIFIED",
-                     "Valuation: 🟢 COMPLETE", "BUY: 🟡 NO QUALIFYING SIGNAL", "REAL admission: NO QUALIFYING SIGNAL",
+    for expected in ("Portfolio: 122.00 SDA", "Available SDA: 100.0000 SDA",
+                     "Positions: 1/10", "Accounting: 🟢 VERIFIED",
+                     "Valuation: 🟢 COMPLETE", "BUY: 🟡 BLOCKED — NO SIGNAL",
                      "SELL: ⚪ UNVERIFIED", "Market: 🟢 HEALTHY"):
         assert expected in text
     for removed in ("FULL WALLET", "BOT PORTFOLIO", "BOT PnL", "REAL BUY SCANNER",
                     "BUY-ready", "WATCH", "Unrealized", "Realized",
-                    "PINE", "ACV", "blocked:"):
+                    "PINE", "ACV", "blocked:", "REAL admission:",
+                    "REAL capital:", "Pending BUY reserve:", "Available capital:", "Next BUY:"):
         assert removed not in text
     assert callbacks(screen) == [
         "REAL_BOT", "BUY_SCANNER", "REAL_BOT_PNL", "PAPER", "OPTIMIZER",
