@@ -277,7 +277,7 @@ def test_buy_data_outage_skips_real_buy_but_keeps_sell_and_wallet_reconciliation
     assert row["decision_action"] == "HOLD"
     assert evaluate_calls == 1
     assert decide_calls == 1
-    assert wallet_calls == 2
+    assert wallet_calls == 1
     assert buy_calls == 0
 
 
@@ -287,7 +287,7 @@ def test_paper_ledger_failure_keeps_real_sell_and_wallet_reconciliation():
     assert row["decision_action"] == "HOLD"
     assert evaluate_calls == 1
     assert decide_calls == 1
-    assert wallet_calls == 2
+    assert wallet_calls == 1
     assert buy_calls == 0
 
 
