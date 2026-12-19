@@ -89,6 +89,16 @@ def test_unverified_bot_portfolio_cannot_publish_partial_lower_bound(paths):
     assert json.loads(publication.HEALTH.read_text(encoding="utf-8"))["status"] == "DEGRADED"
 
 
+@pytest.mark.parametrize("value", ["0", "-1", "NaN", "Infinity", None, "not-a-number"])
+def test_partial_bot_lower_bound_must_be_positive_finite(value):
+    candidate = _candidate()
+    candidate["validation"]["open_positions_valued"] = False
+    candidate["bot_portfolio_value_complete"] = False
+    candidate["bot_portfolio_value_lower_bound"] = True
+    candidate["bot_portfolio_value_sda"] = value
+    assert not publication._valid_bot_portfolio_lower_bound(candidate)
+
+
 def test_complete_rebuild_publishes_matched_snapshot_and_health(paths):
     candidate = _candidate()
     (paths / "candidate_accounting_state.json").write_text(json.dumps(candidate), encoding="utf-8")
