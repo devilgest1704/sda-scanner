@@ -118,7 +118,9 @@ class RealPaperIsolation(unittest.TestCase):
       "m1":3,"m15":2,"m4":1,"flow":800,"flow15":200,"vol":1000,
       "trades":12,"buy_ratio":9,"trade_ratio":2,"accel":1},
       80,70,10,"CONFIRMATION")
-  with patch.object(p.real_trader,"load_state",return_value=self.real), \
+  with patch.object(cfg,"MAX_OPEN_POSITIONS",15), \
+       patch.object(cfg,"TRADING_WALLET_CAPITAL_SDA",450.0), \
+       patch.object(p.real_trader,"load_state",return_value=self.real), \
        patch.object(p.real_trader,"wallet_address",return_value="0x"+"c"*40), \
        patch.object(p.real_trader,"native_balance",return_value=1000*10**18), \
        patch.object(p.strategy,"score",return_value=score), \
