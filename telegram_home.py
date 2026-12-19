@@ -145,7 +145,7 @@ def real_capacity(dashboard, portfolio_data=None):
     except Exception:
         trace={}
     sell_ok,sell_count,_sell_reason=wallet_reconciliation.verified_sell_position_count(
-        state,worker,trace,datetime.now(timezone.utc),max_age=7*60)
+        state,worker,trace,datetime.now(timezone.utc),max_age=12*60)
     if not sell_ok:
         return None
     positions=state.get("positions") or {}
