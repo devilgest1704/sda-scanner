@@ -176,9 +176,21 @@ def real_capacity(dashboard, portfolio_data=None):
     worker_status = rb._status(worker)
     if "STATUS UNKNOWN" in worker_status:
         return None
-    admission_verified = worker.get("syncStatus") == "FRESH"
     state = (portfolio_data.get("runtime_state") if isinstance(portfolio_data, dict)
              else rb._state(dashboard)) or {}
+    sync_health = (portfolio_data.get("accounting_sync_health")
+                   if isinstance(portfolio_data,dict) else None)
+    if not isinstance(sync_health,dict):
+        try:
+            sync_health=rb._remote_json(dashboard,"real_accounting_sync_health.json")
+        except Exception:
+            sync_health={}
+    bot_admission_ok,_bot_admission_reason=wallet_reconciliation.bot_admission_health(
+        accounting,sync_health,worker,datetime.now(timezone.utc),
+        wallet_reconciliation.MAX_SNAPSHOT_AGE_SECONDS)
+    bot_positions_ok,_bot_positions_reason=wallet_reconciliation.bot_positions_match_snapshot(
+        state,accounting)
+    admission_verified=bool(bot_admission_ok and bot_positions_ok)
     try:
         metadata = _safe_load(dashboard, "token_metadata.json", {})
     except Exception:
