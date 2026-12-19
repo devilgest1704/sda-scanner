@@ -448,7 +448,9 @@ def test_whale_source_failure_fails_closed_and_recovers_automatically(env, monke
 
 def test_market_status_cycle_slack_does_not_relax_buy_quote_freshness():
     now = datetime.now(timezone.utc)
-    rows = SimpleNamespace(updated_at=(now - timedelta(minutes=8)).isoformat())
+    age = telegram_home.SCANNER_STALE_SECONDS + 60
+    assert age < telegram_home.MARKET_STATUS_STALE_SECONDS
+    rows = SimpleNamespace(updated_at=(now - timedelta(seconds=age)).isoformat())
     assert telegram_home._scanner_stale(rows, now=now) is True
     assert telegram_home._scanner_stale(
         rows, now=now, max_age=telegram_home.MARKET_STATUS_STALE_SECONDS
