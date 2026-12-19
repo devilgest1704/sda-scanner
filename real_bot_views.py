@@ -609,6 +609,11 @@ def _indicative_portfolio_valuation(accounting, positions, health):
                     unclassified_total += non_bot_quantity*mark
                     unclassified_unpriced.append(token_name)
 
+    full_unpriced=list(dict.fromkeys(full_unpriced))
+    manual_unpriced=list(dict.fromkeys(manual_unpriced))
+    external_unpriced=list(dict.fromkeys(external_unpriced))
+    dust_unpriced=list(dict.fromkeys(dust_unpriced))
+    unclassified_unpriced=list(dict.fromkeys(unclassified_unpriced))
     # Verified native + WSDA balances alone form a valid non-negative lower bound.
     # Do not require a separately priced token before publishing that lower bound.
     full_available = base_verified
@@ -659,6 +664,7 @@ def _indicative_portfolio_valuation(accounting, positions, health):
         bot_position_values[token] = float(quantity * mark)
         bot_position_prices[token] = float(mark)
 
+    bot_unpriced=list(dict.fromkeys(bot_unpriced))
     for asset in assets:
         category=str(asset.get("category") or "").upper()
         try:
