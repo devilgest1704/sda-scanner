@@ -70,6 +70,16 @@ def _use_last_verified_values(data, accounting_current=False):
         accounting, data.get("positions") or [],
         data.get("accounting_sync_health") or _ACCOUNTING_HEALTH,
     )
+    # BOT portfolio completeness and coverage are based on indicative spot marks,
+    # never on the executable SELL quote values retained for PnL calculations.
+    portfolio_complete=bool(indicative["bot_portfolio_complete"] and complete)
+    portfolio_token_value=sum(
+        (Decimal(str(value)) for value in (indicative.get("bot_position_values") or {}).values()),
+        Decimal(0))
+    portfolio_total_count=1+int(indicative.get("bot_positions_total_count") or 0)+int(
+        indicative.get("wsda_balance_sda") is not None)
+    portfolio_valued_count=int(indicative.get("native_balance_verified") is True)+int(
+        indicative.get("bot_positions_valued_count") or 0)+int(indicative.get("wsda_balance_sda") is not None)
     data.update({
         "indicative_snapshot_current": indicative["snapshot_current"],
         "indicative_snapshot_verified": indicative["snapshot_verified"],
