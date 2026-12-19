@@ -216,7 +216,8 @@ def _bot_snapshot_sync_usable(wallet_sync):
         return False
     status = str(wallet_sync.get("syncStatus") or "").upper()
     if status == "FRESH":
-        return wallet_sync.get("ok") is True
+        return (wallet_sync.get("ok") is True
+                and wallet_sync.get("botWalletBalancesVerified") is True)
     return (
         status == "DEGRADED"
         and wallet_sync.get("syncError") == "FULL_WALLET_BALANCE_VERIFICATION_INCOMPLETE"
@@ -227,15 +228,16 @@ def _bot_snapshot_sync_usable(wallet_sync):
 def _bot_snapshot_reconciled(state, generated):
     """Require a newer BOT-wallet sync and SELL-position reconciliation."""
     status = str(state.get("syncStatus") or "").upper()
+    bot_sync = _refresh_timestamp(state.get("lastSuccessfulBotWalletSync"))
     if status == "FRESH":
-        sync_stamp = _refresh_timestamp(state.get("lastSuccessfulWalletSync"))
-    elif (status == "DEGRADED"
-          and state.get("lastSyncError") == "FULL_WALLET_BALANCE_VERIFICATION_INCOMPLETE"):
-        sync_stamp = _refresh_timestamp(state.get("lastSuccessfulBotWalletSync"))
-    else:
+        full_wallet_sync = _refresh_timestamp(state.get("lastSuccessfulWalletSync"))
+        if full_wallet_sync is None or full_wallet_sync < generated:
+            return False
+    elif not (status == "DEGRADED"
+              and state.get("lastSyncError") == "FULL_WALLET_BALANCE_VERIFICATION_INCOMPLETE"):
         return False
     reconciliation = _refresh_timestamp(state.get("lastSuccessfulReconciliation"))
-    return bool(sync_stamp is not None and sync_stamp >= generated
+    return bool(bot_sync is not None and bot_sync >= generated
                 and reconciliation is not None and reconciliation >= generated)
 
 
