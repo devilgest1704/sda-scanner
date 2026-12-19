@@ -609,7 +609,8 @@ def presentation_model(dashboard, data=None):
     accounting_status = ("UNVERIFIED" if data.get("accounting_verified") is not True
                          else "VERIFIED" if data.get("accounting_current") is True
                          and data.get("accounting_health_status") == "COMPLETE" else "DEGRADED")
-    if data.get("indicative_snapshot_verified") is True:
+    if (data.get("indicative_snapshot_verified") is True
+            and data.get("indicative_full_wallet_value") is not None):
         valuation_status = ("COMPLETE" if data.get("indicative_full_wallet_complete") is True
                             else "PARTIAL")
     else:
