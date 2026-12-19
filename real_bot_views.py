@@ -1450,7 +1450,7 @@ def render_view(dashboard,view="main",refresh=False,cache_only=False):
         import telegram_home
         model = telegram_home.presentation_model(dashboard, data=data)
         if view == "main":
-            return telegram_home.real_trading_text(model, title="🤖 REAL TRADING"), _main_keyboard()
+            return telegram_home.real_trading_text(model, title="🤖 SDA REAL TRADING"), _main_keyboard()
         if view == "portfolio":
             return telegram_home.portfolio_text(model), _submenu_keyboard(view)
         return telegram_home.portfolio_diagnostics_text(model), _submenu_keyboard(view)
