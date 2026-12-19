@@ -26,6 +26,7 @@ def _accounting(assets):
     return {
         "generated_at": datetime.now(timezone.utc).isoformat(),
         "native_balance_sda": "100",
+        "blockchain_range": {"latest_block": 12345},
         "bot_reconciliation_status": "COMPLETE",
         "validation": {"native_balance_verified": True},
         "wallet_valuation": {"wallet_assets": assets},
@@ -42,6 +43,7 @@ def _health(accounting, *, status="COMPLETE", bot_status="COMPLETE", latest="COM
         "snapshot_sha256": real_accounting_health.snapshot_digest(accounting),
         "snapshot_generated_at": generated,
         "last_verified_generated_at": generated,
+        "last_verified_block": 12345,
         "updated_at": datetime.now(timezone.utc).isoformat(),
         "bot_reconciliation_status": bot_status,
         "latest_rebuild_status": latest,
@@ -144,7 +146,8 @@ def test_verified_snapshot_remains_valued_when_latest_ledger_rebuild_fails():
     result = views._indicative_portfolio_valuation(
         accounting, [{"token": TOKEN, "symbol": "BOT", "amount": "5"}], health
     )
-    assert result["snapshot_current"] is True
+    assert result["snapshot_verified"] is True
+    assert result["snapshot_current"] is False
     assert result["full_wallet_value"] == pytest.approx(120.5)
     assert result["full_wallet_complete"] is True
     assert result["native_balance_verified"] is True
@@ -182,7 +185,8 @@ def test_full_wallet_remains_valued_when_bot_ledger_is_incomplete():
     result = views._indicative_portfolio_valuation(
         accounting, [{"token": TOKEN, "symbol": "BOT", "amount": "5"}], health
     )
-    assert result["snapshot_current"] is True
+    assert result["snapshot_verified"] is True
+    assert result["snapshot_current"] is False
     assert result["full_wallet_value"] == pytest.approx(120.5)
     assert result["full_wallet_complete"] is True
     assert result["bot_portfolio_value"] is None
