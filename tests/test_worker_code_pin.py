@@ -122,6 +122,40 @@ class WorkerCodePinTests(unittest.TestCase):
         git(self.root, "reset", "-q", "--hard", self.h.S1)
         self.assertEqual(pin.verify(self.root)["code_integrity"], "CODE_SHA_DRIFT")
 
+    def test_sell_health_snapshot_surfaces_degraded_and_unverified_coverage(self):
+        stamp = pin._now()
+        ledger = {"positions": {"0x" + "a" * 40: {}}}
+        for expected, health_name in (("DEGRADED", "SELL_DEGRADED"),
+                                      ("UNVERIFIED", "SELL_UNVERIFIED")):
+            bridge = {
+                "last_real_sell_evaluation_at": stamp,
+                "real_positions_evaluated": 1,
+                "sell_health": {
+                    "health": health_name, "protection_status": expected,
+                    "evaluated": 1, "positions_total": 1, "at": stamp,
+                },
+            }
+            status, _stamp, evaluated, total = pin.sell_health_snapshot(ledger, bridge)
+            self.assertEqual(status, expected)
+            self.assertEqual(evaluated, 1)
+            self.assertEqual(total, 1)
+
+    def test_sell_health_snapshot_does_not_mark_missing_position_coverage_active(self):
+        stamp = pin._now()
+        ledger = {"positions": {"0x" + "a" * 40: {}, "0x" + "b" * 40: {}}}
+        bridge = {
+            "last_real_sell_evaluation_at": stamp,
+            "real_positions_evaluated": 1,
+            "sell_health": {
+                "health": "SELL_UNVERIFIED", "protection_status": "UNVERIFIED",
+                "evaluated": 1, "positions_total": 2, "at": stamp,
+            },
+        }
+        status, _stamp, evaluated, total = pin.sell_health_snapshot(ledger, bridge)
+        self.assertEqual(status, "UNVERIFIED")
+        self.assertEqual(evaluated, 1)
+        self.assertEqual(total, 2)
+
     def test_status_reports_pinned_identity_and_health(self):
         self.do_pin(runs((self.h.S2, "completed", "success")), run_id="555")
         status = pin.write_status(cwd=self.root)
