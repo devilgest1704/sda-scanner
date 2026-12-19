@@ -726,8 +726,19 @@ def test_real_capacity_reports_position_limit_only_with_matching_verified_10_of_
     state["wallet_valuation"]["valued_assets_count"]+=1
     state["wallet_valuation"]["total_assets_count"]+=1
     state["bot_portfolio_value_sda"]=str(Decimal(state["bot_portfolio_value_sda"])+Decimal("10"))
-    runtime["positions"][token]={"remaining_quantity":str(100*10**18),"source":"BOT","sellManagementEnabled":True}
+    runtime["positions"][token]={"remaining_quantity":str(100*10**18),"remaining_cost_basis":"10",
+                                 "source":"BOT","sellManagementEnabled":True}
     runtime["trades"].append({"action":"BUY","tx":"buy-NEW","token":token})
+    sell_stamp=datetime.now(timezone.utc).isoformat()
+    trace=portfolio_dashboard.load("real_sell_cycle_trace.json",{})
+    trace["updated_at"]=sell_stamp
+    trace["current"]["sell_stage_completion"]=sell_stamp
+    trace["current"]["positions_total"]=10
+    trace["current"]["positions_evaluated"]=10
+    trace["current"]["position_evidence"][token]={
+        "failure_category":None,"status":"NO_THRESHOLD",
+        "wallet_verification_status":"UNCHANGED",
+        "last_successful_evaluation":sell_stamp,"timestamp":sell_stamp,"price_age_seconds":0}
     monkeypatch.setattr(rb, "_load_worker_status", lambda _d: {
         "enabled": True, "dry_run": False, "syncStatus": "FRESH",
         "accounting_sync_health_version": 1, "worker_code_approval": "APPROVED",
@@ -739,7 +750,8 @@ def test_real_capacity_reports_position_limit_only_with_matching_verified_10_of_
         "lastBlockchainSnapshotSha256": real_accounting_health.snapshot_digest(state),
         "lastBlockchainSnapshotBlock": state["blockchain_range"]["latest_block"],
         "last_real_sell_evaluation_at": datetime.now(timezone.utc).isoformat(),
-        "lastWorkerHeartbeat": datetime.now(timezone.utc).isoformat(),
+        "lastWorkerHeartbeat": sell_stamp,
+        "last_real_sell_evaluation_at": sell_stamp,
         "real_sell_protection": "ACTIVE",
         "real_positions_evaluated": 10, "real_positions_total": 10,
     })
@@ -755,7 +767,6 @@ def test_real_capacity_reports_position_limit_only_with_matching_verified_10_of_
     monkeypatch.setattr(rb,"_remote_json",lambda _d,_path:health)
     data=views._build_dashboard_data(portfolio_dashboard)
     assert len(data["positions"])==10
-    assert data["sell_positions_verified"] is True, data["sell_position_evidence_reason"]
     assert data["sell_positions_verified"] is True, data["sell_position_evidence_reason"]
     assert data["real_positions_verified"] is True
     assert data["capacity_status"]=="POSITION LIMIT"
