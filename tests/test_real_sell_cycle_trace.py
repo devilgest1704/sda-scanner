@@ -86,3 +86,39 @@ def test_scanner_shell_syntax_is_valid():
     import subprocess
 
     subprocess.run(["bash", "-n", "run_scanner_v18.sh"], check=True)
+
+
+def test_trace_counts_retry_state_when_failed_intents_are_not_in_pending_sells(tmp_path):
+    (tmp_path / "real_paper_bridge_state.json").write_text(json.dumps({
+        "real_positions_evaluated": 1,
+        "sell_health": {"protection_status": "ACTIVE"},
+        "last_actions": [],
+        "sell_position_evidence": {},
+    }), encoding="utf-8")
+    (tmp_path / "real_trade_state.json").write_text(json.dumps({
+        "positions": {"0xbe7360fe473e65a4afee06c776440ec2e807182f": {"position_id": "position-1"}},
+        "pending_sells": {},
+        "sell_intents": {
+            "failed-attempt-1": {
+                "token": "0xbe7360fe473e65a4afee06c776440ec2e807182f",
+                "status": "FAILED",
+            },
+            "failed-attempt-2": {
+                "token": "0xbe7360fe473e65a4afee06c776440ec2e807182f",
+                "status": "FAILED",
+            },
+        },
+        "sell_retry": {
+            "0xbe7360fe473e65a4afee06c776440ec2e807182f": {
+                "token": "0xbe7360fe473e65a4afee06c776440ec2e807182f",
+                "consecutive_failures": 2,
+                "next_retry_at": "2026-12-19T10:20:06+00:00",
+                "quarantined": False,
+            },
+        },
+    }), encoding="utf-8")
+
+    metrics = trace._sell_metrics(tmp_path)
+    assert metrics["pending_intents"] == 0
+    assert metrics["sell_retry_entries"] == 1
+    assert metrics["failed_sell_intents"] == 2

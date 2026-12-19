@@ -27,6 +27,58 @@ def _read(root: Path, name: str, default):
         return default
 
 
+def _pending_sell_intent_count(ledger: dict) -> int:
+    keys = set()
+
+    pending = ledger.get("pending_sells") or {}
+    pending_items = pending.items() if isinstance(pending, dict) else enumerate(pending) if isinstance(pending, list) else []
+    for map_key, item in pending_items:
+        if isinstance(item, dict):
+            token = str(item.get("token") or "").lower()
+            position_id = str(item.get("position_id") or item.get("intent_id") or map_key).lower()
+            keys.add(token or position_id)
+        else:
+            keys.add(str(map_key).lower())
+
+    terminal = {"FAILED", "CONFIRMED", "RECONCILED", "CANCELLED", "REJECTED",
+                "EXPIRED", "SUPERSEDED", "QUARANTINED"}
+    intents = ledger.get("sell_intents") or {}
+    intent_items = intents.items() if isinstance(intents, dict) else enumerate(intents) if isinstance(intents, list) else []
+    for map_key, item in intent_items:
+        if not isinstance(item, dict):
+            continue
+        status = str(item.get("status") or item.get("stage") or "").upper()
+        if status and status not in terminal:
+            token = str(item.get("token") or "").lower()
+            position_id = str(item.get("position_id") or item.get("intent_id") or map_key).lower()
+            keys.add(token or position_id)
+    return len(keys)
+
+
+def _sell_retry_counts(ledger: dict) -> tuple[int, int]:
+    positions = ledger.get("positions") if isinstance(ledger.get("positions"), dict) else {}
+    open_tokens = {str(token).lower() for token in positions}
+    open_position_ids = {
+        str(position.get("position_id")).lower()
+        for position in positions.values()
+        if isinstance(position, dict) and position.get("position_id")
+    }
+    retries = ledger.get("sell_retry") or {}
+    retry_items = retries.items() if isinstance(retries, dict) else enumerate(retries) if isinstance(retries, list) else []
+    active = quarantined = 0
+    for map_key, item in retry_items:
+        if not isinstance(item, dict):
+            continue
+        token = str(item.get("token") or "").lower()
+        position_id = str(item.get("position_id") or "").lower()
+        if token not in open_tokens and position_id not in open_position_ids:
+            continue
+        if item.get("quarantined"):
+            quarantined += 1
+        elif item.get("next_retry_at") or int(item.get("consecutive_failures") or 0) > 0:
+            active += 1
+    return active, quarantined
+
 def _sell_metrics(root: Path):
     bridge = _read(root, "real_paper_bridge_state.json", {})
     ledger = _read(root, "real_trade_state.json", {})
@@ -39,6 +91,7 @@ def _sell_metrics(root: Path):
         1 for row in evidence.values()
         if isinstance(row, dict) and row.get("failure_category") == "RPC_READ_TIMEOUT"
     )
+    retry_entries, quarantined_retries = _sell_retry_counts(ledger)
     return {
         "positions_total": len(positions),
         "positions_evaluated": int(bridge.get("real_positions_evaluated") or 0),
@@ -47,7 +100,13 @@ def _sell_metrics(root: Path):
         "sell_decisions": sum(1 for row in decisions if row.get("decision_action") == "SELL"),
         "sell_holds": sum(1 for row in decisions if row.get("decision_action") == "HOLD"),
         "sell_decision_rows": len(decisions),
-        "pending_intents": len(ledger.get("pending_sells") or {}),
+        "pending_intents": _pending_sell_intent_count(ledger),
+        "sell_retry_entries": retry_entries,
+        "quarantined_retry_entries": quarantined_retries,
+        "failed_sell_intents": sum(
+            1 for item in (ledger.get("sell_intents") or {}).values()
+            if isinstance(item, dict) and str(item.get("status") or item.get("stage") or "").upper() == "FAILED"
+        ) if isinstance(ledger.get("sell_intents") or {}, dict) else 0,
         "sell_health": (bridge.get("sell_health") or {}).get("protection_status")
                        or (bridge.get("sell_health") or {}).get("health") or "UNVERIFIED",
         "position_evidence": evidence,

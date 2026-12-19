@@ -320,3 +320,25 @@ def test_real_ledger_write_failure_does_not_block_existing_position_sell_evaluat
     assert evaluate_calls == 1
     assert decide_calls == 1
     assert buy_calls == 0
+
+
+def test_broadcast_preparation_failure_is_degraded_but_decision_evaluation_is_counted():
+    token = "0xbe7360fe473e65a4afee06c776440ec2e807182f"
+    failure = bridge._sell_failure_category(
+        "BROADCAST_PREPARATION_FAILED",
+        "approval signing failed: invalid EIP-55 destination",
+    )
+    row = {
+        "action": "SELL_DECISION",
+        "token": token,
+        "status": "BROADCAST_PREPARATION_FAILED",
+        "failure_category": failure,
+        "wallet_verification_status": "UNCHANGED",
+        "decision_action": "SELL",
+    }
+
+    health = bridge.sell_health([row], {token: {"symbol": "TEST"}})
+    assert failure == "SELL_EXECUTION_PREPARATION_FAILED"
+    assert health["protection_status"] == "DEGRADED"
+    assert health["evaluated"] == 1
+    assert health["positions_skipped"] == 0
