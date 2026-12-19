@@ -497,10 +497,11 @@ def _indicative_portfolio_valuation(accounting, positions, health):
     # Verified native + WSDA balances alone form a valid non-negative lower bound.
     # Do not require a separately priced token before publishing that lower bound.
     full_available = base_verified
+    full_wallet_complete = bool(full_available and not full_unpriced
+                                and valued_count == total_count)
     result.update({
         "full_wallet_value": float(full_total) if full_available else None,
-        "full_wallet_complete": bool(full_available and not full_unpriced
-                                     and valued_count == total_count),
+        "full_wallet_complete": full_wallet_complete,
         "full_wallet_lower_bound": bool(full_available and not full_wallet_complete),
         "full_wallet_valued_count": int(native_verified)+valued_count,
         "full_wallet_total_count": 1+total_count,
@@ -539,10 +540,11 @@ def _indicative_portfolio_valuation(accounting, positions, health):
         bot_position_prices[token] = float(mark)
 
     bot_available = base_verified and bot_reconciled
+    bot_portfolio_complete = bool(bot_available and not bot_unpriced
+                                  and bot_valued == len(bot_positions))
     result.update({
         "bot_portfolio_value": float(bot_total) if bot_available else None,
-        "bot_portfolio_complete": bool(bot_available and not bot_unpriced
-                                       and bot_valued == len(bot_positions)),
+        "bot_portfolio_complete": bot_portfolio_complete,
         "bot_portfolio_lower_bound": bool(bot_available and not bot_portfolio_complete),
         "bot_positions_valued_count": bot_valued,
         "bot_positions_total_count": len(bot_positions),
