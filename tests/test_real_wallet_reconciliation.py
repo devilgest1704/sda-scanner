@@ -414,7 +414,7 @@ def test_invalid_sync_health_fails_closed(tmp_path, monkeypatch, failure):
 
 
 
-def test_rpc_read_failures_use_fresh_verified_bot_snapshot_for_position_recovery(tmp_path, monkeypatch):
+def test_rpc_read_failures_never_import_from_snapshot_without_live_balance_proof(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     source = snapshot()
     source["wallet_valuation"] = {"wallet_assets": [{
@@ -429,16 +429,12 @@ def test_rpc_read_failures_use_fresh_verified_bot_snapshot_for_position_recovery
     trader.token_balance = lambda *_: (_ for _ in ()).throw(TimeoutError("balance RPC timeout"))
     trader.rpc = lambda *_: (_ for _ in ()).throw(TimeoutError("receipt RPC timeout"))
 
-    recovered = reconciliation.reconcile_manual_buys(trader, snapshot_path=path)
+    failed = reconciliation.reconcile_manual_buys(trader, snapshot_path=path)
 
-    assert recovered["ok"] is True
-    assert len(recovered["imported"]) == 1
-    assert recovered["skipped"] == []
-    position = trader.state["positions"][TOKEN]
-    assert position["remaining_quantity"] == 1000 * 10**18
-    assert position["sellManagementEnabled"] is True
-    assert position["profit_partial_done"] is False
-    assert position["trailing_armed"] is False
+    assert failed["ok"] is False
+    assert failed["skipped"]
+    assert trader.state["positions"] == {}
+    assert trader.saved == 1
 
 
 def test_rpc_timeout_fails_closed_and_retries_on_next_worker_cycle(tmp_path, monkeypatch):
