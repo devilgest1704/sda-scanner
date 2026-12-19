@@ -138,10 +138,12 @@ def test_generic_degraded_worker_does_not_inherit_bot_admission_exception():
     assert reason == "REAL_BOT_SYNC_DEGRADED"
 
 
-def test_real_buy_capacity_uses_bot_checkpoint_and_live_native_balance():
+def test_real_buy_capacity_uses_live_sell_coverage_and_native_balance():
     snapshot, health, worker, runtime, _ = _evidence()
+    trace = _sell_trace(worker, runtime)
     with patch.object(cfg, "MAX_OPEN_POSITIONS", 15), \
          patch.object(cfg, "TRADING_WALLET_CAPITAL_SDA", 450.0), \
+         patch.object(real_buy_pipeline.real_trader, "load_json", return_value=trace), \
          patch.object(real_buy_pipeline.real_trader, "wallet_address", return_value="0x" + "c" * 40), \
          patch.object(real_buy_pipeline.real_trader, "native_balance", return_value=244139402682833557872):
         ok, reason, details = real_buy_pipeline._capacity(runtime, health, snapshot, worker)
@@ -154,9 +156,11 @@ def test_real_buy_capacity_uses_bot_checkpoint_and_live_native_balance():
 
 def test_real_buy_capacity_fails_closed_when_runtime_position_is_missing():
     snapshot, health, worker, runtime, token = _evidence()
+    trace = _sell_trace(worker, runtime)
     runtime["positions"].pop(token)
     with patch.object(cfg, "MAX_OPEN_POSITIONS", 15), \
          patch.object(cfg, "TRADING_WALLET_CAPITAL_SDA", 450.0), \
+         patch.object(real_buy_pipeline.real_trader, "load_json", return_value=trace), \
          patch.object(real_buy_pipeline.real_trader, "wallet_address", return_value="0x" + "c" * 40), \
          patch.object(real_buy_pipeline.real_trader, "native_balance", return_value=244 * 10**18):
         ok, reason, _ = real_buy_pipeline._capacity(runtime, health, snapshot, worker)
@@ -172,6 +176,9 @@ def _sell_trace(worker, runtime, now=None):
     worker["last_real_sell_evaluation_at"] = stamp
     worker["real_positions_total"] = len(runtime["positions"])
     worker["real_positions_evaluated"] = len(runtime["positions"])
+    worker["real_max_open_positions"] = 15
+    worker["real_capital_cap_sda"] = 450
+    worker["real_buy_size_sda"] = 30
     evidence = {}
     for token in runtime["positions"]:
         evidence[token] = {
