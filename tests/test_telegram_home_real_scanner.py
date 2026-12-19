@@ -116,6 +116,7 @@ def env(monkeypatch):
                              "code_integrity": "OK", "worker_code_sha": "a" * 40,
                              "worker_head_sha": "b" * 40, "worker_pinned_fingerprint": "c" * 64,
                              "worker_run_id": "12345", "syncStatus": "FRESH",
+                             "lastWorkerHeartbeat": datetime.now(timezone.utc).isoformat(),
                              "lastSuccessfulWalletSync": datetime.now(timezone.utc).isoformat(),
                              "updated_at": datetime.now(timezone.utc).isoformat(),
                              "last_successful_scan_at": datetime.now(timezone.utc).isoformat()}, files=files,
