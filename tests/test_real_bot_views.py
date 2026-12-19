@@ -154,6 +154,8 @@ def isolated_views(monkeypatch):
         pytest.fail(f"unexpected HTTP {method} in REAL view unit test")
 
     monkeypatch.setattr(requests.Session, "request", unexpected_http)
+    monkeypatch.setattr(views.real_trader, "wallet_address", lambda: rb.BOT_WALLET_ADDRESS)
+    monkeypatch.setattr(views.real_trader, "native_balance", lambda _wallet: 120499217823303884285)
     monkeypatch.setattr(rb, "_remote_json", lambda _dashboard, _path: {})
     monkeypatch.setattr(views, "_fetch_wallet_snapshot", lambda: {
         "native_sda": None, "holdings": [], "token_balances_loaded": False,
