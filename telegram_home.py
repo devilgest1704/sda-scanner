@@ -809,6 +809,16 @@ def portfolio_diagnostics_text(model):
         f"Valuation: {model.get('valuation_status', 'UNVERIFIED')}",
         f"Accounting: {model.get('accounting_status', 'DEGRADED')}",
         f"Indicative method: {data.get('indicative_value_method') or 'UNVERIFIED'}",
+        f"BOT token holdings (excl. native/WSDA): "
+        f"{'UNVERIFIED' if data.get('indicative_bot_token_value') is None else f\"{data.get('indicative_bot_token_value'):.4f} SDA\"}",
+        f"Manual holdings: "
+        f"{'UNVERIFIED' if data.get('indicative_manual_holdings_value') is None else f\"{'≥' if data.get('indicative_manual_holdings_complete') is not True else ''}{data.get('indicative_manual_holdings_value'):.4f} SDA{' (partial)' if data.get('indicative_manual_holdings_complete') is not True else ''}\"}",
+        f"External holdings: "
+        f"{'UNVERIFIED' if data.get('indicative_external_holdings_value') is None else f\"{'≥' if data.get('indicative_external_holdings_complete') is not True else ''}{data.get('indicative_external_holdings_value'):.4f} SDA{' (partial)' if data.get('indicative_external_holdings_complete') is not True else ''}\"}",
+        f"Dust: "
+        f"{'UNVERIFIED' if data.get('indicative_dust_holdings_value') is None else f\"{'≥' if data.get('indicative_dust_holdings_complete') is not True else ''}{data.get('indicative_dust_holdings_value'):.4f} SDA{' (partial)' if data.get('indicative_dust_holdings_complete') is not True else ''}\"}",
+        f"Unclassified holdings: "
+        f"{'UNVERIFIED' if data.get('indicative_unclassified_holdings_value') is None else f\"{data.get('indicative_unclassified_holdings_value'):.4f} SDA\"}",
         executable_line("FULL WALLET executable SELL",data.get("wallet_executable_sell_value_sda"),
             data.get("wallet_executable_sell_value_complete") is True,
             data.get("wallet_executable_sell_value_lower_bound") is True),
