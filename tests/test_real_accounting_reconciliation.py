@@ -13,6 +13,7 @@ from scripts.rebuild_real_accounting import (
     active_open_contracts_from_lots,
     bot_open_contracts_from_lots,
     bot_owned_quantities_from_open_lots,
+    verify_bot_wallet_balances,
     open_lot_ledger_diagnostics,
     consume_fifo_lots,
     router_buy_calldata_matches,
@@ -80,6 +81,19 @@ def test_bot_open_contracts_require_confirmed_bot_buy_evidence():
         {"contract":dust,"quantity":str(accounting.DUST_TOKEN_QUANTITY/Decimal("2"))},
     ]
     assert bot_open_contracts_from_lots(lots,{bot})=={bot.lower()}
+
+
+def test_bot_balance_verification_ignores_external_mismatch_but_not_bot_mismatch():
+    bot = "0x" + "a" * 40
+    external = "0x" + "b" * 40
+    bot_position = [{"token": bot, "quantity": "2"}]
+    holdmap = {
+        bot: {"balance_verified": True, "decimals_verified": True, "quantity": "2.5"},
+        external: {"balance_verified": False, "decimals_verified": True, "quantity": "1000000"},
+    }
+    assert verify_bot_wallet_balances(holdmap, bot_position, {bot}) is True
+    holdmap[bot]["balance_verified"] = False
+    assert verify_bot_wallet_balances(holdmap, bot_position, {bot}) is False
 
 
 def test_wallet_assets_are_initialized_before_full_report_serialization():

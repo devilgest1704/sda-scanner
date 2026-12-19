@@ -131,6 +131,29 @@ def bot_owned_quantities_from_open_lots(open_lots, bot_buy_contracts):
     return dict(quantities)
 
 
+def verify_bot_wallet_balances(holdmap, bot_open_positions, bot_active_contracts):
+    """Verify every BOT-owned open quantity without conflating external wallet assets."""
+    required_by_contract=defaultdict(Decimal)
+    for position in bot_open_positions:
+        contract=str(position.get("token") or "").lower()
+        quantity=Decimal(str(position.get("quantity") or "0"))
+        if contract in bot_active_contracts:
+            required_by_contract[contract]+=quantity
+    for contract in bot_active_contracts:
+        holding=holdmap.get(contract)
+        if not isinstance(holding,dict):
+            return False
+        if holding.get("balance_verified") is not True or holding.get("decimals_verified") is not True:
+            return False
+        try:
+            actual=Decimal(str(holding.get("quantity") or "0"))
+        except Exception:
+            return False
+        if actual < required_by_contract.get(contract,Decimal(0)):
+            return False
+    return True
+
+
 def is_user_confirmed_zero_value(holding):
     """Only trust the user's exact, integrity-verified zero-value contract list."""
     contract=str(holding.get("contract") or "").lower()
@@ -1520,14 +1543,8 @@ def main():
         "worst_trade":({"symbol":worst.get("token"),"net_pnl_sda":worst.get("net_pnl_sda"),
                         "sell_tx":worst.get("sell_tx"),"timestamp":worst.get("timestamp")} if worst else None)}
     excluded_external_sells=[x for x in unmatched if x not in bot_unmatched]
-    bot_wallet_balances_verified=all(
-        isinstance(holdmap.get(contract),dict)
-        and holdmap[contract].get("balance_verified") is True
-        and holdmap[contract].get("decimals_verified") is True
-        and Decimal(str(holdmap[contract].get("quantity") or "0")) >= sum(
-            (Decimal(str(p.get("quantity") or "0")) for p in bot_open_positions
-             if str(p.get("token") or "").lower()==contract),Decimal(0))
-        for contract in bot_active_contracts)
+    bot_wallet_balances_verified=verify_bot_wallet_balances(
+        holdmap,bot_open_positions,bot_active_contracts)
     bot_portfolio_lower_bound=bool(wsda_balance_verified and bot_wallet_balances_verified
                                    and not bot_blockers)
     bot_state={"schema_version":1,"generated_at":evidence["meta"]["retrieved_at"],
@@ -1584,6 +1601,7 @@ def main():
             "native_balance_verified":explorer_native_balance_matches and not native_index_lag_detected,
             "wallet_value_complete":wallet_value_complete,
             "wallet_balances_verified":all(x.get("balance_verified") is True and x.get("decimals_verified") is True for x in priced),
+            "bot_wallet_balances_verified":bot_wallet_balances_verified,
             "unmatched_sell_count":len(bot_unmatched)},
         "excluded_external_activity":{"unmatched_sells":excluded_external_sells,
             "unknown_basis_assets":[{"symbol":x.get("symbol"),"contract":x.get("contract")} for x in external_assets]},
