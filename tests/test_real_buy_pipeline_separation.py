@@ -128,6 +128,11 @@ class RealPaperIsolation(unittest.TestCase):
        patch.object(p.real_trader,"native_balance",return_value=1000*10**18):
    ok,reason,_=p._capacity(real,self.health)
   self.assertFalse(ok); self.assertEqual(reason,"REAL_CAPITAL_LIMIT")
+ def test_real_capacity_fails_closed_when_full_wallet_sync_is_degraded(self):
+  real=dict(self.real); real["syncStatus"]="DEGRADED"
+  ok,reason,_=p._capacity(real,self.health)
+  self.assertFalse(ok); self.assertEqual(reason,"REAL_WALLET_SYNC_NOT_FRESH")
+
  def test_real_capacity_fails_closed_on_stale_wallet_sync(self):
   real=dict(self.real); real["lastSuccessfulWalletSync"]="2020-01-01T00:00:00+00:00"
   ok,reason,_=p._capacity(real)
