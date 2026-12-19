@@ -680,26 +680,27 @@ def real_trading_text(model, title="🤖 SDA REAL TRADING"):
         return "\n".join([title, "Portfolio: UNVERIFIED", "Available SDA: UNVERIFIED",
             "Positions: UNVERIFIED", "Accounting: ⚪ UNVERIFIED", "Valuation: ⚪ UNVERIFIED",
             "BUY: ⚪ UNVERIFIED", "SELL: ⚪ UNVERIFIED", "Market: ⚪ UNVERIFIED"])
-    value = data.get("indicative_full_wallet_value")
-    if value is None or model.get("valuation_status") == "UNVERIFIED":
+    value = model.get("portfolio_value")
+    if value is None:
         portfolio = "PARTIAL / UNVERIFIED"
     else:
-        if model["valuation_status"] == "COMPLETE":
+        if model.get("portfolio_complete") is True:
             qualifier = ""
             lower_prefix = ""
-        elif data.get("indicative_full_wallet_lower_bound") is True:
+        elif model.get("portfolio_lower_bound") is True:
             qualifier = " (partial)"
             lower_prefix = "≥"
         else:
             portfolio = "PARTIAL / UNVERIFIED"
             qualifier = None
             lower_prefix = ""
-        freshness = "STALE · " if not data.get("indicative_snapshot_current") else ""
+        freshness = ("LIVE · " if model.get("portfolio_freshness") == "LIVE" else
+                     "STALE · " if model.get("portfolio_freshness") == "STALE" else "")
         if qualifier is not None:
             portfolio = f"{freshness}{lower_prefix}{value:.4f} SDA{qualifier}"
-    native = (data.get("indicative_native_sda")
-              if data.get("native_balance_verified") and data.get("indicative_snapshot_verified") else None)
-    native_freshness = "STALE · " if native is not None and not data.get("indicative_snapshot_current") else ""
+    native = model.get("portfolio_native_sda")
+    native_freshness = ("LIVE · " if model.get("portfolio_freshness") == "LIVE" else
+                        "STALE · " if model.get("portfolio_freshness") == "STALE" else "")
     native_text = f"{native_freshness}{native:.4f} SDA" if native is not None else "UNVERIFIED"
     raw_buy = str(model.get("buy_status") or "UNVERIFIED").upper()
     if raw_buy == "NO QUALIFYING SIGNAL":
