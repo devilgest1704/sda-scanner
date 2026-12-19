@@ -751,13 +751,15 @@ def _build_dashboard_data(dashboard):
     except Exception:
         deployed_open_sda=None
         pending_buy_sda=None
+    capacity_native=None
     live_native_verified=False
     if sell_positions_verified:
         try:
-            native=real_trader.native_balance(real_trader.wallet_address())/10**18
-            live_native_verified=(isinstance(native,(int,float)) and math.isfinite(native) and native>=0)
+            capacity_native=real_trader.native_balance(real_trader.wallet_address())/10**18
+            live_native_verified=(isinstance(capacity_native,(int,float))
+                                  and math.isfinite(capacity_native) and capacity_native>=0)
         except (OSError,RuntimeError,TypeError,ValueError):
-            native=None
+            capacity_native=None
     worker_sync_status=str((worker or {}).get("syncStatus") or "").upper()
     worker_sync_error=str((worker or {}).get("lastSyncError") or "")
     allowed_degraded_errors={
@@ -778,8 +780,8 @@ def _build_dashboard_data(dashboard):
     capacity_verified=bool(sell_positions_verified and sync_admission_ok and profile_ok
                             and live_native_verified and deployed_open_sda is not None
                             and pending_buy_sda is not None and not pending_buys)
-    available_capital_sda=(max(0.0,min(capacity_cap_sda-deployed_open_sda-pending_buy_sda,native))
-                           if native is not None and deployed_open_sda is not None
+    available_capital_sda=(max(0.0,min(capacity_cap_sda-deployed_open_sda-pending_buy_sda,capacity_native))
+                           if capacity_native is not None and deployed_open_sda is not None
                            and pending_buy_sda is not None else None)
     buy_records=[{"symbol":x.get("symbol") or "UNKNOWN","at":x.get("at"),
         "invested_sda":rb._finite_number(x.get("invested_sda")),"tx":x.get("tx"),
