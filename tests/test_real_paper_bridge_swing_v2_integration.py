@@ -87,8 +87,8 @@ def _run_case(price=None, unavailable=False, buy_data_available=True, paper_open
         if wallet_sync_exception:
             wallet_sync.side_effect = RuntimeError("wallet snapshot persistence failed")
         if wallet_sync_incomplete:
-            wallet_sync.return_value = {"ok": False, "syncStatus": "FAILED",
-                                        "syncError": "blockchain reconciliation incomplete", "imported": []}
+            wallet_sync.return_value = {"ok": False, "syncStatus": "DEGRADED",
+                                        "syncError": "FULL_WALLET_BALANCE_VERIFICATION_INCOMPLETE", "imported": []}
         with ExitStack() as stack:
             stack.enter_context(patch.object(bridge, "STATE_FILE", bridge_state_file))
             stack.enter_context(patch.object(bridge, "EVENTS_FILE", events_file))
@@ -225,7 +225,8 @@ def test_incomplete_blockchain_sync_keeps_sell_evaluation_independent():
         "0.0202", wallet_sync_incomplete=True)
     assert row["decision_action"] == "HOLD"
     assert evaluate_calls == decide_calls == 1
-    assert state["syncStatus"] == "FAILED"
+    assert state["syncStatus"] == "DEGRADED"
+    assert state["lastSyncError"] == "FULL_WALLET_BALANCE_VERIFICATION_INCOMPLETE"
     assert state["lastSuccessfulWalletSync"] == "previous-success"
     assert buy_calls == 0
 

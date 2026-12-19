@@ -356,9 +356,29 @@ def test_legacy_snapshot_without_bot_scope_keeps_strict_all_wallet_check(tmp_pat
     assert trader.saved == 0
 
 
-def test_external_wallet_balance_mismatch_does_not_block_verified_bot_sync(tmp_path, monkeypatch):
+def test_external_wallet_balance_mismatch_keeps_overall_sync_degraded_but_bot_ledger_complete(tmp_path, monkeypatch):
     source = snapshot()
     source["validation"]["wallet_balances_verified"] = False
+    source["validation"]["bot_wallet_balances_verified"] = True
+    source["wallet_value_complete"] = False
+    source["bot_portfolio_value_complete"] = False
+    path = tmp_path / "real_accounting_state.json"
+    path.write_text(json.dumps(source), encoding="utf-8")
+    trader = FakeTrader()
+    result = reconciliation.reconcile_manual_buys(trader, snapshot_path=path)
+    assert result["ok"] is False
+    assert result["syncStatus"] == "DEGRADED"
+    assert result["syncError"] == "FULL_WALLET_BALANCE_VERIFICATION_INCOMPLETE"
+    assert result["valuationStatus"] == "PARTIAL"
+    assert result["lastSuccessfulWalletSync"] is None
+    assert result["lastSuccessfulBotWalletSync"] is not None
+    assert len(result["imported"]) == 1
+    assert trader.saved == 1
+
+
+def test_price_only_partial_valuation_does_not_degrade_verified_wallet_sync(tmp_path, monkeypatch):
+    source = snapshot()
+    source["validation"]["wallet_balances_verified"] = True
     source["validation"]["bot_wallet_balances_verified"] = True
     source["wallet_value_complete"] = False
     source["bot_portfolio_value_complete"] = False
@@ -369,6 +389,8 @@ def test_external_wallet_balance_mismatch_does_not_block_verified_bot_sync(tmp_p
     assert result["ok"] is True
     assert result["syncStatus"] == "FRESH"
     assert result["valuationStatus"] == "PARTIAL"
+    assert result["lastSuccessfulWalletSync"] is not None
+    assert result["lastSuccessfulBotWalletSync"] is not None
     assert trader.saved == 1
 
 
