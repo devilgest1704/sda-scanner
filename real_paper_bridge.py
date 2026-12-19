@@ -73,12 +73,18 @@ def sell_health(actions, positions=None):
     counts = {}
     for status in statuses:
         counts[status] = counts.get(status, 0) + 1
-    evaluated_tokens = {str(a.get("token")).lower() for a in rows if a.get("token")}
+    attempted_tokens = {str(a.get("token")).lower() for a in rows if a.get("token")}
+    evaluated_tokens = {
+        str(a.get("token")).lower() for a in rows
+        if a.get("token") and a.get("failure_category") is None
+        and _wallet_balance_verified(a.get("wallet_verification_status"))
+    }
     expected_tokens = {
         str(token).lower() for token, position in (positions or {}).items()
         if isinstance(position, dict)
     }
-    missing_tokens = sorted(expected_tokens - evaluated_tokens)
+    missing_tokens = sorted(expected_tokens - attempted_tokens)
+    skipped_tokens = sorted(expected_tokens - evaluated_tokens)
     unverified_rows = [
         a for a in rows
         if str(a.get("status") or "").upper() in SELL_UNVERIFIED_STATUSES
@@ -108,8 +114,10 @@ def sell_health(actions, positions=None):
         health = "SELL_HOLD"
     return {
         "health": health, "protection_status": protection_status,
-        "evaluated": len(evaluated_tokens), "positions_total": len(expected_tokens),
-        "missing_tokens": missing_tokens, "status_counts": counts,
+        "evaluated": len(evaluated_tokens), "attempted": len(attempted_tokens),
+        "positions_total": len(expected_tokens), "positions_skipped": len(skipped_tokens),
+        "skipped_tokens": skipped_tokens, "missing_tokens": missing_tokens,
+        "status_counts": counts,
         "errors": [{"token": a.get("token"), "symbol": a.get("symbol"),
                     "status": a.get("status"), "error": a.get("error") or a.get("failure_code")}
                    for a in errors][:20],
