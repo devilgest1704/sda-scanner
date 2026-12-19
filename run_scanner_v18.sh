@@ -256,6 +256,12 @@ run_one_scan() {
     echo "::warning::REAL wallet/SELL reconciliation failed or timed out; preserve DEGRADED/UNVERIFIED status and keep REAL BUY fail-closed." >&2
   fi
   trace_sell_cycle sell_complete "$real_sell_rc"
+  # Refresh the pinned worker heartbeat and SELL timestamp immediately after
+  # SELL-first reconciliation. BUY admission later in this same scan must not
+  # reject fresh SELL evidence because the last end-of-scan checkpoint is old.
+  if ! python -m tools.worker_code_pin status --output real_worker_status.json; then
+    echo "::warning::REAL worker pre-BUY heartbeat refresh unavailable; BUY admission remains fail-closed." >&2
+  fi
   real_sell_elapsed=$(( $(date +%s) - real_sell_started ))
   echo "⏱️ SCAN STAGE real_wallet_sell_reconciliation: ${real_sell_elapsed}s"
   if [ "$real_sell_elapsed" -gt 120 ]; then

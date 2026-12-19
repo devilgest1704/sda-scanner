@@ -30,6 +30,20 @@ class WorkerLifecycleTests(unittest.TestCase):
         self.assertIn("return 1", runner)
         self.assertIn("until checkpoint_state", runner)
 
+    def test_sell_refreshes_worker_heartbeat_before_buy_data_and_pipeline(self):
+        runner = (Path(__file__).resolve().parents[1] / "run_scanner_v18.sh").read_text(encoding="utf-8")
+        sell_complete = runner.index('trace_sell_cycle sell_complete "$real_sell_rc"')
+        heartbeat_refresh = runner.index(
+            "python -m tools.worker_code_pin status --output real_worker_status.json",
+            sell_complete,
+        )
+        market_start = runner.index("trace_sell_cycle market_start", sell_complete)
+        buy_pipeline = runner.index("python -m tools.real_buy_pipeline", market_start)
+        self.assertLess(sell_complete, heartbeat_refresh)
+        self.assertLess(heartbeat_refresh, market_start)
+        self.assertLess(market_start, buy_pipeline)
+        self.assertIn("BUY admission remains fail-closed", runner[heartbeat_refresh:market_start])
+
     def test_watchdog_authentication_health_and_single_writer_checks(self):
         watchdog = (Path(__file__).resolve().parents[1] / ".github" / "workflows" / "scanner_watchdog.yml").read_text(encoding="utf-8")
         self.assertIn("GH_TOKEN: ${{ github.token }}", watchdog)
