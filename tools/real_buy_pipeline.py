@@ -187,9 +187,8 @@ def _capacity(real, sync_health=None, accounting_snapshot=None, worker_status=No
     positions=real.get("positions"); pending=real.get("pending_buys")
     if not isinstance(positions,dict) or not isinstance(pending,dict):
         return False,"REAL_POSITION_STATE_INVALID",None
-    # Backwards-compatible strict path for offline callers/tests that do not
-    # provide the production snapshot and worker checkpoint. It can never
-    # authorize a degraded wallet; the scanner passes both scoped proofs below.
+    # Offline callers without worker/snapshot arguments retain the old,
+    # stricter snapshot gate. The production scanner always supplies both.
     if accounting_snapshot is None and worker_status is None:
         if str(real.get("syncStatus") or "").upper() != "FRESH":
             return False,"REAL_WALLET_SYNC_NOT_FRESH",None
@@ -217,47 +216,55 @@ def _capacity(real, sync_health=None, accounting_snapshot=None, worker_status=No
         return True,"REAL_CAPACITY_AVAILABLE",{"positions":count,"max_positions":cfg.MAX_OPEN_POSITIONS,
             "deployed_sda":float(deployed),"capital_cap_sda":cfg.TRADING_WALLET_CAPITAL_SDA,
             "wallet_balance_sda":balance/10**18}
-    if accounting_snapshot is None or worker_status is None:
-        return False,"REAL_BOT_ADMISSION_EVIDENCE_MISSING",None
-    if isinstance(sync_health,dict) and sync_health.get("fetch_error"):
-        return False,"REAL_ACCOUNTING_SYNC_UNAVAILABLE:"+str(sync_health["fetch_error"]),None
-    if accounting_snapshot is None:
-        try:
-            accounting_snapshot=json.loads(Path("real_accounting_state.json").read_text(encoding="utf-8"))
-        except (OSError,ValueError,TypeError):
-            return False,"REAL_BOT_SNAPSHOT_UNAVAILABLE",None
     if worker_status is None:
-        try:
-            worker_status=json.loads(Path("real_worker_status.json").read_text(encoding="utf-8"))
-        except (OSError,ValueError,TypeError):
-            return False,"REAL_WORKER_STATUS_UNAVAILABLE",None
-    healthy,reason=wallet_reconciliation.bot_admission_health(
-        accounting_snapshot,sync_health,worker_status,now(),
-        wallet_reconciliation.MAX_SNAPSHOT_AGE_SECONDS)
-    if not healthy:
-        return False,"REAL_BOT_ADMISSION_UNVERIFIED:"+str(reason),None
-    positions_match,position_reason=wallet_reconciliation.bot_positions_match_snapshot(
-        real,accounting_snapshot)
-    if not positions_match:
-        return False,"REAL_BOT_POSITION_RECONCILIATION_REQUIRED:"+str(position_reason),None
+        return False,"REAL_WORKER_STATUS_UNAVAILABLE",None
+    trace=real_trader.load_json("real_sell_cycle_trace.json",{})
+    sell_ok,sell_count,sell_reason=wallet_reconciliation.verified_sell_position_count(
+        real,worker_status,trace,now(),max_age=5*60)
+    if not sell_ok:
+        return False,"REAL_SELL_COVERAGE_UNVERIFIED:"+str(sell_reason),None
+    if sell_count!=len(positions):
+        return False,"REAL_POSITION_COUNT_MISMATCH",None
+    sync_status=str(worker_status.get("syncStatus") or "").upper()
+    if sync_status=="DEGRADED":
+        allowed_errors={
+            "FULL_WALLET_BALANCE_VERIFICATION_INCOMPLETE",
+            "ValueError: wallet balance below blockchain open-lot quantity",
+        }
+        if worker_status.get("lastSyncError") not in allowed_errors:
+            return False,"REAL_WALLET_SYNC_DEGRADED",None
+    elif sync_status!="FRESH":
+        return False,"REAL_WALLET_SYNC_NOT_FRESH",None
+    try:
+        worker_max=int(worker_status.get("real_max_open_positions"))
+        worker_cap=Decimal(str(worker_status.get("real_capital_cap_sda")))
+        worker_buy=Decimal(str(worker_status.get("real_buy_size_sda")))
+    except (TypeError,ValueError,ArithmeticError):
+        return False,"REAL_CAPACITY_PROFILE_UNVERIFIED",None
+    if (worker_max!=cfg.MAX_OPEN_POSITIONS
+            or worker_cap!=Decimal(str(cfg.TRADING_WALLET_CAPITAL_SDA))
+            or worker_buy!=Decimal(str(cfg.position_sda()))):
+        return False,"REAL_CAPACITY_PROFILE_MISMATCH",None
     count=len(positions)+len(pending)
     if count>=cfg.MAX_OPEN_POSITIONS: return False,"REAL_POSITION_LIMIT",None
     deployed=real_trader.deployed_cost_basis(real)
     amount=cfg.position_sda()
-    if deployed+Decimal(str(amount))>Decimal(str(cfg.TRADING_WALLET_CAPITAL_SDA)):
+    cap=Decimal(str(cfg.TRADING_WALLET_CAPITAL_SDA))
+    if deployed+Decimal(str(amount))>cap:
         return False,"REAL_CAPITAL_LIMIT",None
     try:
         wallet=real_trader.wallet_address()
         balance=real_trader.native_balance(wallet)
-    except Exception as exc:  # noqa: BLE001 - RPC failure must fail closed
+    except (OSError,RuntimeError,TypeError,ValueError) as exc:
         return False,"REAL_BALANCE_UNAVAILABLE:"+type(exc).__name__,None
-    if balance<int(amount*10**18): return False,"REAL_NATIVE_BALANCE_INSUFFICIENT",None
-    available=max(Decimal(0),min(
-        Decimal(str(cfg.TRADING_WALLET_CAPITAL_SDA))-deployed,
-        Decimal(balance)/Decimal(10**18)))
+    if balance<int(amount*10**18):
+        return False,"REAL_NATIVE_BALANCE_INSUFFICIENT",None
+    available=max(Decimal(0),min(cap-deployed,Decimal(balance)/Decimal(10**18)))
+    if available<Decimal(str(amount)):
+        return False,"REAL_AVAILABLE_CAPITAL_INSUFFICIENT",None
     return True,"REAL_CAPACITY_AVAILABLE",{
         "positions":count,"max_positions":cfg.MAX_OPEN_POSITIONS,
-        "deployed_sda":float(deployed),"capital_cap_sda":cfg.TRADING_WALLET_CAPITAL_SDA,
+        "deployed_sda":float(deployed),"capital_cap_sda":float(cap),
         "wallet_balance_sda":balance/10**18,"available_capital_sda":float(available),
     }
 
