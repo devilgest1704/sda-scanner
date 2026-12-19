@@ -344,31 +344,18 @@ def reconcile():
     if not wallet_sync.get("ok"):
         actions.append({"action": "WALLET_RECONCILIATION", "status": wallet_sync.get("syncStatus", "FAILED"),
                         "error": wallet_sync.get("syncError"), "at": _now()})
-    actions.extend(_reconcile_real_wallets(real_trader, swing_executor))
-    wallet_reconcile_errors = [a for a in actions
-                               if a.get("action") in {"MANUAL_SELL_RECONCILIATION",
-                                                     "WALLET_RECONCILIATION"}
-                               and a.get("status") in {"ERROR", "FAILED", "STALE", "DEGRADED"}]
+    # Do not perform a second full wallet-balance pass here. Each open position
+    # is reconciled exactly once in the SELL loop by reconcile_position(), which
+    # first resolves any pending SELL intent and then verifies its live balance.
+    # This avoids serial duplicate RPC reads while preserving BUY fail-closed:
+    # snapshot health and every position-level wallet result are combined below.
     snapshot_sync_ok = bool(wallet_sync.get("ok"))
-    wallet_sync["ok"] = snapshot_sync_ok and not wallet_reconcile_errors
-    real_state = real_trader.load_state()
-    if wallet_sync["ok"]:
-        real_state["lastSuccessfulReconciliation"] = _now()
-        real_state["syncStatus"] = "FRESH"
-        real_state["lastSyncError"] = None
-        if _safe_save_real_state(real_trader, real_state, wallet_sync, actions):
-            wallet_sync["lastSuccessfulReconciliation"] = real_state["lastSuccessfulReconciliation"]
-    else:
-        if snapshot_sync_ok:
-            wallet_sync["syncStatus"] = "DEGRADED"
-            wallet_sync["syncError"] = "; ".join(
-                str(a.get("error") or a.get("status") or "wallet position reconciliation failed")
-                for a in wallet_reconcile_errors
-            ) or "wallet position reconciliation failed"
-        real_state["syncStatus"] = wallet_sync.get("syncStatus") or "DEGRADED"
-        real_state["lastSyncAttemptAt"] = wallet_sync.get("lastSyncAttemptAt") or real_state.get("lastSyncAttemptAt")
-        real_state["lastSyncError"] = wallet_sync.get("syncError") or "wallet reconciliation failed"
-        _safe_save_real_state(real_trader, real_state, wallet_sync, actions)
+    wallet_position_errors = []
+    if migrated and real_trader.load_state().get("positions"):
+        wallet_position_errors.append({
+            "status": "MIGRATION_BASELINE",
+            "error": "SELL position verification deferred during one-time strategy migration",
+        })
     pre_paper_action_count = len(actions)
     _persist_events(actions)
 
@@ -483,6 +470,12 @@ def reconcile():
                                         "token": token, "symbol": symbol, "at": _now()})
                     wallet_reconciliation = reconciliation.get("wallet") or {}
                     wallet_verification_status = wallet_reconciliation.get("status") or "UNKNOWN"
+                    if (not _wallet_balance_verified(wallet_verification_status)
+                            and wallet_verification_status not in {"SELL_INTENT_ACTIVE", "NO_POSITION"}):
+                        wallet_position_errors.append({
+                            "token": token, "status": wallet_verification_status,
+                            "error": wallet_reconciliation.get("error") or "position wallet balance was not verified",
+                        })
                     if wallet_verification_status == "CLOSED_MANUAL_RECONCILED":
                         at = _now()
                         evidence = record_position_evidence(token, "CLOSED", wallet_verification_status, timestamp=at)
@@ -552,6 +545,12 @@ def reconcile():
                                     "at": at})
                 except Exception as exc:
                     at = _now()
+                    if (not _wallet_balance_verified(wallet_verification_status)
+                            and wallet_verification_status not in {"SELL_INTENT_ACTIVE", "NO_POSITION"}):
+                        wallet_position_errors.append({
+                            "token": token, "status": wallet_verification_status,
+                            "error": f"{type(exc).__name__}: {str(exc)[:300]}",
+                        })
                     evidence = record_position_evidence(
                         token, "ERROR", wallet_verification_status,
                         error=f"{type(exc).__name__}: {str(exc)[:500]}", timestamp=at,
@@ -579,6 +578,43 @@ def reconcile():
                 }
                 for token in real_state.get("positions", {})
             }
+
+    # Publish wallet reconciliation health only after every open position
+    # has had its single, ordered wallet check inside the SELL-first loop.
+    try:
+        real_state = real_trader.load_state()
+        if snapshot_sync_ok and not wallet_position_errors:
+            wallet_sync["ok"] = True
+            wallet_sync["syncStatus"] = "FRESH"
+            wallet_sync["syncError"] = None
+            real_state["lastSuccessfulReconciliation"] = _now()
+            real_state["syncStatus"] = "FRESH"
+            real_state["lastSyncError"] = None
+            wallet_sync["lastSuccessfulReconciliation"] = real_state["lastSuccessfulReconciliation"]
+        elif snapshot_sync_ok:
+            wallet_sync["ok"] = False
+            wallet_sync["syncStatus"] = "DEGRADED"
+            wallet_sync["syncError"] = "; ".join(
+                f"{item.get('token') or 'REAL wallet'}: {item.get('error') or item.get('status')}"
+                for item in wallet_position_errors
+            ) or "position wallet verification incomplete"
+            real_state["syncStatus"] = "DEGRADED"
+            real_state["lastSyncAttemptAt"] = wallet_sync.get("lastSyncAttemptAt") or _now()
+            real_state["lastSyncError"] = wallet_sync["syncError"]
+            actions.append({"action": "WALLET_RECONCILIATION", "status": "DEGRADED",
+                            "error": wallet_sync["syncError"], "at": _now()})
+        else:
+            wallet_sync["ok"] = False
+            real_state["syncStatus"] = wallet_sync.get("syncStatus") or "FAILED"
+            real_state["lastSyncAttemptAt"] = wallet_sync.get("lastSyncAttemptAt") or real_state.get("lastSyncAttemptAt")
+            real_state["lastSyncError"] = wallet_sync.get("syncError") or "blockchain snapshot reconciliation failed"
+        _safe_save_real_state(real_trader, real_state, wallet_sync, actions)
+    except Exception as exc:
+        wallet_sync["ok"] = False
+        wallet_sync["syncStatus"] = "DEGRADED"
+        wallet_sync["syncError"] = f"REAL ledger health update failed: {type(exc).__name__}: {str(exc)[:240]}"
+        actions.append({"action": "WALLET_RECONCILIATION", "status": "FAILED",
+                        "error": wallet_sync["syncError"], "at": _now()})
 
     state["pending_sell"] = []
     state["last_run"] = _now()
