@@ -825,6 +825,13 @@ def portfolio_diagnostics_text(model):
                          f"({len(data.get('live_wallet_unpriced_tokens') or [])} unpriced)")
     if snapshot_verified and not snapshot_current and data.get("indicative_full_wallet_value") is not None:
         lines.insert(5,f"Last verified wallet: STALE · ≥{data['indicative_full_wallet_value']:.4f} SDA")
+    realized=data.get("realized_pnl")
+    if realized is not None:
+        prefix="STALE · " if data.get("realized_pnl_stale") or data.get("pnl_stale") else ""
+        lines.insert(8,f"Realized PnL: {prefix}{realized:+.2f} SDA")
+    open_pnl=data.get("open_pnl")
+    lines.insert(9,f"Unrealized PnL: {open_pnl:+.2f} SDA" if open_pnl is not None
+                 else "Unrealized PnL: UNVERIFIED")
     lines.extend(f"• {str(name)[:24]}" for name in unpriced[:SCANNER_LIMIT * 6])
     if not unpriced:
         lines.append("None")
