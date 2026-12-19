@@ -19,6 +19,9 @@ from tools.timestamp_freshness import parse_utc_timestamp, age_seconds
 SCANNER_LIMIT = 5
 # Same freshness window the shared signal engine applies to entry data.
 SCANNER_STALE_SECONDS = float(v30_view.v30.MAX_ENTRY_DATA_AGE_SEC)
+# Market source status tolerates the observed 6–8 minute full scanner cycle.
+# BUY quote freshness remains on the stricter V30 entry-data threshold above.
+MARKET_STATUS_STALE_SECONDS = max(SCANNER_STALE_SECONDS, 7 * 60)
 STATUS_ICONS = {"READY": "🟢", "NO SIGNAL": "🟡", "BLOCKED": "🟡", "DATA STALE": "🟡",
                 "DATA UNAVAILABLE": "⚪", "UNVERIFIED": "⚪", "UNKNOWN": "⚪"}
 
@@ -107,9 +110,9 @@ def _counts(rows):
     return ready, watch
 
 
-def _scanner_stale(rows, now=None):
+def _scanner_stale(rows, now=None, max_age=SCANNER_STALE_SECONDS):
     age = age_seconds(rows.updated_at, now=now)
-    return age is None or age > SCANNER_STALE_SECONDS
+    return age is None or age > max_age
 
 
 def _sda(value):
@@ -365,7 +368,8 @@ def _scanner_inputs(dashboard, portfolio_data=None):
     market_unavailable = (not isinstance(market_state, dict)
                           or market_health in unavailable_health
                           or worker_market_health in unavailable_health)
-    market_stale = (_scanner_stale(market_rows) or _scanner_stale(rows)
+    market_stale = (_scanner_stale(market_rows, max_age=MARKET_STATUS_STALE_SECONDS)
+                    or _scanner_stale(rows, max_age=MARKET_STATUS_STALE_SECONDS)
                     or market_health in degraded_health or worker_market_health in degraded_health)
     fresh_quotes = sum(
         1 for row in rows
