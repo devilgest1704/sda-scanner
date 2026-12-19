@@ -203,6 +203,76 @@ def bot_positions_match_snapshot(real_state, snapshot):
     return True, None
 
 
+def verified_sell_position_count(real_state, worker, trace, now=None, max_age=5 * 60):
+    """Verify the current open-position count from fresh, complete SELL-first evidence."""
+    now = now or datetime.now(UTC)
+    if not real_accounting_health.worker_ready(worker, now, max_age=15 * 60):
+        return False, 0, "REAL_WORKER_NOT_APPROVED_OR_FRESH"
+    if not isinstance(real_state, dict) or not isinstance(trace, dict):
+        return False, 0, "SELL_POSITION_EVIDENCE_MISSING"
+    current = trace.get("current")
+    if not isinstance(current, dict):
+        return False, 0, "SELL_CYCLE_TRACE_MISSING"
+    updated = _stamp(trace.get("updated_at"))
+    completed = _stamp(current.get("sell_stage_completion"))
+    worker_sell = _stamp(worker.get("last_real_sell_evaluation_at"))
+    if any(x is None for x in (updated, completed, worker_sell)):
+        return False, 0, "SELL_CYCLE_TIMESTAMP_INVALID"
+    if any(not 0 <= (now - x).total_seconds() <= max_age for x in (updated, completed, worker_sell)):
+        return False, 0, "SELL_CYCLE_EVIDENCE_STALE"
+    if abs((worker_sell - completed).total_seconds()) > 60:
+        return False, 0, "SELL_CYCLE_CHECKPOINT_MISMATCH"
+    if (current.get("worker_sha") != worker.get("worker_code_sha")
+            or current.get("worker_head_sha") != worker.get("worker_head_sha")):
+        return False, 0, "SELL_CYCLE_WORKER_IDENTITY_MISMATCH"
+    if current.get("sell_stage_exit_code") != 0 or current.get("sell_health") != "ACTIVE":
+        return False, 0, "SELL_CYCLE_NOT_HEALTHY"
+    try:
+        total = int(current.get("positions_total"))
+        evaluated = int(current.get("positions_evaluated"))
+        skipped = int(current.get("positions_skipped"))
+        rpc_failures = int(current.get("rpc_failures"))
+        pending_intents = int(current.get("pending_intents") or 0)
+        worker_total = int(worker.get("real_positions_total"))
+        worker_evaluated = int(worker.get("real_positions_evaluated"))
+    except (TypeError, ValueError, OverflowError):
+        return False, 0, "SELL_CYCLE_COVERAGE_INVALID"
+    if (total <= 0 or evaluated != total or skipped != 0 or rpc_failures != 0
+            or pending_intents != 0 or worker_total != total or worker_evaluated != evaluated):
+        return False, 0, "SELL_CYCLE_COVERAGE_INCOMPLETE"
+    evidence = current.get("position_evidence")
+    positions = real_state.get("positions")
+    if not isinstance(evidence, dict) or not isinstance(positions, dict):
+        return False, 0, "SELL_POSITION_ROWS_MISSING"
+    runtime_tokens = set()
+    for key, position in positions.items():
+        if not isinstance(position, dict):
+            return False, 0, "SELL_RUNTIME_POSITION_INVALID"
+        token = str(position.get("token") or key).lower()
+        raw = position.get("remaining_quantity")
+        if raw is None:
+            raw = position.get("token_amount_raw")
+        try:
+            if Decimal(str(raw)) > 0:
+                runtime_tokens.add(token)
+        except Exception:
+            return False, 0, "SELL_RUNTIME_POSITION_INVALID"
+    evidence_tokens = {str(token).lower() for token in evidence}
+    if runtime_tokens != evidence_tokens or len(evidence_tokens) != evaluated:
+        return False, 0, "SELL_RUNTIME_POSITION_SET_MISMATCH"
+    for token, row in evidence.items():
+        if not isinstance(row, dict):
+            return False, 0, "SELL_POSITION_EVIDENCE_INVALID"
+        if (row.get("failure_category") is not None
+                or row.get("status") not in {"NO_THRESHOLD", "HOLD", "TRAILING_HOLD"}
+                or row.get("wallet_verification_status") not in {"UNCHANGED", "WALLET_EXCESS_IGNORED"}):
+            return False, 0, "SELL_POSITION_NOT_VERIFIED:" + str(token).lower()
+        evaluated_at = _stamp(row.get("last_successful_evaluation") or row.get("timestamp"))
+        if evaluated_at is None or not 0 <= (now - evaluated_at).total_seconds() <= max_age:
+            return False, 0, "SELL_POSITION_EVIDENCE_STALE:" + str(token).lower()
+    return True, total, None
+
+
 def _load_sync_health(snapshot_path):
     if snapshot_path is not None:
         return json.loads(Path(snapshot_path).with_name("real_accounting_sync_health.json").read_text(encoding="utf-8"))
