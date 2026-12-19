@@ -660,8 +660,10 @@ def presentation_model(dashboard, data=None):
                          else "VERIFIED" if data.get("accounting_current") is True
                          and data.get("accounting_bot_reconciliation_status") == "COMPLETE"
                          else "DEGRADED")
-    if data.get("indicative_snapshot_current") is True:
-        valuation_status = ("COMPLETE" if data.get("indicative_full_wallet_complete") is True
+    if data.get("accounting_current") is True:
+        # Use the authoritative accounting completeness flag. Indicative marks
+        # can cover only priced assets and must not hide unpriced wallet assets.
+        valuation_status = ("COMPLETE" if data.get("full_wallet_complete") is True
                             else "PARTIAL")
     else:
         valuation_status = ("STALE" if data.get("accounting_verified") is True
