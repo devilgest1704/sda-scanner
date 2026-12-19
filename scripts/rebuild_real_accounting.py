@@ -609,6 +609,27 @@ def fetch_transaction_detail(transaction_hash):
         return transaction_hash,{},str(exc)
 
 
+def transaction_detail_missing_from_address_index(row):
+    """Return true only when the paginated address index lacks core tx evidence."""
+    if not isinstance(row,dict):
+        return True
+    fee=row.get("fee")
+    return not (
+        row.get("from") is not None
+        and "to" in row
+        and row.get("value") is not None
+        and row.get("status") not in (None,"")
+        and row.get("result") not in (None,"")
+        and isinstance(fee,dict)
+        and fee.get("value") is not None
+    )
+
+
+def transaction_hashes_requiring_detail(hashes, txmap):
+    """Fetch details only for transfer/internal hashes absent or incomplete in tx rows."""
+    return [h for h in hashes if transaction_detail_missing_from_address_index(txmap.get(h))]
+
+
 def rpc(method,params):
     global RETRIES
     retryable_statuses = {429, 500, 502, 503, 520, 521, 522, 523, 524}
@@ -877,16 +898,17 @@ def main():
     hashes=sorted({str(x.get("hash") or "").lower() for x in txs if x.get("hash")} | {str(x.get("transaction_hash") or "").lower() for x in transfers if x.get("transaction_hash")} | {str(x.get("transaction_hash") or "").lower() for x in internal if x.get("transaction_hash")})
     txmap={str(t.get("hash") or "").lower():t for t in txs}
     details={}; errors={}; logs={}; log_errors={}
-    # Address-level token transfers and internal transactions are already fully
-    # paginated. Fetch transaction details concurrently, then fetch event logs
-    # only for router transactions, where WSDA mint/proceeds events are needed.
+    # The paginated address-transaction endpoint already supplies complete
+    # top-level tx evidence for most hashes. Fetch detail only for token-transfer
+    # and internal hashes that are absent or incomplete in that index.
+    detail_hashes=transaction_hashes_requiring_detail(hashes,txmap)
     with ThreadPoolExecutor(max_workers=EXPLORER_HTTP_WORKERS) as pool:
-        futures=[pool.submit(fetch_transaction_detail,h) for h in hashes]
+        futures=[pool.submit(fetch_transaction_detail,h) for h in detail_hashes]
         for i,future in enumerate(as_completed(futures),1):
             h,detail,detail_error=future.result()
             details[h]=detail
             if detail_error: errors[h]=detail_error
-            if i%50==0: print(f"Transaction details {i}/{len(hashes)}",flush=True)
+            if i%50==0: print(f"Transaction details {i}/{len(detail_hashes)}",flush=True)
     router_hashes=[h for h in hashes
         if addr((details.get(h) or {}).get("to") or txmap.get(h,{}).get("to"))==ROUTER]
     def collect_router_logs(h):
@@ -938,6 +960,8 @@ def main():
             "internal_transaction_pages":ip,"token_holdings_pages":hp},
         "counts":{"transactions":len(txs),"token_transfers":len(transfers),
             "internal_transactions":len(internal),"transaction_details":len(details),
+            "transaction_detail_fetches":len(detail_hashes),
+            "transaction_details_from_address_index":len(hashes)-len(detail_hashes),
             "transaction_detail_errors":len(errors),"router_transactions_with_logs":len(logs),
             "log_fetch_errors":len(log_errors),"token_holdings":len(holdings)},
         "native_balance_wei":str(native),"native_balance_sda":str(Decimal(native)/Decimal(10**18)),
