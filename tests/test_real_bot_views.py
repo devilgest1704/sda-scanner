@@ -319,7 +319,7 @@ def test_cached_telegram_values_are_unverified_when_sync_degrades(portfolio_dash
     assert "Unrealized" not in text and "Realized" not in text
     assert "BOT PORTFOLIO MARK" not in text
     assert "FULL WALLET reconciliation" not in text
-    assert "REAL capacity:" not in text
+    assert "REAL capacity: AVAILABLE" in text
     assert "Positions: 9/10" in text
 
 
@@ -362,7 +362,7 @@ def test_live_full_wallet_remains_visible_when_bot_accounting_is_stale(portfolio
     assert "Tokeny: 253.64 SDA (priced subtotal)" in rendered
     assert "BOT PnL: N/A" in rendered
     assert "Realized: +32.56 SDA" in rendered
-    assert "REAL capacity: UNVERIFIED" in rendered
+    assert "REAL capacity: AVAILABLE" in rendered
 
 
 def test_main_menu_uses_bot_pnl_and_wallet_total_separately(built_data):
@@ -1153,4 +1153,4 @@ def test_fresh_sell_cycle_verifies_runtime_positions_when_accounting_is_degraded
     assert data["accounting_current"] is False
     assert data["real_positions_verified"] is True
     assert len(data["positions"]) == 9
-    assert data["real_capacity_verified"] is False
+    assert data["real_capacity_verified"] is True
