@@ -446,6 +446,15 @@ def test_whale_source_failure_fails_closed_and_recovers_automatically(env, monke
     assert "REAL BUY: 🟡 DATA STALE" in worker_degraded
 
 
+def test_market_status_cycle_slack_does_not_relax_buy_quote_freshness():
+    now = datetime.now(timezone.utc)
+    rows = SimpleNamespace(updated_at=(now - timedelta(minutes=8)).isoformat())
+    assert telegram_home._scanner_stale(rows, now=now) is True
+    assert telegram_home._scanner_stale(
+        rows, now=now, max_age=telegram_home.MARKET_STATUS_STALE_SECONDS
+    ) is False
+
+
 def test_market_source_failure_fails_closed_and_recovers_automatically(env, monkeypatch):
     rows = _rows(_row("ACV", "BUY", 89, blocked=False, phase="CONFIRMATION"))
     env.files["market_source_state.json"] = {
