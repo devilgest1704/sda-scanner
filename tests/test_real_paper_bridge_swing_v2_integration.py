@@ -8,6 +8,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from unittest.mock import Mock, patch
 
+from requests.exceptions import ReadTimeout
+
 import real_market_price as market_prices
 import real_paper_bridge as bridge
 import real_wallet_reconciliation
@@ -100,7 +102,7 @@ def _run_case(price=None, unavailable=False, buy_data_available=True, paper_open
         execute_buy = Mock(side_effect=AssertionError("REAL BUY attempted with unavailable data"))
         def reconcile_wallet(token):
             if first_position_read_timeout and str(token).lower() == TOKEN:
-                raise TimeoutError("RPC read timeout")
+                raise ReadTimeout("RPC read timeout")
             return {"status": "UNCHANGED"}
         wallet_reconcile = Mock(side_effect=reconcile_wallet)
         wallet_sync = Mock(return_value={"ok": True, "syncStatus": "FRESH", "imported": [],
