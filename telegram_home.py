@@ -113,6 +113,8 @@ def _scanner_stale(rows, now=None):
 
 
 def _sda(value):
+    if value is None:
+        return "UNVERIFIED"
     text = f"{value:.2f}"
     return (text[:-3] if text.endswith(".00") else text) + " SDA"
 
@@ -123,31 +125,71 @@ def _held_tokens(positions):
 
 
 def real_capacity(dashboard, portfolio_data=None):
-    """REAL-only admission from the same verified snapshot used by Telegram portfolio views."""
+    """REAL capacity; position count may be verified by SELL coverage independently."""
     if isinstance(portfolio_data, dict):
         worker = portfolio_data.get("worker") or {}
         accounting = portfolio_data.get("state") or {}
-        if (portfolio_data.get("accounting_verified") is not True
-                or portfolio_data.get("accounting_current") is not True):
-            return None
+        state = portfolio_data.get("runtime_state") or {}
+        sync_health = portfolio_data.get("accounting_sync_health") or {}
+        accounting_current = portfolio_data.get("accounting_current") is True
+        accounting_verified = portfolio_data.get("accounting_verified") is True
     else:
         worker = rb._load_worker_status(dashboard) or {}
         try:
             accounting = _safe_load(dashboard, "real_accounting_state.json", {})
+            state = rb._state(dashboard) or {}
+            sync_health = _safe_load(dashboard, "real_accounting_sync_health.json", {})
         except Exception:
-            return None
-    if not isinstance(accounting, dict) or accounting.get("bot_reconciliation_status") != "COMPLETE":
-        return None
-    validation = accounting.get("validation")
-    if not isinstance(validation, dict) or validation.get("router_evidence_verified") is not True:
-        return None
-    if isinstance(portfolio_data, dict):
-        accounting_current = portfolio_data.get("accounting_current") is True
-    else:
+            accounting, state, sync_health = {}, {}, {}
         accounting_current = real_bot_views._accounting_is_current(dashboard, accounting)
-    if (not accounting_current
-            or worker.get("lastBlockchainSnapshotGeneratedAt") != accounting.get("generated_at")):
-        return None
+        accounting_verified = accounting.get("bot_reconciliation_status") == "COMPLETE"
+    if not state:
+        try:
+            state = rb._state(dashboard) or {}
+        except Exception:
+            state = {}
+    try:
+        trace = _safe_load(dashboard, "real_sell_cycle_trace.json", {})
+    except Exception:
+        trace = {}
+    sell_count_ok, sell_count, _sell_count_reason = wallet_reconciliation.verified_sell_position_count(
+        state, worker, trace, datetime.now(timezone.utc), max_age=5 * 60)
+    validation = accounting.get("validation") if isinstance(accounting,dict) else None
+    if (not accounting_verified or not accounting_current
+            or not isinstance(validation,dict)
+            or validation.get("router_evidence_verified") is not True):
+        if not sell_count_ok:
+            return None
+        pending_state = state.get("pending_buys") if isinstance(state,dict) else {}
+        pending = {k:v for k,v in (pending_state or {}).items() if isinstance(v,dict)}
+        cap_value = worker.get("real_capital_cap_sda") or cfg.TRADING_WALLET_CAPITAL_SDA
+        return {
+            "positions": sell_count, "positions_verified": True,
+            "reserved_positions": sell_count + len(pending), "pending": len(pending),
+            "pending_capital": None,
+            "max_positions": int(worker.get("real_max_open_positions") or cfg.MAX_OPEN_POSITIONS),
+            "cap": float(cap_value), "deployed_open": None, "deployed": None,
+            "available": None, "next_buy": None,
+            "held": _held_tokens(state.get("positions") or {}),
+            "sync_status": worker.get("syncStatus"), "admission_verified": False,
+            "position_evidence_source": "FRESH_SELL_CYCLE",
+        }
+    if (worker.get("lastBlockchainSnapshotGeneratedAt") != accounting.get("generated_at")):
+        if not sell_count_ok:
+            return None
+        pending_state = state.get("pending_buys") if isinstance(state,dict) else {}
+        pending = {k:v for k,v in (pending_state or {}).items() if isinstance(v,dict)}
+        return {
+            "positions": sell_count, "positions_verified": True,
+            "reserved_positions": sell_count + len(pending), "pending": len(pending),
+            "pending_capital": None,
+            "max_positions": int(worker.get("real_max_open_positions") or cfg.MAX_OPEN_POSITIONS),
+            "cap": float(worker.get("real_capital_cap_sda") or cfg.TRADING_WALLET_CAPITAL_SDA),
+            "deployed_open": None, "deployed": None, "available": None, "next_buy": None,
+            "held": _held_tokens(state.get("positions") or {}),
+            "sync_status": worker.get("syncStatus"), "admission_verified": False,
+            "position_evidence_source": "FRESH_SELL_CYCLE",
+        }
     consumed_sha = worker.get("lastBlockchainSnapshotSha256")
     expected_sha = real_bot_views.real_accounting_health.snapshot_digest(accounting)
     raw_block = (accounting.get("blockchain_range") or {}).get("latest_block")
@@ -157,7 +199,21 @@ def real_capacity(dashboard, portfolio_data=None):
     except (TypeError, ValueError, OverflowError):
         return None
     if consumed_sha != expected_sha or consumed_block != expected_block:
-        return None
+        if not sell_count_ok:
+            return None
+        pending_state = state.get("pending_buys") if isinstance(state,dict) else {}
+        pending = {k:v for k,v in (pending_state or {}).items() if isinstance(v,dict)}
+        return {
+            "positions": sell_count, "positions_verified": True,
+            "reserved_positions": sell_count + len(pending), "pending": len(pending),
+            "pending_capital": None,
+            "max_positions": int(worker.get("real_max_open_positions") or cfg.MAX_OPEN_POSITIONS),
+            "cap": float(worker.get("real_capital_cap_sda") or cfg.TRADING_WALLET_CAPITAL_SDA),
+            "deployed_open": None, "deployed": None, "available": None, "next_buy": None,
+            "held": _held_tokens(state.get("positions") or {}),
+            "sync_status": worker.get("syncStatus"), "admission_verified": False,
+            "position_evidence_source": "FRESH_SELL_CYCLE",
+        }
     sync_stamp = (worker.get("lastSuccessfulBotWalletSync")
                   or worker.get("lastSuccessfulWalletSync")
                   or accounting.get("generated_at"))
