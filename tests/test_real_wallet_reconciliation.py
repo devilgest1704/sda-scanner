@@ -91,6 +91,7 @@ def snapshot(at=None):
 
 def matching_health(source):
     return {"schema_version": 1, "status": "COMPLETE", "bot_reconciliation_status": "COMPLETE",
+            "full_wallet_reconciliation_status": "INCOMPLETE",
             "latest_rebuild_unresolved_transactions": [],
             "latest_rebuild_status": "COMPLETE",
             "last_verified_block": source["blockchain_range"]["latest_block"],
@@ -412,6 +413,29 @@ def test_invalid_sync_health_fails_closed(tmp_path, monkeypatch, failure):
     assert not result["ok"]
     assert trader.saved == 0
 
+
+
+def test_rpc_read_failures_never_import_from_snapshot_without_live_balance_proof(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    source = snapshot()
+    source["wallet_valuation"] = {"wallet_assets": [{
+        "contract": TOKEN, "category": "BOT", "quantity": "1250",
+        "bot_owned_quantity": "1000", "decimals": 18,
+        "balance_verified": True, "decimals_verified": True,
+        "onchain_balance_raw": str(1250 * 10**18),
+    }]}
+    path = tmp_path / "real_accounting_state.json"
+    path.write_text(json.dumps(source))
+    trader = FakeTrader()
+    trader.token_balance = lambda *_: (_ for _ in ()).throw(TimeoutError("balance RPC timeout"))
+    trader.rpc = lambda *_: (_ for _ in ()).throw(TimeoutError("receipt RPC timeout"))
+
+    failed = reconciliation.reconcile_manual_buys(trader, snapshot_path=path)
+
+    assert failed["ok"] is False
+    assert failed["skipped"]
+    assert trader.state["positions"] == {}
+    assert trader.saved == 1
 
 
 def test_rpc_timeout_fails_closed_and_retries_on_next_worker_cycle(tmp_path, monkeypatch):

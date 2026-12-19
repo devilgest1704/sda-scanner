@@ -113,6 +113,8 @@ def _scanner_stale(rows, now=None):
 
 
 def _sda(value):
+    if value is None:
+        return "UNVERIFIED"
     text = f"{value:.2f}"
     return (text[:-3] if text.endswith(".00") else text) + " SDA"
 
@@ -123,103 +125,105 @@ def _held_tokens(positions):
 
 
 def real_capacity(dashboard, portfolio_data=None):
-    """REAL-only admission from the same verified snapshot used by Telegram portfolio views."""
-    if isinstance(portfolio_data, dict):
-        worker = portfolio_data.get("worker") or {}
-        accounting = portfolio_data.get("state") or {}
-        if (portfolio_data.get("accounting_verified") is not True
-                or portfolio_data.get("accounting_current") is not True):
-            return None
+    """REAL capacity from fresh SELL position proof and a live native-SDA RPC read."""
+    if isinstance(portfolio_data,dict):
+        worker=portfolio_data.get("worker") or {}
+        state=portfolio_data.get("runtime_state") or {}
     else:
-        worker = rb._load_worker_status(dashboard) or {}
+        worker=rb._load_worker_status(dashboard) or {}
         try:
-            accounting = _safe_load(dashboard, "real_accounting_state.json", {})
+            state=rb._state(dashboard) or {}
         except Exception:
-            return None
-    if not isinstance(accounting, dict) or accounting.get("bot_reconciliation_status") != "COMPLETE":
-        return None
-    validation = accounting.get("validation")
-    if not isinstance(validation, dict) or validation.get("router_evidence_verified") is not True:
-        return None
-    if isinstance(portfolio_data, dict):
-        accounting_current = portfolio_data.get("accounting_current") is True
-    else:
-        accounting_current = real_bot_views._accounting_is_current(dashboard, accounting)
-    if (not accounting_current
-            or worker.get("lastBlockchainSnapshotGeneratedAt") != accounting.get("generated_at")):
-        return None
-    consumed_sha = worker.get("lastBlockchainSnapshotSha256")
-    expected_sha = real_bot_views.real_accounting_health.snapshot_digest(accounting)
-    raw_block = (accounting.get("blockchain_range") or {}).get("latest_block")
+            state={}
+    if not state:
+        try:
+            state=rb._state(dashboard) or {}
+        except Exception:
+            state={}
     try:
-        expected_block = int(raw_block, 0) if isinstance(raw_block, str) else int(raw_block)
-        consumed_block = int(worker.get("lastBlockchainSnapshotBlock"))
-    except (TypeError, ValueError, OverflowError):
-        return None
-    if consumed_sha != expected_sha or consumed_block != expected_block:
-        return None
-    sync_stamp = (worker.get("lastSuccessfulBotWalletSync")
-                  or worker.get("lastSuccessfulWalletSync")
-                  or accounting.get("generated_at"))
-    try:
-        stamp = datetime.fromisoformat(str(sync_stamp).replace("Z", "+00:00"))
-        if stamp.tzinfo is None:
-            return None
-        age = (datetime.now(timezone.utc) - stamp.astimezone(timezone.utc)).total_seconds()
-        if not 0 <= age <= wallet_reconciliation.MAX_SNAPSHOT_AGE_SECONDS:
-            return None
-    except (TypeError, ValueError):
-        return None
-    # Position evidence and BUY admission are deliberately separate.
-    # A current, reconciled BOT snapshot can verify the held-position count
-    # while degraded wallet-sync health must still fail closed for admission.
-    worker_status = rb._status(worker)
-    if "STATUS UNKNOWN" in worker_status:
-        return None
-    admission_verified = worker.get("syncStatus") == "FRESH"
-    state = (portfolio_data.get("runtime_state") if isinstance(portfolio_data, dict)
-             else rb._state(dashboard)) or {}
-    try:
-        metadata = _safe_load(dashboard, "token_metadata.json", {})
+        trace=_safe_load(dashboard,"real_sell_cycle_trace.json",{})
     except Exception:
-        metadata = {}
-    accounting_positions = {}
-    deployed = Decimal("0")
-    for item in accounting.get("open_positions") or []:
-        if not isinstance(item, dict) or not item.get("token"):
-            continue
-        token = str(item["token"]).lower()
-        try:
-            cost = Decimal(str(item.get("cost_basis_sda")))
-            quantity = Decimal(str(item.get("quantity")))
-            if cost <= 0 or quantity <= 0:
-                continue
-        except Exception:
-            continue
-        accounting_positions[token] = item
-        deployed += cost
-    pending = {k: v for k, v in (state.get("pending_buys") or {}).items() if isinstance(v, dict)}
-    deployed_open = deployed
-    pending_cost = sum((Decimal(str(v.get("position_sda") or 0)) for v in pending.values()), Decimal("0"))
-    deployed += pending_cost
-    cap = Decimal(str(worker.get("real_capital_cap_sda") or cfg.TRADING_WALLET_CAPITAL_SDA))
-    native = Decimal(str(accounting.get("native_balance_sda") or 0))
-    available = max(Decimal("0"), min(cap - deployed, native))
-    bot_positions = [p for p in (portfolio_data.get("positions") or [])
-                     if isinstance(p, dict) and str(p.get("source") or "").upper() == "BOT"] if isinstance(portfolio_data, dict) else []
-    positions_verified = (portfolio_data.get("real_positions_verified") is True
-                          and len(bot_positions) == len(accounting_positions)) if isinstance(portfolio_data, dict) else True
+        trace={}
+    sell_ok,sell_count,_sell_reason=wallet_reconciliation.verified_sell_position_count(
+        state,worker,trace,datetime.now(timezone.utc),max_age=5*60)
+    if not sell_ok:
+        return None
+    positions=state.get("positions") or {}
+    pending_state=state.get("pending_buys") or {}
+    pending={k:v for k,v in pending_state.items() if isinstance(v,dict)}
+    try:
+        worker_max=int(worker.get("real_max_open_positions") or cfg.MAX_OPEN_POSITIONS)
+        cap=Decimal(str(worker.get("real_capital_cap_sda") or cfg.TRADING_WALLET_CAPITAL_SDA))
+        next_buy=Decimal(str(worker.get("real_buy_size_sda") or cfg.position_sda()))
+    except (TypeError,ValueError,ArithmeticError):
+        return None
+    profile_ok=bool(worker_max==cfg.MAX_OPEN_POSITIONS
+                    and cap==Decimal(str(cfg.TRADING_WALLET_CAPITAL_SDA))
+                    and next_buy==Decimal(str(cfg.position_sda())))
+    sync_status=str(worker.get("syncStatus") or "").upper()
+    last_sync_error=str(worker.get("lastSyncError") or "")
+    allowed_degraded_errors={
+        "FULL_WALLET_BALANCE_VERIFICATION_INCOMPLETE",
+    }
+    stale_prefix="stale blockchain snapshot ("
+    stale_suffix="s old)"
+    stale_age=(last_sync_error[len(stale_prefix):-len(stale_suffix)]
+               if last_sync_error.startswith(stale_prefix) and last_sync_error.endswith(stale_suffix) else "")
+    sync_ok=(sync_status=="FRESH"
+             or (sync_status=="DEGRADED" and last_sync_error in allowed_degraded_errors)
+             or (sync_status=="STALE" and stale_age.isdigit() and int(stale_age)<=wallet_reconciliation.MAX_SNAPSHOT_AGE_SECONDS))
+    deployed_open=Decimal("0")
+    pending_cost=Decimal("0")
+    try:
+        for position in positions.values():
+            if not isinstance(position,dict):
+                return None
+            cost=Decimal(str(position.get("remaining_cost_basis")
+                              or position.get("cost_sda") or position.get("amount_sda") or "0"))
+            if not cost.is_finite() or cost<0:
+                return None
+            deployed_open+=cost
+        for intent in pending.values():
+            reserve=Decimal(str(intent.get("position_sda") or intent.get("amount_sda")
+                                 or intent.get("reserved_sda") or "0"))
+            if not reserve.is_finite() or reserve<0:
+                return None
+            pending_cost+=reserve
+    except (TypeError,ValueError,ArithmeticError):
+        return None
+    deployed=deployed_open+pending_cost
+    native=None
+    try:
+        wallet=real_bot_views.real_trader.wallet_address()
+        native=Decimal(real_bot_views.real_trader.native_balance(wallet))/Decimal(10**18)
+        if not native.is_finite() or native<0:
+            native=None
+    except (OSError,RuntimeError,TypeError,ValueError):
+        native=None
+    available=(max(Decimal("0"),min(cap-deployed,native))
+               if native is not None else None)
+    reserved_positions=sell_count+len(pending)
+    capacity_values_verified=bool(profile_ok and sync_ok and native is not None)
+    admission_verified=bool(capacity_values_verified and not pending)
+    if reserved_positions>=worker_max:
+        admission_status="BLOCKED — POSITION LIMIT"
+    elif not admission_verified:
+        admission_status="UNVERIFIED"
+    elif available is None or available<next_buy:
+        admission_status="BLOCKED — CAPITAL LIMIT"
+    else:
+        admission_status="READY"
     return {
-        "positions": len(accounting_positions), "positions_verified": positions_verified,
-        "reserved_positions": len(accounting_positions) + len(pending),
-        "pending": len(pending), "pending_capital": float(pending_cost),
-        "max_positions": int(worker.get("real_max_open_positions") or cfg.MAX_OPEN_POSITIONS),
-        "cap": float(cap), "deployed_open": float(deployed_open),
-        "deployed": float(deployed), "available": float(available),
-        "next_buy": float(worker.get("real_buy_size_sda") or cfg.position_sda()),
-        "held": set(accounting_positions) | _held_tokens(pending),
-        "sync_status": worker.get("syncStatus"),
-        "admission_verified": admission_verified,
+        "positions":sell_count,"positions_verified":True,
+        "reserved_positions":reserved_positions,"pending":len(pending),
+        "pending_capital":float(pending_cost),"max_positions":worker_max,
+        "cap":float(cap),"deployed_open":float(deployed_open),"deployed":float(deployed),
+        "available":float(available) if available is not None else None,
+        "native_available":float(native) if native is not None else None,
+        "next_buy":float(next_buy),"held":_held_tokens(positions),
+        "sync_status":worker.get("syncStatus"),"capacity_values_verified":capacity_values_verified,
+        "admission_verified":admission_verified,
+        "admission_status":admission_status,"position_evidence_source":"FRESH_SELL_CYCLE",
     }
 
 def real_gate(real, token=None):
@@ -588,10 +592,12 @@ def presentation_model(dashboard, data=None):
     positions = data.get("positions") or []
     bot_positions = [p for p in positions if str(p.get("source") or "").upper() == "BOT"]
     maximum = int(data.get("max_positions") or (real or {}).get("max_positions") or 10)
-    count_verified = bool(data.get("real_positions_verified") is True and real is not None
-                          and real.get("positions_verified", True) is True
-                          and real.get("positions") == len(bot_positions))
-    positions_label = f"{len(bot_positions)}/{maximum} (verified)" if count_verified else "UNVERIFIED"
+    # Position count is independently proven by the fresh, complete SELL-cycle
+    # trace inside real_capacity(). Do not couple it to accounting snapshot
+    # completeness or stale/unpriced BOT valuation rows.
+    count_verified = bool(real is not None and real.get("positions_verified", True) is True)
+    positions_label = (f"{real['positions']}/{real['max_positions']} (verified)"
+                       if count_verified else "UNVERIFIED")
     accounting_status = ("UNVERIFIED" if data.get("accounting_verified") is not True
                          else "VERIFIED" if data.get("accounting_current") is True
                          and data.get("accounting_health_status") == "COMPLETE" else "DEGRADED")
@@ -621,19 +627,18 @@ def _capacity_display_lines(real):
     if not isinstance(real, dict):
         return ["REAL capital: UNVERIFIED", "Pending BUY reserve: UNVERIFIED",
                 "Available capital: UNVERIFIED", "Next BUY: UNVERIFIED"]
-    verified = real.get("admission_verified") is True
-    if verified:
-        deployed = _n(real.get("deployed_open", real.get("deployed")), None)
-        pending = _n(real.get("pending_capital"), 0.0)
-        cap = _n(real.get("cap"), None)
-        available = _n(real.get("available"), None)
-        capital = (f"{_sda(deployed)} / {_sda(cap)}" if deployed is not None and cap is not None
-                   else "UNVERIFIED")
-        pending_line = _sda(pending) if pending is not None else "UNVERIFIED"
-        free = _sda(available) if available is not None else "UNVERIFIED"
-    else:
-        capital, pending_line, free = "UNVERIFIED", "UNVERIFIED", "UNVERIFIED"
     next_buy = _sda(_n(real.get("next_buy"), None)) if real.get("next_buy") is not None else "UNVERIFIED"
+    if real.get("capacity_values_verified", real.get("admission_verified")) is not True:
+        return ["REAL capital: UNVERIFIED", "Pending BUY reserve: UNVERIFIED",
+                "Available capital: UNVERIFIED", f"Next BUY: {next_buy}"]
+    deployed = _n(real.get("deployed_open", real.get("deployed")), None)
+    pending = _n(real.get("pending_capital"), None)
+    cap = _n(real.get("cap"), None)
+    available = _n(real.get("available"), None)
+    capital = (f"{_sda(deployed)} / {_sda(cap)}" if deployed is not None and cap is not None
+               else "UNVERIFIED")
+    pending_line = _sda(pending) if pending is not None else "UNVERIFIED"
+    free = _sda(available) if available is not None else "UNVERIFIED"
     return [f"REAL capital: {capital}", f"Pending BUY reserve: {pending_line}",
             f"Available capital: {free}", f"Next BUY: {next_buy}"]
 
@@ -649,10 +654,19 @@ def real_trading_text(model, title="🤖 REAL TRADING"):
         portfolio = "UNVERIFIED"
     else:
         portfolio = f"{value:.4f} SDA" + ("" if model["valuation_status"] == "COMPLETE" else " (partial)")
+    real = model.get("real") if isinstance(model.get("real"),dict) else None
     native = (data.get("indicative_native_sda")
               if data.get("native_balance_verified") and data.get("indicative_snapshot_current") else None)
+    if native is None and real is not None:
+        native = real.get("native_available")
     native_text = f"{native:.4f} SDA" if native is not None else "UNVERIFIED"
+    positions_label = (f"{real['positions']}/{real['max_positions']} (verified)"
+                       if real is not None and real.get("positions_verified") is True
+                       else "UNVERIFIED")
     buy = model["buy_status"]
+    admission = (real.get("admission_status") if real is not None and real.get("admission_status")
+                 else buy if (str(buy).startswith("BLOCKED") or buy in {"NO QUALIFYING SIGNAL", "DATA STALE"})
+                 else "UNVERIFIED")
     sell_status = str(data.get("real_sell_status") or "UNVERIFIED").upper()
     sell = ("ACTIVE" if sell_status == "ACTIVE" else
             "DEGRADED" if sell_status in {"DEGRADED", "FAILED"} else "UNVERIFIED")
@@ -663,12 +677,12 @@ def real_trading_text(model, title="🤖 REAL TRADING"):
     } else "⚪")
     return "\n".join([
         title, f"Portfolio: {portfolio}", f"Available SDA: {native_text}",
-        f"Positions: {model['positions_label']}",
+        f"Positions: {positions_label}",
         *_capacity_display_lines(model.get("real")),
         f"Accounting: {_status_icon(model['accounting_status'])} {model['accounting_status']}",
         f"Valuation: {_status_icon(model['valuation_status'])} {model['valuation_status']}",
         f"BUY: {buy_icon} {buy}",
-        f"REAL admission: {buy}",
+        f"REAL admission: {admission}",
         f"SELL: {_status_icon(sell)} {sell}",
         f"Market: {_status_icon(market)} {market}",
     ])

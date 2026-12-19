@@ -13,7 +13,7 @@ class RealPaperIsolation(unittest.TestCase):
  def setUp(self):
   self.tmp=tempfile.TemporaryDirectory(); self.path=Path(self.tmp.name)/"real.json"
   self.at=datetime.now(timezone.utc); self.state=p.initial_state()
-  self.real={"positions":{f"0x{i:040x}":{"cost_sda":30} for i in range(7)},
+  self.real={"positions":{f"0x{i:040x}":{"cost_sda":30,"remaining_cost_basis":30,"remaining_quantity":10**18,"decimals":18} for i in range(7)},
              "pending_buys":{},"daily_realized_pnl_sda":0,"syncStatus":"FRESH",
              "lastSuccessfulWalletSync":datetime.now(timezone.utc).isoformat(),
              "lastBlockchainSnapshotGeneratedAt":self.at.isoformat(),
@@ -31,6 +31,47 @@ class RealPaperIsolation(unittest.TestCase):
    "flow":{"1h":{"buy_volume":900,"sell_volume":100,"buy_count":8,"sell_count":4,"net_flow":800},
            "15m":{"net_flow":200}}}
   self.token="0x"+"a"*40
+  self.worker_status_override={}
+  def load_worker_status():
+   stamp=p.now().isoformat()
+   count=len(self.real.get("positions") or {})
+   return {
+    "accounting_sync_health_version":1,"enabled":True,"dry_run":False,
+    "worker_code_approval":"APPROVED","code_integrity":"OK",
+    "worker_code_sha":"a"*40,"worker_head_sha":"b"*40,
+    "worker_pinned_fingerprint":"c"*64,"worker_run_id":"12345",
+    "lastWorkerHeartbeat":stamp,"last_real_sell_evaluation_at":stamp,
+    "lastSuccessfulBotWalletSync":stamp,"syncStatus":"FRESH","lastSyncError":None,
+    "real_positions_total":count,"real_positions_evaluated":count,
+    "real_max_open_positions":cfg.MAX_OPEN_POSITIONS,
+    "real_capital_cap_sda":cfg.TRADING_WALLET_CAPITAL_SDA,
+    "real_buy_size_sda":cfg.position_sda(),
+    **self.worker_status_override,
+   }
+  def load_sell_trace():
+   worker=load_worker_status()
+   stamp=worker["last_real_sell_evaluation_at"]
+   positions=self.real.get("positions") or {}
+   evidence={
+    token:{"failure_category":None,"status":"NO_THRESHOLD",
+           "wallet_verification_status":"UNCHANGED",
+           "last_successful_evaluation":stamp,"timestamp":stamp,"price_age_seconds":0}
+    for token in positions
+   }
+   return {"updated_at":stamp,"current":{
+    "cycle_id":stamp,"worker_sha":worker["worker_code_sha"],
+    "worker_head_sha":worker["worker_head_sha"],
+    "sell_stage_completion":stamp,"sell_stage_exit_code":0,
+    "positions_total":len(evidence),"positions_evaluated":len(evidence),
+    "positions_skipped":0,"rpc_failures":0,"pending_intents":0,
+    "sell_health":"ACTIVE","position_evidence":evidence}}
+  def load_json(path, default=None):
+   if path=="real_worker_status.json": return load_worker_status()
+   if path=="real_sell_cycle_trace.json": return load_sell_trace()
+   if path=="real_accounting_state.json": return {}
+   return default
+  load_json_patch=patch.object(p.real_trader,"load_json",side_effect=load_json)
+  load_json_patch.start(); self.addCleanup(load_json_patch.stop)
  def tearDown(self): self.tmp.cleanup()
  def ready(self, capacity=(True,"REAL_CAPACITY_AVAILABLE",{"positions":7})):
   temporal={"ready":True,"reason":"TEST","lane":"confirmed_continuation","sparse_activity_verified":True}
@@ -61,7 +102,7 @@ class RealPaperIsolation(unittest.TestCase):
   self.assertFalse(self.ready((False,"REAL_CAPITAL_LIMIT",None))["ready"])
 
  def test_real_held_token_blocks(self):
-  self.real["positions"][self.token]={"cost_sda":30}
+  self.real["positions"][self.token]={"cost_sda":30,"remaining_cost_basis":30,"remaining_quantity":10**18,"decimals":18}
   self.assertFalse(self.ready()["ready"])
  def test_real_pending_buy_blocks(self):
   self.real["pending_buys"][self.token]={"position_sda":30}
@@ -348,13 +389,14 @@ class RealBuyClaimTests(unittest.TestCase):
 
     def test_sync_failure_before_reservation_blocks_buy(self):
         signal_id = p.signal_identity(self.token, self.analysis["last_transaction"])
+        self.worker_status_override={"syncStatus":"DEGRADED","lastSyncError":"RPC_READ_TIMEOUT"}
         with patch.object(p.real_accounting_health, "remote_json",
                           side_effect=[self.health, {**self.health, "status": "DEGRADED"}]), \
              patch.object(p, "evaluate_candidate", return_value={"ready": True, "signal_id": signal_id}):
             ready, actions, reservations = p._prepare_scan({self.token: self.analysis}, True, self.path)
         self.assertEqual(ready, 0)
         self.assertEqual(reservations, [])
-        self.assertIn("REAL_ACCOUNTING_SYNC_UNVERIFIED", actions[0]["status"])
+        self.assertIn("REAL_WALLET_SYNC_DEGRADED", actions[0]["status"])
         self.execute.assert_not_called()
 
     def expire(self, reservation):
@@ -470,7 +512,9 @@ class RealBuyClaimTests(unittest.TestCase):
             self.stored()["claims"][claim["signal_id"]]["status"], "BROADCAST_PENDING"
         )
         self.real["pending_buys"].clear()
-        self.real["positions"][self.token] = {"buy_tx": tx_hash, "cost_sda": 30}
+        self.real["positions"][self.token] = {"buy_tx": tx_hash, "cost_sda": 30,
+                                             "remaining_cost_basis": 30,
+                                             "remaining_quantity": 10**18, "decimals": 18}
         self.assertEqual(self.scan()["actions"][0]["status"], "DUPLICATE_BLOCKED")
         self.assertEqual(
             self.stored()["claims"][claim["signal_id"]]["status"], "EXECUTED"
@@ -621,7 +665,8 @@ class RealBuyClaimTests(unittest.TestCase):
 
     def test_real_reservations_consume_real_capacity(self):
         self.real["positions"].update(
-            {f"0x{i + 100:040x}": {"cost_sda": 30} for i in range(2)}
+            {f"0x{i + 100:040x}": {"cost_sda": 30, "remaining_cost_basis": 30,
+                                  "remaining_quantity": 10**18, "decimals": 18} for i in range(2)}
         )
         self.reserve()
         other = "0x" + "b" * 40

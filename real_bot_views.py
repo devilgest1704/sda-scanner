@@ -2,6 +2,7 @@
 This module only reads wallet balances, confirmed receipts and read-only
 PinetSwap eth_call quotes. It never prepares, signs or broadcasts a transaction.
 """
+import math
 import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
@@ -11,6 +12,7 @@ import real_accounting_health
 import real_pnl_stats
 import real_trader
 import real_trading_config as cfg
+import real_wallet_reconciliation as wallet_reconciliation
 
 _CACHE={"at":0.0,"data":None}
 _ACCOUNTING_HEALTH={}
@@ -112,8 +114,8 @@ def _use_last_verified_values(data, accounting_current=False):
         data["bot_portfolio_lower_bound"]=False
         data["native_sda"]=None
         data["wsda_balance_sda"]=None
-        data["real_positions_verified"]=False
-        data["capacity_status"]="UNVERIFIED"
+        # Fresh SELL-cycle evidence and live native-capacity proof are independent
+        # of stale accounting valuation; do not erase them here.
         for position in data.get("positions") or []:
             position.update({"value_sda":None,"pnl_sda":None,"price_sda":None,
                              "mark_value_sda":None,"mark_pnl_sda":None,
@@ -712,8 +714,28 @@ def _build_dashboard_data(dashboard):
         and rb._finite_number(item.get("remaining_quantity",item.get("token_amount_raw"))) is not None
         and rb._finite_number(item.get("remaining_quantity",item.get("token_amount_raw")))>0)
     runtime_positions_match=(isinstance(runtime_positions,dict) and runtime_open_count==len(positions))
-    real_positions_verified=bool(accounting_current and complete and runtime_positions_match
-        and all(p.get("balance_matches") is True for p in positions))
+    bot_positions_match,bot_positions_reason=wallet_reconciliation.bot_positions_match_snapshot(
+        runtime_state if isinstance(runtime_state,dict) else {},accounting)
+    try:
+        sell_trace=dashboard.load("real_sell_cycle_trace.json",{})
+    except Exception:
+        sell_trace={}
+    sell_positions_verified,_sell_positions_count,_sell_position_reason=(
+        wallet_reconciliation.verified_sell_position_count(
+            runtime_state if isinstance(runtime_state,dict) else {},worker,sell_trace,
+            datetime.now(timezone.utc),max_age=5*60))
+    if sell_positions_verified:
+        runtime_tokens={str(token).lower() for token,item in runtime_positions.items()
+                        if isinstance(item,dict)
+                        and rb._finite_number(item.get("remaining_quantity",item.get("token_amount_raw"))) is not None
+                        and rb._finite_number(item.get("remaining_quantity",item.get("token_amount_raw")))>0
+                        and not _runtime_dust(token,item,metadata)}
+        positions=[p for p in positions if str(p.get("token") or "").lower() in runtime_tokens]
+    real_positions_verified=bool(sell_positions_verified or (
+        accounting_current and complete and runtime_positions_match
+        and bot_positions_match and all(p.get("balance_matches") is True for p in positions)))
+    bot_admission_verified,_bot_admission_reason=wallet_reconciliation.bot_admission_health(
+        accounting,accounting_health,worker,datetime.now(timezone.utc),WALLET_SYNC_MAX_AGE_SECONDS)
     capacity_max_positions=int((worker or {}).get("real_max_open_positions") or cfg.MAX_OPEN_POSITIONS)
     capacity_cap_sda=float((worker or {}).get("real_capital_cap_sda") or cfg.TRADING_WALLET_CAPITAL_SDA)
     capacity_buy_sda=float((worker or {}).get("real_buy_size_sda") or cfg.position_sda())
@@ -729,12 +751,38 @@ def _build_dashboard_data(dashboard):
     except Exception:
         deployed_open_sda=None
         pending_buy_sda=None
-    capacity_verified=bool(real_positions_verified and accounting_current
-                            and (worker or {}).get("syncStatus")=="FRESH"
-                            and native is not None and deployed_open_sda is not None
-                            and pending_buy_sda is not None)
-    available_capital_sda=(max(0.0,min(capacity_cap_sda-deployed_open_sda-pending_buy_sda,native))
-                           if capacity_verified else None)
+    capacity_native=None
+    live_native_verified=False
+    if sell_positions_verified:
+        try:
+            capacity_native=real_trader.native_balance(real_trader.wallet_address())/10**18
+            live_native_verified=(isinstance(capacity_native,(int,float))
+                                  and math.isfinite(capacity_native) and capacity_native>=0)
+        except (OSError,RuntimeError,TypeError,ValueError):
+            capacity_native=None
+    worker_sync_status=str((worker or {}).get("syncStatus") or "").upper()
+    worker_sync_error=str((worker or {}).get("lastSyncError") or "")
+    allowed_degraded_errors={
+        "FULL_WALLET_BALANCE_VERIFICATION_INCOMPLETE",
+    }
+    stale_prefix="stale blockchain snapshot ("
+    stale_suffix="s old)"
+    stale_age=(worker_sync_error[len(stale_prefix):-len(stale_suffix)]
+               if worker_sync_error.startswith(stale_prefix) and worker_sync_error.endswith(stale_suffix) else "")
+    sync_admission_ok=(worker_sync_status=="FRESH"
+        or (worker_sync_status=="DEGRADED" and worker_sync_error in allowed_degraded_errors)
+        or (worker_sync_status=="STALE" and stale_age.isdigit()
+         and int(stale_age)<=wallet_reconciliation.MAX_SNAPSHOT_AGE_SECONDS))
+    profile_ok=bool(
+        capacity_max_positions==cfg.MAX_OPEN_POSITIONS
+        and abs(capacity_cap_sda-cfg.TRADING_WALLET_CAPITAL_SDA)<1e-9
+        and abs(capacity_buy_sda-cfg.position_sda())<1e-9)
+    capacity_verified=bool(sell_positions_verified and sync_admission_ok and profile_ok
+                            and live_native_verified and deployed_open_sda is not None
+                            and pending_buy_sda is not None and not pending_buys)
+    available_capital_sda=(max(0.0,min(capacity_cap_sda-deployed_open_sda-pending_buy_sda,capacity_native))
+                           if capacity_native is not None and deployed_open_sda is not None
+                           and pending_buy_sda is not None else None)
     buy_records=[{"symbol":x.get("symbol") or "UNKNOWN","at":x.get("at"),
         "invested_sda":rb._finite_number(x.get("invested_sda")),"tx":x.get("tx"),
         "token":str(x.get("contract") or "").lower()}
@@ -881,6 +929,8 @@ def _build_dashboard_data(dashboard):
         "bot_unresolved_transactions":unresolved,"pnl_model":pnl_model,
         "max_positions":capacity_max_positions,
         "real_positions_verified":real_positions_verified,
+        "sell_positions_verified":sell_positions_verified,
+        "sell_position_evidence_reason":_sell_position_reason,
         "real_capacity_verified":capacity_verified,
         "real_capital_deployed_sda":deployed_open_sda,
         "real_pending_buy_reservations":len(pending_buys) if isinstance(pending_buys,dict) else None,
