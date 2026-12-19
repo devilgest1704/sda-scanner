@@ -34,9 +34,9 @@ def _pending_sell_intent_count(ledger: dict) -> int:
     pending_items = pending.items() if isinstance(pending, dict) else enumerate(pending) if isinstance(pending, list) else []
     for map_key, item in pending_items:
         if isinstance(item, dict):
-            token = str(item.get("token") or map_key).lower()
-            position_id = str(item.get("position_id") or "").lower()
-            keys.add(f"{token}:{position_id}" if position_id else token)
+            token = str(item.get("token") or "").lower()
+            position_id = str(item.get("position_id") or item.get("intent_id") or map_key).lower()
+            keys.add(token or position_id)
         else:
             keys.add(str(map_key).lower())
 
@@ -50,8 +50,8 @@ def _pending_sell_intent_count(ledger: dict) -> int:
         status = str(item.get("status") or item.get("stage") or "").upper()
         if status and status not in terminal:
             token = str(item.get("token") or "").lower()
-            position_id = str(item.get("position_id") or "").lower()
-            keys.add(f"{token}:{position_id}" if token and position_id else token or str(map_key).lower())
+            position_id = str(item.get("position_id") or item.get("intent_id") or map_key).lower()
+            keys.add(token or position_id)
     return len(keys)
 
 
