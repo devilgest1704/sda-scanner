@@ -288,6 +288,23 @@ def test_fresh_live_wallet_lower_bound_is_distinct_from_stale_bot_accounting(rea
     assert "Last verified wallet: STALE · ≥351.3000 SDA" in diagnostics
 
 
+def test_portfolio_diagnostics_separates_holding_categories(real_data,ui):
+    real_data.update({
+        "indicative_snapshot_verified":True,"indicative_snapshot_current":True,
+        "indicative_bot_portfolio_complete":True,"indicative_bot_token_value":260.0,
+        "indicative_manual_holdings_value":2.5,"indicative_manual_holdings_complete":True,
+        "indicative_external_holdings_value":5.4,"indicative_external_holdings_complete":False,
+        "indicative_dust_holdings_value":0.0001,"indicative_dust_holdings_complete":True,
+        "indicative_unclassified_holdings_value":0.0,"indicative_unclassified_unpriced_assets":[],
+    })
+    model=telegram_home.presentation_model(ui.dashboard,data=real_data)
+    diagnostics=telegram_home.portfolio_diagnostics_text(model)
+    assert "BOT token holdings (excl. native/WSDA): 260.0000 SDA" in diagnostics
+    assert "Manual holdings: 2.5000 SDA" in diagnostics
+    assert "External holdings: ≥5.4000 SDA (partial)" in diagnostics
+    assert "Dust: 0.0001 SDA" in diagnostics
+
+
 def test_stale_accounting_keeps_last_verified_values_and_independent_sell_cycle(ui, real_data):
     now = datetime.now(timezone.utc).isoformat()
     worker = {
