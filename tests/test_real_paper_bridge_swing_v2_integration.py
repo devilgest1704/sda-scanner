@@ -217,7 +217,10 @@ def test_price_unavailable_holds_without_executor_or_transaction():
     assert row["timestamp"] == row["at"]
     assert row["last_successful_evaluation"] is None
     assert row["price_age_seconds"] is None
-    assert bridge.sell_health([row], {TOKEN: {"symbol": "TEST"}})["protection_status"] == "DEGRADED"
+    health = bridge.sell_health([row], {TOKEN: {"symbol": "TEST"}})
+    assert health["protection_status"] == "DEGRADED"
+    assert health["evaluated"] == 0
+    assert health["positions_skipped"] == 1
     assert evaluate_calls == 0
     assert decide_calls == 0
     assert state["pending_sells"] == {}
@@ -241,7 +244,9 @@ def test_one_position_rpc_timeout_does_not_skip_other_position_evaluation():
     assert buy_calls == 0
     assert state["pending_sells"] == {}
     health = bridge.sell_health(rows, state["positions"])
-    assert health["evaluated"] == 2
+    assert health["evaluated"] == 1
+    assert health["attempted"] == 2
+    assert health["positions_skipped"] == 1
     assert health["protection_status"] == "UNVERIFIED"
 
 
@@ -252,7 +257,10 @@ def test_missing_cost_basis_is_unverified_and_never_creates_sell_intent():
     assert row["failure_category"] == "COST_BASIS_UNVERIFIED"
     assert row["wallet_verification_status"] == "UNCHANGED"
     assert row["last_successful_evaluation"] is None
-    assert bridge.sell_health([row], {TOKEN: {"symbol": "TEST"}})["protection_status"] == "UNVERIFIED"
+    health = bridge.sell_health([row], {TOKEN: {"symbol": "TEST"}})
+    assert health["protection_status"] == "UNVERIFIED"
+    assert health["evaluated"] == 0
+    assert health["positions_skipped"] == 1
     assert evaluate_calls == 1
     assert decide_calls == 0
     assert state["pending_sells"] == {}
