@@ -357,7 +357,13 @@ def _indicative_snapshot_verified(accounting, health):
     if health.get("last_verified_generated_at") != generated_text:
         return False
     block = (accounting.get("blockchain_range") or {}).get("latest_block")
-    if block is None or health.get("last_verified_block") != block:
+    health_block=health.get("last_verified_block")
+    try:
+        block=int(block,0) if isinstance(block,str) else int(block)
+        health_block=int(health_block,0) if isinstance(health_block,str) else int(health_block)
+    except (TypeError,ValueError,OverflowError):
+        return False
+    if block != health_block:
         return False
     updated = real_accounting_health.timestamp(health.get("updated_at"))
     if updated is None or updated < generated:
