@@ -931,6 +931,9 @@ def test_accounting_publisher_watchdog_has_immediate_recovery_triggers():
     assert "async function cancelWorkflowRunSafely" in watchdog
     assert "[404, 409, 422].includes(error.status)" in watchdog
     assert '"POST /repos/{owner}/{repo}/actions/runs/{run_id}/force-cancel"' in watchdog
+    assert "let queuedCancelFallback = false;" in watchdog
+    assert "normal cancellation fallback for verified obsolete queued accounting run" in watchdog
+    assert "runnerAcquired" in watchdog
     assert "github.request(" in watchdog
     assert 'expectedStatus === "queued"' in watchdog
     assert "github.rest.actions.getWorkflowRun" in watchdog
