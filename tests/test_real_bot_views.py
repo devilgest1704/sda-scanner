@@ -690,7 +690,7 @@ def test_real_capacity_reports_position_limit_only_with_matching_verified_10_of_
     state=portfolio_dashboard.load("real_accounting_state.json",{})
     runtime=portfolio_dashboard.load("real_trade_state.json",{})
     token="0x"+"f"*40
-    position={"token":token,"symbol":"NEW","quantity":"100","value_sda":"10",
+    position={"token":token,"symbol":"NEW","quantity":"100","decimals":18,"value_sda":"10",
         "cost_basis_sda":"9","open_pnl_sda":"1","pnl_pct":"11.11",
         "buy_tx":"buy-NEW","at":"2026-12-17T07:00:00Z"}
     state["open_positions"].append(position)
