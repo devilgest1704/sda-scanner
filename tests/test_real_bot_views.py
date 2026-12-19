@@ -239,6 +239,15 @@ def built_data(portfolio_dashboard):
     return views._use_last_verified_values(views._build_dashboard_data(portfolio_dashboard))
 
 
+def test_accounting_sync_health_fixture_is_current(portfolio_dashboard):
+    state=portfolio_dashboard.load("real_accounting_state.json",{})
+    ok,reason=real_accounting_health.sync_health(
+        state,rb._remote_json(portfolio_dashboard,"real_accounting_sync_health.json"),
+        datetime.now(timezone.utc),20*60)
+    assert ok, reason
+    assert views._accounting_is_current(portfolio_dashboard,state) is True
+
+
 def test_last_verified_snapshot_identity_is_hash_and_block_bound(portfolio_dashboard):
     state=portfolio_dashboard.load("real_accounting_state.json",{})
     health={"schema_version":1,"status":"COMPLETE","updated_at":state["generated_at"],
