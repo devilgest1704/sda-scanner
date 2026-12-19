@@ -62,3 +62,18 @@ def test_trace_keeps_history_across_worker_restart(tmp_path):
     assert len(saved["cycles"]) == 2
     assert saved["cycles"][0]["sell_stage_completion"] == "2026-12-19T10:01:02+00:00"
     assert saved["cycles"][1]["cycle_start"] == "2026-12-19T10:02:00+00:00"
+
+
+def test_scanner_records_sell_before_whale_market_and_buy_discovery():
+    from pathlib import Path
+
+    source = Path("run_scanner_v18.sh").read_text(encoding="utf-8")
+    cycle = source.index("trace_sell_cycle cycle_start")
+    sell_start = source.index("trace_sell_cycle sell_start")
+    sell_complete = source.index("trace_sell_cycle sell_complete")
+    whale = source.index("trace_sell_cycle whale_start")
+    market = source.index("trace_sell_cycle market_start")
+    buy = source.index("trace_sell_cycle buy_start")
+    assert cycle < sell_start < sell_complete < whale < market < buy
+    assert "timeout --kill-after=15s 300s python -c 'from real_paper_bridge import reconcile" in source
+    assert "real_sell_cycle_trace.json" in source
