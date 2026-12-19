@@ -170,7 +170,7 @@ def portfolio_dashboard(monkeypatch):
     state = _accounting_state()
     runtime = {
         "positions": {p["token"]: {"source": "BOT","remaining_quantity":str(100*10**18),
-                                   "remaining_cost_basis":p["cost_basis_sda"],"decimals":18}
+                                   "remaining_cost_basis":p["cost_basis_sda"],"cost_sda":p["cost_basis_sda"],"decimals":18}
                        for p in state["open_positions"]},
         "trades": [{"action": "BUY", "tx": p["buy_tx"], "token": p["token"]}
                    for p in state["open_positions"]],
@@ -727,7 +727,7 @@ def test_real_capacity_reports_position_limit_only_with_matching_verified_10_of_
     state["wallet_valuation"]["valued_assets_count"]+=1
     state["wallet_valuation"]["total_assets_count"]+=1
     state["bot_portfolio_value_sda"]=str(Decimal(state["bot_portfolio_value_sda"])+Decimal("10"))
-    runtime["positions"][token]={"remaining_quantity":str(100*10**18),"remaining_cost_basis":"10",
+    runtime["positions"][token]={"remaining_quantity":str(100*10**18),"remaining_cost_basis":"10","cost_sda":"10",
                                  "source":"BOT","sellManagementEnabled":True}
     runtime["trades"].append({"action":"BUY","tx":"buy-NEW","token":token})
     sell_stamp=datetime.now(timezone.utc).isoformat()
