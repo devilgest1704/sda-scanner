@@ -211,7 +211,7 @@ def _capacity(real, sync_health=None, accounting_snapshot=None, worker_status=No
         try:
             wallet=real_trader.wallet_address()
             balance=real_trader.native_balance(wallet)
-        except Exception as exc:
+        except (OSError, RuntimeError, TypeError, ValueError) as exc:
             return False,"REAL_BALANCE_UNAVAILABLE:"+type(exc).__name__,None
         if balance<int(amount*10**18): return False,"REAL_NATIVE_BALANCE_INSUFFICIENT",None
         return True,"REAL_CAPACITY_AVAILABLE",{"positions":count,"max_positions":cfg.MAX_OPEN_POSITIONS,
@@ -252,7 +252,7 @@ def _capacity(real, sync_health=None, accounting_snapshot=None, worker_status=No
     except Exception as exc:  # noqa: BLE001 - RPC failure must fail closed
         return False,"REAL_BALANCE_UNAVAILABLE:"+type(exc).__name__,None
     if balance<int(amount*10**18): return False,"REAL_NATIVE_BALANCE_INSUFFICIENT",None
-    available=max(Decimal("0"),min(
+    available=max(Decimal(0),min(
         Decimal(str(cfg.TRADING_WALLET_CAPITAL_SDA))-deployed,
         Decimal(balance)/Decimal(10**18)))
     return True,"REAL_CAPACITY_AVAILABLE",{
