@@ -178,9 +178,16 @@ def real_capacity(dashboard, portfolio_data=None):
     stale_suffix="s old)"
     stale_age=(last_sync_error[len(stale_prefix):-len(stale_suffix)]
                if last_sync_error.startswith(stale_prefix) and last_sync_error.endswith(stale_suffix) else "")
-    sync_ok=(sync_status=="FRESH"
+    accounting_snapshot=_safe_load(dashboard,"real_accounting_state.json",{})
+    accounting_health=_safe_load(dashboard,"real_accounting_sync_health.json",{})
+    admission_evidence_ok=False
+    if isinstance(accounting_snapshot,dict) and isinstance(accounting_health,dict):
+        admission_evidence_ok,_=wallet_reconciliation.bot_admission_health(
+            accounting_snapshot,accounting_health,worker,datetime.now(timezone.utc))
+    sync_ok=(admission_evidence_ok or (
+             sync_status=="FRESH"
              or (sync_status=="DEGRADED" and last_sync_error in allowed_degraded_errors)
-             or (sync_status=="STALE" and stale_age.isdigit() and int(stale_age)<=wallet_reconciliation.MAX_SNAPSHOT_AGE_SECONDS))
+             or (sync_status=="STALE" and stale_age.isdigit() and int(stale_age)<=wallet_reconciliation.MAX_SNAPSHOT_AGE_SECONDS)))
     deployed_open=Decimal("0")
     pending_cost=Decimal("0")
     try:
@@ -202,13 +209,30 @@ def real_capacity(dashboard, portfolio_data=None):
         return None
     deployed=deployed_open+pending_cost
     native=None
-    try:
-        wallet=real_bot_views.real_trader.wallet_address()
-        native=Decimal(real_bot_views.real_trader.native_balance(wallet))/Decimal(10**18)
-        if not native.is_finite() or native<0:
+    native_source=None
+    snapshot_validation=(accounting_snapshot.get("validation")
+                         if isinstance(accounting_snapshot.get("validation"),dict) else {})
+    if admission_evidence_ok and all(snapshot_validation.get(key) is True for key in (
+            "native_balance_verified","native_balance_index_verified",
+            "native_balance_index_lag_zero","all_pagination_exhausted")):
+        try:
+            native=Decimal(str(accounting_snapshot.get("native_balance_sda")))
+            if native.is_finite() and native>=0:
+                native_source="VERIFIED_ACCOUNTING_SNAPSHOT"
+            else:
+                native=None
+        except (TypeError,ValueError,ArithmeticError):
             native=None
-    except (OSError,RuntimeError,TypeError,ValueError):
-        native=None
+    if native is None:
+        try:
+            wallet=real_bot_views.real_trader.wallet_address()
+            native=Decimal(real_bot_views.real_trader.native_balance(wallet))/Decimal(10**18)
+            if not native.is_finite() or native<0:
+                native=None
+            else:
+                native_source="LIVE_RPC"
+        except (OSError,RuntimeError,TypeError,ValueError):
+            native=None
     available=(max(Decimal("0"),min(cap-deployed,native))
                if native is not None else None)
     reserved_positions=sell_count+len(pending)
@@ -229,6 +253,7 @@ def real_capacity(dashboard, portfolio_data=None):
         "cap":float(cap),"deployed_open":float(deployed_open),"deployed":float(deployed),
         "available":float(available) if available is not None else None,
         "native_available":float(native) if native is not None else None,
+        "native_balance_source":native_source,
         "next_buy":float(next_buy),"held":_held_tokens(positions),
         "sync_status":worker.get("syncStatus"),"capacity_values_verified":capacity_values_verified,
         "admission_verified":admission_verified,
