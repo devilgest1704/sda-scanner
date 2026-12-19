@@ -596,12 +596,12 @@ def presentation_model(dashboard, data=None):
     except (TypeError, ValueError, OverflowError):
         evaluated = evaluated_total = 0
     sell_cycle_fresh = bool(
-        str(worker.get("real_sell_protection") or "").upper() == "ACTIVE"
+        real_bot_views.real_accounting_health.worker_ready(
+            worker, datetime.now(timezone.utc), real_bot_views.SELL_HEALTH_MAX_AGE_SECONDS)
+        and str(worker.get("real_sell_protection") or "").upper() == "ACTIVE"
         and evaluated_total > 0 and evaluated == evaluated_total
         and real_bot_views._worker_timestamp_fresh(
-            worker.get("last_real_sell_evaluation_at"), real_bot_views.SELL_HEALTH_MAX_AGE_SECONDS)
-        and real_bot_views._worker_timestamp_fresh(
-            worker.get("lastWorkerHeartbeat"), real_bot_views.SELL_HEALTH_MAX_AGE_SECONDS))
+            worker.get("last_real_sell_evaluation_at"), real_bot_views.SELL_HEALTH_MAX_AGE_SECONDS))
     if sell_cycle_fresh:
         positions_label = f"{evaluated}/{evaluated_total} evaluated"
     else:
