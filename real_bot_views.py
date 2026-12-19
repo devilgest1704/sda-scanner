@@ -138,6 +138,13 @@ def _use_last_verified_values(data, accounting_current=False):
         data["wsda_balance_sda"]=None
         data["real_positions_verified"]=False
         data["capacity_status"]="UNVERIFIED"
+        data["open_pnl"]=None
+        data["total_pnl"]=None
+        data["open_complete"]=False
+        data["total_partial"]=True
+        data["realized_pnl_stale"]=data.get("accounting_verified") is not False
+        if data.get("accounting_verified") is False:
+            data["realized_pnl"]=None
         for position in data.get("positions") or []:
             position["last_verified_value_sda"] = position.get("value_sda")
             position["last_verified_pnl_sda"] = position.get("pnl_sda")
