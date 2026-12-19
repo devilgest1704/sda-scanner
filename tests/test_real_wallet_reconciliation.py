@@ -297,7 +297,7 @@ def test_degraded_health_with_verified_bot_reconciliation_allows_sync(tmp_path, 
     result = reconciliation.reconcile_manual_buys(trader, snapshot_path=path)
     assert result["ok"] is True
     assert result["syncStatus"] == "FRESH"
-    assert result["valuationStatus"] == "PARTIAL"
+    assert result["valuationStatus"] == "COMPLETE"
     assert trader.state["syncStatus"] == "FRESH"
 
 
