@@ -153,19 +153,28 @@ def _ledger_freshness_warning(state, worker_state, now=None):
     # Heartbeat, successful snapshot fetch, blockchain snapshot generation,
     # and ledger mutation are separate clocks. A live worker never overrides a
     # failed/stale reconciliation state.
-    sync_status = (worker_state or {}).get("syncStatus") or (state or {}).get("syncStatus")
-    if sync_status and sync_status != "FRESH":
-        error = ((worker_state or {}).get("lastSyncError")
-                 or (state or {}).get("lastSyncError") or f"sync status {sync_status}")
-        last = _parse_timestamp((worker_state or {}).get("lastSuccessfulWalletSync")
+    bot_sync_status = ((worker_state or {}).get("botWalletSyncStatus")
+                       or (state or {}).get("botWalletSyncStatus")
+                       or (worker_state or {}).get("syncStatus")
+                       or (state or {}).get("syncStatus"))
+    if bot_sync_status and bot_sync_status != "FRESH":
+        error = ((worker_state or {}).get("botWalletSyncError")
+                 or (state or {}).get("botWalletSyncError")
+                 or (worker_state or {}).get("lastSyncError")
+                 or (state or {}).get("lastSyncError") or f"sync status {bot_sync_status}")
+        last = _parse_timestamp((worker_state or {}).get("lastSuccessfulBotWalletSync")
+                                or (state or {}).get("lastSuccessfulBotWalletSync")
+                                or (worker_state or {}).get("lastSuccessfulWalletSync")
                                 or (state or {}).get("lastSuccessfulWalletSync"))
-        suffix = f"; last successful sync: {last.strftime('%Y-%m-%d %H:%M:%S UTC')}" if last else ""
-        return f"⚠ REAL wallet reconciliation {sync_status}: {error}{suffix}"
+        suffix = f"; last successful BOT sync: {last.strftime('%Y-%m-%d %H:%M:%S UTC')}" if last else ""
+        return f"⚠ REAL BOT reconciliation {bot_sync_status}: {error}{suffix}"
     snapshot_stamp = _parse_timestamp((worker_state or {}).get("lastBlockchainSnapshotGeneratedAt")
                                       or (state or {}).get("lastBlockchainSnapshotGeneratedAt"))
     if snapshot_stamp is not None and (now - snapshot_stamp).total_seconds() > 20 * 60:
         return f"⚠ REAL blockchain snapshot stale — generated: {snapshot_stamp.strftime('%Y-%m-%d %H:%M:%S UTC')}"
-    stamp = (_parse_timestamp((worker_state or {}).get("lastSuccessfulWalletSync"))
+    stamp = (_parse_timestamp((worker_state or {}).get("lastSuccessfulBotWalletSync"))
+             or _parse_timestamp((state or {}).get("lastSuccessfulBotWalletSync"))
+             or _parse_timestamp((worker_state or {}).get("lastSuccessfulWalletSync"))
              or _parse_timestamp((state or {}).get("lastSuccessfulWalletSync"))
              or _parse_timestamp((worker_state or {}).get("ledger_updated_at"))
              or _parse_timestamp((state or {}).get("ledgerUpdatedAt"))
