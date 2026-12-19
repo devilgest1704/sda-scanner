@@ -522,19 +522,20 @@ def _indicative_portfolio_valuation(accounting, positions, health):
             continue
         mark = fresh_mark(asset)
         try:
-            mark_value = Decimal(str(asset.get("spot_mark_value_sda")))
-            if not mark_value.is_finite() or mark_value < 0:
-                raise ValueError("invalid indicative value")
+            quantity = Decimal(str(asset.get("quantity")))
+            reported_mark_value = Decimal(str(asset.get("spot_mark_value_sda")))
+            if (not quantity.is_finite() or quantity < 0
+                    or not reported_mark_value.is_finite() or reported_mark_value < 0):
+                raise ValueError("invalid indicative balance/value")
         except Exception:
-            mark_value = None
-        if mark is None or mark_value is None:
             full_unpriced.append(str(asset.get("token") or asset.get("contract") or "UNKNOWN"))
             continue
-        try:
-            quantity = Decimal(str(asset.get("quantity")))
-            if not quantity.is_finite() or quantity < 0:
-                raise ValueError("invalid token balance")
-        except Exception:
+        if mark is None:
+            full_unpriced.append(str(asset.get("token") or asset.get("contract") or "UNKNOWN"))
+            continue
+        mark_value=quantity*mark
+        tolerance=max(Decimal("0.00000001"),abs(mark_value)*Decimal("0.00000001"))
+        if abs(reported_mark_value-mark_value)>tolerance:
             full_unpriced.append(str(asset.get("token") or asset.get("contract") or "UNKNOWN"))
             continue
         full_total += mark_value
