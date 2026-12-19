@@ -91,6 +91,7 @@ def snapshot(at=None):
 
 def matching_health(source):
     return {"schema_version": 1, "status": "COMPLETE", "bot_reconciliation_status": "COMPLETE",
+            "full_wallet_reconciliation_status": "INCOMPLETE",
             "latest_rebuild_unresolved_transactions": [],
             "latest_rebuild_status": "COMPLETE",
             "last_verified_block": source["blockchain_range"]["latest_block"],
@@ -296,7 +297,7 @@ def test_degraded_health_with_verified_bot_reconciliation_allows_sync(tmp_path, 
     result = reconciliation.reconcile_manual_buys(trader, snapshot_path=path)
     assert result["ok"] is True
     assert result["syncStatus"] == "FRESH"
-    assert result["valuationStatus"] == "COMPLETE"
+    assert result["valuationStatus"] == "PARTIAL"
     assert trader.state["syncStatus"] == "FRESH"
 
 
