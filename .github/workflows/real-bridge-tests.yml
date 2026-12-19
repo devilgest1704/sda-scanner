@@ -205,19 +205,28 @@ jobs:
         run: |
           python - <<'PY'
           import json
-          from pathlib import Path
           from types import SimpleNamespace
+          import requests
           import real_bot_menu as rb
           import real_bot_views as views
           import telegram_home
 
-          accounting=json.loads(Path("real_accounting_state.json").read_text(encoding="utf-8"))
-          runtime=json.loads(Path("real_trade_state.json").read_text(encoding="utf-8"))
-          metadata=json.loads(Path("token_metadata.json").read_text(encoding="utf-8"))
-          worker=json.loads(Path("real_worker_status.json").read_text(encoding="utf-8"))
-          sell_trace=json.loads(Path("real_sell_cycle_trace.json").read_text(encoding="utf-8"))
-          market_source=json.loads(Path("market_source_state.json").read_text(encoding="utf-8"))
-          accounting_health=json.loads(Path("real_accounting_sync_health.json").read_text(encoding="utf-8"))
+          def main_json(name):
+              response=requests.get(
+                  f"https://raw.githubusercontent.com/devilgest1704/sda-scanner/main/{name}",
+                  timeout=20)
+              response.raise_for_status()
+              return response.json()
+
+          # Fetch live production state from main; the PR merge base can lag the
+          # continuously published worker/accounting snapshots.
+          accounting=main_json("real_accounting_state.json")
+          runtime=main_json("real_trade_state.json")
+          metadata=main_json("token_metadata.json")
+          worker=main_json("real_worker_status.json")
+          sell_trace=main_json("real_sell_cycle_trace.json")
+          market_source=main_json("market_source_state.json")
+          accounting_health=main_json("real_accounting_sync_health.json")
           files={"real_accounting_state.json":accounting,"real_trade_state.json":runtime,
                  "token_metadata.json":metadata,"real_sell_cycle_trace.json":sell_trace,
                  "market_source_state.json":market_source,
