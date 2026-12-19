@@ -820,6 +820,11 @@ def portfolio_diagnostics_text(model):
         f"Scanner snapshot: {diagnostics.get('scanner_updated_at') or 'UNAVAILABLE'}",
         f"SELL protection: {diagnostics.get('real_sell', 'UNVERIFIED')}",
         "", f"Unpriced / unverified assets: {len(unpriced)}"]
+    if model.get("live_wallet_available") and data.get("live_wallet_value") is not None:
+        lines.insert(5,f"Live wallet lower bound: ≥{data['live_wallet_value']:.4f} SDA "
+                         f"({len(data.get('live_wallet_unpriced_tokens') or [])} unpriced)")
+    if snapshot_verified and not snapshot_current and data.get("indicative_full_wallet_value") is not None:
+        lines.insert(5,f"Last verified wallet: STALE · ≥{data['indicative_full_wallet_value']:.4f} SDA")
     lines.extend(f"• {str(name)[:24]}" for name in unpriced[:SCANNER_LIMIT * 6])
     if not unpriced:
         lines.append("None")
