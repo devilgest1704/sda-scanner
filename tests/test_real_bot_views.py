@@ -300,6 +300,10 @@ def test_indicative_market_marks_do_not_replace_executable_sell_values(portfolio
 
     data=views._use_last_verified_values(views._build_dashboard_data(portfolio_dashboard))
     first_row=next(p for p in data["positions"] if p["token"]==first["token"])
+    assert data["indicative_snapshot_verified"] is True
+    assert data["indicative_bot_positions_total_count"] == 9
+    assert data["indicative_bot_positions_valued_count"] == 9, data.get("portfolio_unpriced_assets")
+    assert data["portfolio_unpriced_assets"] == []
     assert first_row["value_sda"] is None
     assert first_row["pnl_sda"] is None
     assert first_row["mark_value_sda"] == 25.0
@@ -442,6 +446,10 @@ def test_bot_portfolio_scope_excludes_manual_external_and_dust_wallet_assets(por
         "snapshot_sha256":real_accounting_health.snapshot_digest(state)}
     monkeypatch.setattr(rb,"_remote_json",lambda _d,_path:health)
     data=views._use_last_verified_values(views._build_dashboard_data(portfolio_dashboard))
+    assert data["indicative_snapshot_verified"] is True
+    assert data["accounting_current"] is True
+    assert data["indicative_bot_positions_total_count"] == 9
+    assert data["indicative_bot_positions_valued_count"] == 9, data.get("portfolio_unpriced_assets")
     assert data["portfolio_value"]==pytest.approx(float(bot_value))
     assert data["full_wallet_value"]==pytest.approx(float(Decimal(state["wallet_value_sda"])))
     assert data["portfolio_value"] < data["full_wallet_value"]
@@ -501,6 +509,9 @@ def test_statistics_reconcile_exactly_with_main_portfolio_and_history(built_data
 
 
 def test_external_pine_and_unpriced_assets_do_not_make_bot_pnl_partial(built_data):
+    assert built_data["indicative_snapshot_verified"] is True
+    assert built_data["indicative_bot_positions_total_count"] == 9
+    assert built_data["indicative_bot_positions_valued_count"] == 9, built_data.get("portfolio_unpriced_assets")
     assert built_data["realized_partial"] is False
     assert built_data["total_partial"] is False
     assert built_data["open_complete"] is True
