@@ -141,7 +141,9 @@ def _use_last_verified_values(data, accounting_current=None):
     data["portfolio_complete"] = indicative.get("bot_portfolio_complete") is True
     data["bot_portfolio_lower_bound"] = indicative.get("bot_portfolio_lower_bound") is True
     data["portfolio_unpriced_count"] = len(data["indicative_bot_unpriced_assets"])
-    data["portfolio_valued_count"] = indicative.get("bot_positions_valued_count",0)+2
+    data["portfolio_valued_count"] = (indicative.get("bot_positions_valued_count",0)
+        + int(indicative.get("native_balance_verified") is True)
+        + int(indicative.get("wsda_balance_sda") is not None))
     data["portfolio_total_count"] = indicative.get("bot_positions_total_count",0)+2
     verified_snapshot=indicative["snapshot_verified"] is True
     data["indicative_value_method"] = accounting.get("wallet_value_method") if verified_snapshot else None
