@@ -24,7 +24,7 @@ def test_trace_records_sell_before_discovery_and_worker_identity(tmp_path):
         "pending_sells": {"0x1": {"stage": "PENDING_CONFIRMATION"}},
     }), encoding="utf-8")
 
-    with patch.dict("os.environ", {"WORKER_CODE_SHA": "worker-sha-test"}):
+    with patch.dict("os.environ", {"WORKER_CODE_SHA": "worker-sha-test", "GITHUB_SHA": "workflow-head-test"}):
         trace.record("cycle_start", tmp_path, "2026-12-19T10:00:00+00:00")
         trace.record("sell_start", tmp_path, "2026-12-19T10:00:01+00:00")
         cycle = trace.record("sell_complete", tmp_path, "2026-12-19T10:00:04+00:00", exit_code=0)
@@ -33,6 +33,7 @@ def test_trace_records_sell_before_discovery_and_worker_identity(tmp_path):
         cycle = trace.record("buy_start", tmp_path, "2026-12-19T10:00:12+00:00")
 
     assert cycle["worker_sha"] == "worker-sha-test"
+    assert cycle["worker_head_sha"] == "workflow-head-test"
     assert cycle["cycle_start"] < cycle["sell_stage_start"] < cycle["sell_stage_completion"]
     assert cycle["sell_stage_completion"] < cycle["whale_discovery_start"]
     assert cycle["whale_discovery_start"] < cycle["market_discovery_start"]
