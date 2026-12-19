@@ -319,7 +319,7 @@ def test_cached_telegram_values_are_unverified_when_sync_degrades(portfolio_dash
     assert "Unrealized" not in text and "Realized" not in text
     assert "BOT PORTFOLIO MARK" not in text
     assert "FULL WALLET reconciliation" not in text
-    assert "REAL capacity: AVAILABLE" in text
+    assert "REAL admission: READY" in text
     assert "Positions: 9/10" in text
 
 
@@ -1164,6 +1164,7 @@ def test_fresh_sell_cycle_verifies_runtime_positions_when_accounting_is_degraded
     data = views._build_dashboard_data(portfolio_dashboard)
 
     assert data["accounting_current"] is False
+    assert data["sell_positions_verified"] is True, data["sell_position_evidence_reason"]
     assert data["real_positions_verified"] is True
     assert len(data["positions"]) == 9
     assert data["real_capacity_verified"] is True
