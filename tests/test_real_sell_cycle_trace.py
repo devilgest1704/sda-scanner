@@ -77,6 +77,8 @@ def test_scanner_records_sell_before_whale_market_and_buy_discovery():
     buy = source.index("trace_sell_cycle buy_start")
     assert cycle < sell_start < sell_complete < whale < market < buy
     assert "timeout --kill-after=15s 300s python -c 'from real_paper_bridge import reconcile" in source
+    assert "timeout --kill-after=15s 300s python whale_scanner.py" in source
+    assert 'timeout --kill-after=15s 300s "$@"' in source
     assert "real_sell_cycle_trace.json" in source
 
 
