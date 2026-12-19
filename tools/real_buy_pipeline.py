@@ -252,7 +252,7 @@ def _capacity(real, sync_health=None, accounting_snapshot=None, worker_status=No
             or worker_cap!=Decimal(str(cfg.TRADING_WALLET_CAPITAL_SDA))
             or worker_buy!=Decimal(str(cfg.position_sda()))):
         return False,"REAL_CAPACITY_PROFILE_MISMATCH",None
-    count=len(positions)+len(pending)
+    count=sell_count+len(pending)
     if count>=cfg.MAX_OPEN_POSITIONS: return False,"REAL_POSITION_LIMIT",None
     deployed=real_trader.deployed_cost_basis(real)
     amount=cfg.position_sda()
