@@ -1189,7 +1189,7 @@ def _portfolio_text(data):
                 mark_pnl_text=(f" • indicative PnL {p['mark_pnl_sda']:+.2f}"
                     if p.get("mark_pnl_sda") is not None and not stale else "")
                 prefix="STALE · " if stale else "≈"
-                lines.append(f"🟡 {p['symbol']} {prefix}{indicative:.2f} SDA{mark_pnl_text} • indicative mark; executable SELL value unavailable")
+                lines.append(f"🟡 {p['symbol']} {prefix}{indicative:.2f} SDA{mark_pnl_text} • indicative mark only; SELL quote unavailable")
             else:
                 lines.append(f"⚪ {p['symbol']} UNVERIFIED / UNPRICED")
             continue
