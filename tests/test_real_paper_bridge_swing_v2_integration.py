@@ -167,6 +167,7 @@ def test_fresh_normal_pnl_reaches_executor_and_policy_then_holds():
     assert evaluate_calls == 1
     assert decide_calls == 1
     assert state["pending_sells"] == {}
+    assert state["syncStatus"] == "FRESH"
     assert row["failure_category"] is None
     assert row["wallet_verification_status"] == "UNCHANGED"
     assert row["timestamp"] == row["at"]
@@ -240,9 +241,9 @@ def test_one_position_rpc_timeout_does_not_skip_other_position_evaluation():
     assert healthy["last_successful_evaluation"] == healthy["at"]
     assert evaluate_calls == 1
     assert decide_calls == 1
-    # Each position is checked once in the wallet pre-pass and again in the
-    # position-level SELL loop; both attempts remain isolated per token.
-    assert wallet_calls == 4
+    # The SELL loop owns the single ordered wallet check for each position.
+    assert wallet_calls == 2
+    assert state["syncStatus"] == "DEGRADED"
     assert buy_calls == 0
     assert state["pending_sells"] == {}
     health = bridge.sell_health(rows, state["positions"])
