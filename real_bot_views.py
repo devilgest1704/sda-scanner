@@ -1390,11 +1390,18 @@ def accounting_status_lines(data):
     health=data.get("accounting_health_status") or ("COMPLETE" if data.get("accounting_current") else "DEGRADED")
     snapshot_sync=("FRESH" if data.get("accounting_current") and data.get("accounting_verified") else
                    "STALE" if data.get("accounting_verified") else "INCOMPLETE")
-    worker_sync=str((data.get("worker") or {}).get("syncStatus") or "").upper()
-    if worker_sync == "FRESH":
-        sync = ("FRESH" if _worker_timestamp_fresh(
-            (data.get("worker") or {}).get("lastSuccessfulWalletSync"), WALLET_SYNC_MAX_AGE_SECONDS
-        ) else "STALE")
+    worker_data=data.get("worker") or {}
+    worker_sync=str(worker_data.get("syncStatus") or "").upper()
+    bot_sync_error=str(worker_data.get("lastSyncError") or "")
+    bot_sync_healthy=(worker_sync=="FRESH"
+        or (worker_sync=="DEGRADED"
+            and bot_sync_error=="FULL_WALLET_BALANCE_VERIFICATION_INCOMPLETE"
+            and worker_data.get("lastSuccessfulBotWalletSync")))
+    bot_sync_stamp=(worker_data.get("lastSuccessfulBotWalletSync")
+                    if bot_sync_healthy else worker_data.get("lastSuccessfulWalletSync"))
+    if bot_sync_healthy:
+        sync=("FRESH" if _worker_timestamp_fresh(bot_sync_stamp,WALLET_SYNC_MAX_AGE_SECONDS)
+              else "STALE")
     elif worker_sync == "STALE":
         sync = "STALE"
     elif worker_sync == "DEGRADED":
