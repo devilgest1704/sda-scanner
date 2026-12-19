@@ -771,7 +771,8 @@ def _build_dashboard_data(dashboard):
                if worker_sync_error.startswith(stale_prefix) and worker_sync_error.endswith(stale_suffix) else "")
     sync_admission_ok=(worker_sync_status=="FRESH"
         or (worker_sync_status=="DEGRADED" and worker_sync_error in allowed_degraded_errors)
-        or (worker_sync_status=="STALE" and stale_age.isdigit()\n         and int(stale_age)<=wallet_reconciliation.MAX_SNAPSHOT_AGE_SECONDS))
+        or (worker_sync_status=="STALE" and stale_age.isdigit()
+         and int(stale_age)<=wallet_reconciliation.MAX_SNAPSHOT_AGE_SECONDS))
     profile_ok=bool(
         capacity_max_positions==cfg.MAX_OPEN_POSITIONS
         and abs(capacity_cap_sda-cfg.TRADING_WALLET_CAPITAL_SDA)<1e-9
