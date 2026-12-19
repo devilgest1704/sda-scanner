@@ -182,14 +182,20 @@ def _home(env, monkeypatch, rows):
     return text
 
 
-def test_worker_snapshot_digest_mismatch_blocks_capacity(env):
+def test_worker_snapshot_digest_mismatch_does_not_invalidate_live_sell_admission(env):
     env.worker["lastBlockchainSnapshotSha256"] = "0" * 64
-    assert telegram_home.real_capacity(env.dashboard) is None
+    real = telegram_home.real_capacity(env.dashboard)
+    assert real is not None
+    assert real["positions_verified"] is True
+    assert real["admission_verified"] is True
 
 
-def test_worker_snapshot_block_mismatch_blocks_capacity(env):
+def test_worker_snapshot_block_mismatch_does_not_invalidate_live_sell_admission(env):
     env.worker["lastBlockchainSnapshotBlock"] += 1
-    assert telegram_home.real_capacity(env.dashboard) is None
+    real = telegram_home.real_capacity(env.dashboard)
+    assert real is not None
+    assert real["positions_verified"] is True
+    assert real["admission_verified"] is True
 
 
 def test_bot_accounting_degradation_does_not_hide_live_sell_verified_admission(env, monkeypatch):
