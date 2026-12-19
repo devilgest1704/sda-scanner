@@ -360,6 +360,12 @@ def _indicative_snapshot_is_current(accounting, health):
     """A verified snapshot is current only inside the strict wallet freshness window."""
     if not _indicative_snapshot_verified(accounting, health):
         return False
+    if health.get("bot_reconciliation_status") != "COMPLETE":
+        return False
+    if health.get("status") == "DEGRADED" and health.get("latest_rebuild_status") != "IN_PROGRESS":
+        return False
+    if health.get("latest_rebuild_unresolved_transactions"):
+        return False
     generated = real_accounting_health.timestamp(accounting.get("generated_at"))
     updated = real_accounting_health.timestamp(health.get("updated_at"))
     now = datetime.now(timezone.utc)
