@@ -640,10 +640,18 @@ def real_trading_text(model, title="🤖 REAL TRADING"):
         portfolio = "UNVERIFIED"
     else:
         portfolio = f"{value:.4f} SDA" + ("" if model["valuation_status"] == "COMPLETE" else " (partial)")
+    real = model.get("real") if isinstance(model.get("real"),dict) else None
     native = (data.get("indicative_native_sda")
               if data.get("native_balance_verified") and data.get("indicative_snapshot_current") else None)
+    if native is None and real is not None:
+        native = real.get("native_available")
     native_text = f"{native:.4f} SDA" if native is not None else "UNVERIFIED"
+    positions_label = (f"{real['positions']}/{real['max_positions']}"
+                       if real is not None and real.get("positions_verified") is True
+                       else model["positions_label"])
     buy = model["buy_status"]
+    admission = ("READY" if real is not None and real.get("admission_verified") is True
+                 else buy if str(buy).startswith("BLOCKED") else "UNVERIFIED")
     sell_status = str(data.get("real_sell_status") or "UNVERIFIED").upper()
     sell = ("ACTIVE" if sell_status == "ACTIVE" else
             "DEGRADED" if sell_status in {"DEGRADED", "FAILED"} else "UNVERIFIED")
@@ -654,12 +662,12 @@ def real_trading_text(model, title="🤖 REAL TRADING"):
     } else "⚪")
     return "\n".join([
         title, f"Portfolio: {portfolio}", f"Available SDA: {native_text}",
-        f"Positions: {model['positions_label']}",
+        f"Positions: {positions_label}",
         *_capacity_display_lines(model.get("real")),
         f"Accounting: {_status_icon(model['accounting_status'])} {model['accounting_status']}",
         f"Valuation: {_status_icon(model['valuation_status'])} {model['valuation_status']}",
         f"BUY: {buy_icon} {buy}",
-        f"REAL admission: {buy}",
+        f"REAL admission: {admission}",
         f"SELL: {_status_icon(sell)} {sell}",
         f"Market: {_status_icon(market)} {market}",
     ])
