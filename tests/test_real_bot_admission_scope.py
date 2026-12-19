@@ -228,3 +228,16 @@ def test_live_sell_coverage_rejects_stale_cycle():
         runtime, worker, trace, datetime.now(UTC))
     assert not ok
     assert reason == "SELL_CYCLE_EVIDENCE_STALE"
+
+
+
+def test_real_buy_capacity_fails_closed_while_buy_intent_is_pending():
+    snapshot, health, worker, runtime, _ = _evidence()
+    trace = _sell_trace(worker, runtime)
+    runtime["pending_buys"]["0x" + "3" * 40] = {"position_sda": 30}
+    with patch.object(cfg, "MAX_OPEN_POSITIONS", 15), \
+         patch.object(cfg, "TRADING_WALLET_CAPITAL_SDA", 450.0), \
+         patch.object(real_buy_pipeline.real_trader, "load_json", return_value=trace):
+        ok, reason, _ = real_buy_pipeline._capacity(runtime, health, snapshot, worker)
+    assert not ok
+    assert reason == "REAL_PENDING_BUY_INTENT"
