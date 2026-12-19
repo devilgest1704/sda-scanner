@@ -1658,6 +1658,10 @@ def main():
         "native_balance_sda":str(native_sda),
         "wallet_valuation":{"valuation_method":"PINETSWAP_1_SDA_BUY_SIDE_SPOT_MARK",
             "valued_assets_count":sum(x.get("valuation_status")=="VERIFIED" for x in wallet_assets),
+            "indicative_valued_assets_count":sum(
+                x.get("balance_verified") is True and x.get("decimals_verified") is True
+                and (x.get("user_zero_value_classified") is True or x.get("spot_mark_value_sda") is not None)
+                for x in wallet_assets),
             "zero_value_user_classified_count":sum(
                 x.get("valuation_status")=="ZERO_VALUE_USER_CLASSIFIED" for x in wallet_assets),
             "zero_value_user_classified_assets":[x for x in wallet_assets
