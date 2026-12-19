@@ -343,6 +343,19 @@ def test_unverified_bot_token_balances_fail_closed(tmp_path, monkeypatch):
     assert trader.saved == 0
 
 
+def test_legacy_snapshot_without_bot_scope_keeps_strict_all_wallet_check(tmp_path, monkeypatch):
+    source = snapshot()
+    source["validation"].pop("bot_wallet_balances_verified")
+    source["validation"]["wallet_balances_verified"] = False
+    path = tmp_path / "real_accounting_state.json"
+    path.write_text(json.dumps(source), encoding="utf-8")
+    trader = FakeTrader()
+    result = reconciliation.reconcile_manual_buys(trader, snapshot_path=path)
+    assert result["ok"] is False
+    assert "BOT wallet token balances are not verified" in result["syncError"]
+    assert trader.saved == 0
+
+
 def test_external_wallet_balance_mismatch_does_not_block_verified_bot_sync(tmp_path, monkeypatch):
     source = snapshot()
     source["validation"]["wallet_balances_verified"] = False
