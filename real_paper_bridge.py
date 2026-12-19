@@ -100,15 +100,21 @@ def sell_health(actions, positions=None):
     if unverified_rows or missing_tokens:
         protection_status = "UNVERIFIED"
         health = "SELL_UNVERIFIED"
+    elif errors:
+        protection_status = "DEGRADED"
+        health = "SELL_ERROR"
+    elif any(s in SELL_QUARANTINE_STATUSES for s in statuses):
+        protection_status = "DEGRADED"
+        health = "SELL_QUARANTINED"
+    elif any(s in SELL_PENDING_STATUSES for s in statuses):
+        protection_status = "DEGRADED"
+        health = "SELL_PENDING"
     elif degraded_rows:
         protection_status = "DEGRADED"
         health = "SELL_DEGRADED"
     elif any(s == "CONFIRMED" for s in statuses):
         protection_status = "ACTIVE"
         health = "SELL_EXECUTED"
-    elif any(s in SELL_PENDING_STATUSES for s in statuses):
-        protection_status = "DEGRADED"
-        health = "SELL_DEGRADED"
     else:
         protection_status = "ACTIVE"
         health = "SELL_HOLD"
