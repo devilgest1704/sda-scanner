@@ -215,10 +215,17 @@ def wallet_asset_valuations(priced, open_contracts, ledger_contracts, wsda, retr
             failure=(holding.get("integrity_error") or holding.get("exit_quote_error")
                      or "no verified full-balance SELL quote")
             source=None; sell_timestamp=None
-        executable_sell_value=value if status in {"VERIFIED","ZERO_VALUE_USER_CLASSIFIED"} else None
+        if contract==wsda and integrity_verified:
+            executable_sell_value=quantity
+        elif integrity_verified and holding.get("exit_quote_sda") is not None:
+            executable_sell_value=Decimal(str(holding["exit_quote_sda"]))
+        else:
+            executable_sell_value=None
         executable_sell_status=("VERIFIED" if executable_sell_value is not None
             else ("UNAVAILABLE" if integrity_verified else "UNVERIFIED"))
-        executable_sell_error=(None if executable_sell_value is not None else failure)
+        executable_sell_error=(None if executable_sell_value is not None else
+            (holding.get("integrity_error") or holding.get("exit_quote_error")
+             or "no verified full-balance SELL quote"))
         sell_price=(executable_sell_value/quantity
                     if executable_sell_value is not None and quantity>0 else None)
         assets.append({
