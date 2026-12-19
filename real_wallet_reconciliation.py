@@ -208,6 +208,9 @@ def verified_sell_position_count(real_state, worker, trace, now=None, max_age=5 
     now = now or datetime.now(UTC)
     if not real_accounting_health.worker_ready(worker, now, max_age=15 * 60):
         return False, 0, "REAL_WORKER_NOT_APPROVED_OR_FRESH"
+    heartbeat=_stamp(worker.get("lastWorkerHeartbeat"))
+    if heartbeat is None or not 0 <= (now-heartbeat).total_seconds() <= max_age:
+        return False, 0, "REAL_WORKER_HEARTBEAT_STALE"
     if not isinstance(real_state, dict) or not isinstance(trace, dict):
         return False, 0, "SELL_POSITION_EVIDENCE_MISSING"
     current = trace.get("current")
