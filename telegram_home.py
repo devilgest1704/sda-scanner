@@ -152,9 +152,9 @@ def real_capacity(dashboard, portfolio_data=None):
     pending_state=state.get("pending_buys") or {}
     pending={k:v for k,v in pending_state.items() if isinstance(v,dict)}
     try:
-        worker_max=int(worker.get("real_max_open_positions"))
-        cap=Decimal(str(worker.get("real_capital_cap_sda")))
-        next_buy=Decimal(str(worker.get("real_buy_size_sda")))
+        worker_max=int(worker.get("real_max_open_positions") or cfg.MAX_OPEN_POSITIONS)
+        cap=Decimal(str(worker.get("real_capital_cap_sda") or cfg.TRADING_WALLET_CAPITAL_SDA))
+        next_buy=Decimal(str(worker.get("real_buy_size_sda") or cfg.position_sda()))
     except (TypeError,ValueError,ArithmeticError):
         return None
     profile_ok=bool(worker_max==cfg.MAX_OPEN_POSITIONS
@@ -618,18 +618,14 @@ def _capacity_display_lines(real):
     if not isinstance(real, dict):
         return ["REAL capital: UNVERIFIED", "Pending BUY reserve: UNVERIFIED",
                 "Available capital: UNVERIFIED", "Next BUY: UNVERIFIED"]
-    verified = real.get("admission_verified") is True
-    if verified:
-        deployed = _n(real.get("deployed_open", real.get("deployed")), None)
-        pending = _n(real.get("pending_capital"), 0.0)
-        cap = _n(real.get("cap"), None)
-        available = _n(real.get("available"), None)
-        capital = (f"{_sda(deployed)} / {_sda(cap)}" if deployed is not None and cap is not None
-                   else "UNVERIFIED")
-        pending_line = _sda(pending) if pending is not None else "UNVERIFIED"
-        free = _sda(available) if available is not None else "UNVERIFIED"
-    else:
-        capital, pending_line, free = "UNVERIFIED", "UNVERIFIED", "UNVERIFIED"
+    deployed = _n(real.get("deployed_open", real.get("deployed")), None)
+    pending = _n(real.get("pending_capital"), None)
+    cap = _n(real.get("cap"), None)
+    available = _n(real.get("available"), None)
+    capital = (f"{_sda(deployed)} / {_sda(cap)}" if deployed is not None and cap is not None
+               else "UNVERIFIED")
+    pending_line = _sda(pending) if pending is not None else "UNVERIFIED"
+    free = _sda(available) if available is not None else "UNVERIFIED"
     next_buy = _sda(_n(real.get("next_buy"), None)) if real.get("next_buy") is not None else "UNVERIFIED"
     return [f"REAL capital: {capital}", f"Pending BUY reserve: {pending_line}",
             f"Available capital: {free}", f"Next BUY: {next_buy}"]
@@ -654,7 +650,7 @@ def real_trading_text(model, title="🤖 REAL TRADING"):
     native_text = f"{native:.4f} SDA" if native is not None else "UNVERIFIED"
     positions_label = (f"{real['positions']}/{real['max_positions']}"
                        if real is not None and real.get("positions_verified") is True
-                       else model["positions_label"])
+                       else "UNVERIFIED")
     buy = model["buy_status"]
     admission = ("READY" if real is not None and real.get("admission_verified") is True
                  else buy if str(buy).startswith("BLOCKED") else "UNVERIFIED")
