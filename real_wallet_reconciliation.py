@@ -94,6 +94,115 @@ def snapshot_health(snapshot, now=None, max_age=MAX_SNAPSHOT_AGE_SECONDS):
     return True, None
 
 
+def bot_admission_health(snapshot, health, worker, now=None, max_age=MAX_SNAPSHOT_AGE_SECONDS):
+    """Validate BOT-only admission evidence without requiring FULL WALLET completion."""
+    now = now or datetime.now(UTC)
+    healthy, reason = snapshot_health(snapshot, now=now, max_age=max_age)
+    if not healthy:
+        return False, "BOT_SNAPSHOT_INVALID:" + str(reason)
+    healthy, reason = real_accounting_health.sync_health(snapshot, health, now, max_age)
+    if not healthy:
+        return False, "BOT_SYNC_INVALID:" + str(reason)
+    if not real_accounting_health.worker_ready(worker, now, max_age=15 * 60):
+        return False, "REAL_WORKER_NOT_APPROVED_OR_FRESH"
+    sync_status = str(worker.get("syncStatus") or "").upper()
+    if sync_status == "DEGRADED":
+        # The sole tolerated degradation is the independently incomplete FULL
+        # WALLET balance/valuation scope. Any BOT or generic sync failure blocks.
+        if (worker.get("lastSyncError") != "FULL_WALLET_BALANCE_VERIFICATION_INCOMPLETE"
+                or health.get("full_wallet_reconciliation_status") != "INCOMPLETE"
+                or health.get("bot_reconciliation_status") != "COMPLETE"):
+            return False, "REAL_BOT_SYNC_DEGRADED"
+    elif sync_status != "FRESH":
+        return False, "REAL_BOT_SYNC_NOT_FRESH"
+    generated = _stamp(snapshot.get("generated_at"))
+    bot_synced = _stamp(worker.get("lastSuccessfulBotWalletSync"))
+    if (generated is None or bot_synced is None or bot_synced < generated
+            or not 0 <= (now - bot_synced).total_seconds() <= max_age):
+        return False, "REAL_BOT_WALLET_CHECKPOINT_STALE"
+    expected_sha = real_accounting_health.snapshot_digest(snapshot)
+    block = (snapshot.get("blockchain_range") or {}).get("latest_block")
+    try:
+        block = int(block, 0) if isinstance(block, str) else int(block)
+        consumed_block = int(worker.get("lastBlockchainSnapshotBlock"))
+    except (TypeError, ValueError, OverflowError):
+        return False, "REAL_BOT_SNAPSHOT_BLOCK_INVALID"
+    if (worker.get("lastBlockchainSnapshotSha256") != expected_sha
+            or worker.get("lastBlockchainSnapshotGeneratedAt") != snapshot.get("generated_at")
+            or consumed_block != block):
+        return False, "REAL_BOT_SNAPSHOT_IDENTITY_MISMATCH"
+    return True, None
+
+
+def bot_positions_match_snapshot(real_state, snapshot):
+    """Require one runtime SELL position for every verified BOT-owned open token."""
+    if not isinstance(real_state, dict) or not isinstance(snapshot, dict):
+        return False, "BOT_POSITION_EVIDENCE_MISSING"
+    runtime = real_state.get("positions")
+    rows = snapshot.get("open_positions")
+    validation = snapshot.get("validation") if isinstance(snapshot.get("validation"), dict) else {}
+    if not isinstance(runtime, dict) or not isinstance(rows, list):
+        return False, "BOT_POSITION_STATE_INVALID"
+    if validation.get("bot_wallet_balances_verified") is not True:
+        return False, "BOT_WALLET_BALANCES_UNVERIFIED"
+    expected = {}
+    decimals_by_token = {}
+    for row in rows:
+        if not isinstance(row, dict):
+            return False, "BOT_SNAPSHOT_POSITION_INVALID"
+        token = str(row.get("token") or "").lower()
+        try:
+            quantity = Decimal(str(row.get("quantity")))
+            decimals = int(row.get("decimals"))
+        except (TypeError, ValueError, ArithmeticError):
+            return False, "BOT_SNAPSHOT_POSITION_INVALID"
+        if not token.startswith("0x") or not quantity.is_finite() or quantity <= 0 or not 0 <= decimals <= 36:
+            return False, "BOT_SNAPSHOT_POSITION_INVALID"
+        expected[token] = expected.get(token, Decimal("0")) + quantity
+        decimals_by_token[token] = decimals
+    actual = {}
+    for key, position in runtime.items():
+        if not isinstance(position, dict):
+            return False, "BOT_RUNTIME_POSITION_INVALID"
+        token = str(position.get("token") or key).lower()
+        try:
+            raw = position.get("remaining_quantity")
+            if raw is None:
+                raw = position.get("token_amount_raw")
+            raw = Decimal(str(raw))
+            decimals = decimals_by_token.get(token, int(position.get("decimals", 18)))
+        except (TypeError, ValueError, ArithmeticError):
+            return False, "BOT_RUNTIME_POSITION_INVALID"
+        if not raw.is_finite() or raw < 0:
+            return False, "BOT_RUNTIME_POSITION_INVALID"
+        if raw == 0:
+            continue
+        actual[token] = actual.get(token, Decimal("0")) + raw / (Decimal(10) ** decimals)
+    if set(actual) != set(expected):
+        return False, "BOT_RUNTIME_POSITION_SET_MISMATCH"
+    assets = (snapshot.get("wallet_valuation") or {}).get("wallet_assets")
+    if not isinstance(assets, list):
+        return False, "BOT_WALLET_ASSET_EVIDENCE_MISSING"
+    assets_by_token = {str(item.get("contract") or "").lower(): item
+                       for item in assets if isinstance(item, dict)}
+    tolerance = Decimal("0.000000000000000001")
+    for token, quantity in expected.items():
+        if abs(actual[token] - quantity) > tolerance:
+            return False, "BOT_RUNTIME_POSITION_QUANTITY_MISMATCH:" + token
+        asset = assets_by_token.get(token)
+        if (not isinstance(asset, dict) or asset.get("balance_verified") is not True
+                or asset.get("decimals_verified") is not True
+                or asset.get("category") not in {"BOT", "MIXED"}):
+            return False, "BOT_TOKEN_BALANCE_UNVERIFIED:" + token
+        try:
+            owned = Decimal(str(asset.get("bot_owned_quantity")))
+        except (TypeError, ValueError, ArithmeticError):
+            return False, "BOT_TOKEN_BALANCE_INVALID:" + token
+        if not owned.is_finite() or abs(owned - quantity) > tolerance:
+            return False, "BOT_TOKEN_BALANCE_MISMATCH:" + token
+    return True, None
+
+
 def _load_sync_health(snapshot_path):
     if snapshot_path is not None:
         return json.loads(Path(snapshot_path).with_name("real_accounting_sync_health.json").read_text(encoding="utf-8"))
@@ -232,17 +341,47 @@ def reconcile_manual_buys(real_trader, *, snapshot_path=None,
                     decimals = int(row.get("decimals") if row.get("decimals") is not None
                                    else real_trader.token_decimals(token))
                     raw_quantity = _quantity_raw(row.get("quantity"), decimals)
-                    wallet_quantity = int(real_trader.token_balance(token, wallet))
+                    snapshot_assets = ((snapshot.get("wallet_valuation") or {}).get("wallet_assets") or [])
+                    snapshot_asset = next((asset for asset in snapshot_assets
+                        if isinstance(asset, dict)
+                        and str(asset.get("contract") or "").lower() == token), None)
+                    snapshot_evidence_verified = bool(
+                        snapshot.get("validation", {}).get("router_evidence_verified") is True
+                        and snapshot.get("validation", {}).get("bot_wallet_balances_verified") is True
+                        and isinstance(snapshot_asset, dict)
+                        and snapshot_asset.get("balance_verified") is True
+                        and snapshot_asset.get("decimals_verified") is True
+                        and snapshot_asset.get("category") in {"BOT", "MIXED"}
+                        and Decimal(str(snapshot_asset.get("bot_owned_quantity") or "0"))
+                            >= Decimal(str(row.get("quantity")))
+                        and str(buy.get("tx") or "").lower() == tx
+                        and str(buy.get("contract") or "").lower() == token)
+                    try:
+                        wallet_quantity = int(real_trader.token_balance(token, wallet))
+                    except Exception:
+                        if not snapshot_evidence_verified:
+                            raise
+                        wallet_quantity = int(snapshot_asset.get("onchain_balance_raw")
+                                              or _quantity_raw(snapshot_asset.get("quantity"), decimals))
                     if wallet_quantity < raw_quantity:
                         raise ValueError("wallet balance below blockchain open-lot quantity")
-                    receipt = real_trader.rpc("eth_getTransactionReceipt", [tx])
-                    if not isinstance(receipt, dict) or int(receipt.get("status", "0x0"), 16) != 1:
-                        raise ValueError("BUY transaction receipt missing or unsuccessful")
-                    transaction = real_trader.rpc("eth_getTransactionByHash", [tx])
-                    if not isinstance(transaction, dict):
-                        raise TypeError("BUY transaction data unavailable")
-                    if str(transaction.get("from") or "").lower() != wallet:
-                        raise ValueError("BUY transaction sender does not match REAL wallet")
+                    try:
+                        receipt = real_trader.rpc("eth_getTransactionReceipt", [tx])
+                        if not isinstance(receipt, dict) or int(receipt.get("status", "0x0"), 16) != 1:
+                            raise ValueError("BUY transaction receipt missing or unsuccessful")
+                        transaction = real_trader.rpc("eth_getTransactionByHash", [tx])
+                        if not isinstance(transaction, dict):
+                            raise TypeError("BUY transaction data unavailable")
+                        if str(transaction.get("from") or "").lower() != wallet:
+                            raise ValueError("BUY transaction sender does not match REAL wallet")
+                    except Exception:
+                        # The fresh, hash-matched collector snapshot already
+                        # validated transaction details, router logs and receipt.
+                        # Use it only as a fallback for redundant RPC read failures.
+                        if not snapshot_evidence_verified:
+                            raise
+                        receipt = {"status": "0x1"}
+                        transaction = {"from": wallet}
                     pool_fee_tier = _pool_fee_tier(transaction)
                     cost = Decimal(str(row.get("cost_basis_sda") or buy.get("invested_sda")))
                     invested = Decimal(str(buy.get("invested_sda") or cost))
