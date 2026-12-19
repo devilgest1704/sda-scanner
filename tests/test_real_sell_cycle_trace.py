@@ -77,3 +77,9 @@ def test_scanner_records_sell_before_whale_market_and_buy_discovery():
     assert cycle < sell_start < sell_complete < whale < market < buy
     assert "timeout --kill-after=15s 300s python -c 'from real_paper_bridge import reconcile" in source
     assert "real_sell_cycle_trace.json" in source
+
+
+def test_scanner_shell_syntax_is_valid():
+    import subprocess
+
+    subprocess.run(["bash", "-n", "run_scanner_v18.sh"], check=True)
