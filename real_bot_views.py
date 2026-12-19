@@ -119,8 +119,12 @@ def _use_last_verified_values(data, accounting_current=False):
     data["full_wallet_total_count"] = int(indicative.get("full_wallet_total_count") or 0)
     data["full_wallet_unpriced_assets"] = list(indicative.get("unpriced_assets") or [])
     data["full_wallet_unpriced_count"] = len(data["full_wallet_unpriced_assets"])
+    bot_position_values=indicative.get("bot_position_values") or {}
     data["portfolio_unpriced_assets"] = [
-        str(item) for item in (indicative.get("unpriced_assets") or [])
+        str(position.get("symbol") or position.get("token") or "UNKNOWN")
+        for position in (data.get("positions") or [])
+        if str(position.get("source") or "").upper()=="BOT"
+        and str(position.get("token") or "").lower() not in bot_position_values
     ]
     data["portfolio_unpriced_count"] = len(data["portfolio_unpriced_assets"])
     for position in data.get("positions") or []:
