@@ -613,9 +613,16 @@ def _indicative_portfolio_valuation(accounting, positions, health):
             continue
         if category=="DUST":
             dust_total += mark_value
+            if bot_owned_quantity>0:
+                unclassified_total += bot_owned_quantity*mark
+                unclassified_unpriced.append(token_name)
         else:
             if bot_owned_quantity>0:
-                bot_token_total += bot_owned_quantity*mark
+                if category in {"BOT","MIXED"}:
+                    bot_token_total += bot_owned_quantity*mark
+                else:
+                    unclassified_total += bot_owned_quantity*mark
+                    unclassified_unpriced.append(token_name)
             if non_bot_quantity>0:
                 non_bot_category=str(asset.get("non_bot_category") or category).upper()
                 if non_bot_category=="MANUAL":
@@ -659,7 +666,8 @@ def _indicative_portfolio_valuation(accounting, positions, health):
         token = str(position.get("token") or "").lower()
         asset = by_token.get(token)
         mark = fresh_mark(asset) if asset else None
-        if (not asset or asset.get("balance_verified") is not True
+        if (not asset or str(asset.get("category") or "").upper() not in {"BOT","MIXED"}
+                or asset.get("balance_verified") is not True
                 or asset.get("decimals_verified") is not True or mark is None):
             bot_unpriced.append(str(position.get("symbol") or token or "UNKNOWN"))
             continue
