@@ -237,7 +237,7 @@ def _capacity(real, sync_health=None, accounting_snapshot=None, worker_status=No
         prefix="stale blockchain snapshot ("
         suffix="s old)"
         age_text=last_sync_error[len(prefix):-len(suffix)] if last_sync_error.startswith(prefix) and last_sync_error.endswith(suffix) else ""
-        if not age_text.isdigit() or int(age_text)>20*60:
+        if not age_text.isdigit() or int(age_text)>wallet_reconciliation.MAX_SNAPSHOT_AGE_SECONDS:
             return False,"REAL_WALLET_SYNC_STALE",None
     elif sync_status!="FRESH":
         return False,"REAL_WALLET_SYNC_NOT_FRESH",None
