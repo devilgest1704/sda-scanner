@@ -43,6 +43,7 @@ def _state(count=8, cost=20, extra=None, pending=None):
 
 def _set_state(env, state):
     env.state = state
+    env.files["real_trade_state.json"] = state
     rows = []
     for token, position in state.get("positions", {}).items():
         try:
