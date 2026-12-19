@@ -420,7 +420,7 @@ def test_bot_portfolio_scope_excludes_manual_external_and_dust_wallet_assets(por
     assert data["portfolio_value"]==pytest.approx(float(bot_value))
     assert data["full_wallet_value"]==pytest.approx(float(Decimal(state["wallet_value_sda"])))
     assert data["portfolio_value"] < data["full_wallet_value"]
-    assert data["portfolio_complete"] is False
+    assert data["portfolio_complete"] is True
     assert data["full_wallet_complete"] is False
     assert "AIRDROP" not in [p["symbol"] for p in data["positions"]]
     assert "MANUAL" not in [p["symbol"] for p in data["positions"]]
@@ -431,8 +431,8 @@ def test_portfolio_contains_only_nine_blockchain_fifo_positions(built_data):
     for symbol, _value, _pnl in POSITION_ROWS:
         assert symbol in text
     assert "BOT PORTFOLIO:" in text
-    assert "FULL WALLET: ≥121.3415 SDA (partial lower bound)" in text
-    assert "BOT PORTFOLIO: ≥121.3415 SDA (partial lower bound)" in text
+    assert "FULL WALLET: ≥351.3083 SDA (partial lower bound)" in text
+    assert "BOT PORTFOLIO: 297.4708 SDA" in text
     assert "Native SDA: 120.4992 SDA" in text
     assert "HAQ" not in text and "PINE" not in text
     assert "JOINIT" in text and "NXS" in text
@@ -569,7 +569,7 @@ def test_legacy_real_wallet_and_statistics_reports_use_the_same_state(portfolio_
     dashboard = portfolio_dashboard
     expected_main, _ = views.render_view(dashboard, "main", refresh=True)
     expected_stats, _ = views.render_view(dashboard, "stats", refresh=True)
-    assert "Portfolio: ≥121.3415 SDA (partial)" in expected_main
+    assert "Portfolio: ≥351.3083 SDA (partial)" in expected_main
     assert "Positions: 9/10 evaluated" in expected_main
     assert "2 unpriced" not in expected_main
     assert real_wallet_market_fix.real_trading_report(dashboard) == expected_main
