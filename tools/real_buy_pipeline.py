@@ -230,7 +230,6 @@ def _capacity(real, sync_health=None, accounting_snapshot=None, worker_status=No
     if sync_status=="DEGRADED":
         allowed_errors={
             "FULL_WALLET_BALANCE_VERIFICATION_INCOMPLETE",
-            "ValueError: wallet balance below blockchain open-lot quantity",
         }
         if last_sync_error not in allowed_errors:
             return False,"REAL_WALLET_SYNC_DEGRADED",None
@@ -238,7 +237,7 @@ def _capacity(real, sync_health=None, accounting_snapshot=None, worker_status=No
         prefix="stale blockchain snapshot ("
         suffix="s old)"
         age_text=last_sync_error[len(prefix):-len(suffix)] if last_sync_error.startswith(prefix) and last_sync_error.endswith(suffix) else ""
-        if not age_text.isdigit():
+        if not age_text.isdigit() or int(age_text)>20*60:
             return False,"REAL_WALLET_SYNC_STALE",None
     elif sync_status!="FRESH":
         return False,"REAL_WALLET_SYNC_NOT_FRESH",None
