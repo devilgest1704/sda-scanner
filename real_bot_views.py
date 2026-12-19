@@ -669,6 +669,7 @@ def _indicative_portfolio_valuation(accounting, positions, health):
             token=str(asset.get("contract") or asset.get("token") or "").lower()
             if token not in bot_position_tokens:
                 bot_unpriced.append(str(asset.get("token") or token or "UNKNOWN"))
+    bot_value_delta=None
     if not bot_unpriced and bot_valued == len(bot_positions):
         bot_value_delta=abs((bot_total-(native+wsda_quantity))-bot_token_total)
         if bot_value_delta>max(Decimal("0.00000001"),abs(bot_token_total)*Decimal("0.00000001")):
@@ -685,6 +686,20 @@ def _indicative_portfolio_valuation(accounting, positions, health):
         "bot_unpriced_assets": bot_unpriced,
         "bot_position_values": bot_position_values,
         "bot_position_prices": bot_position_prices,
+        "bot_token_value": float(bot_total-(native+wsda_quantity)) if bot_available else None,
+        "bot_wallet_token_value": float(bot_token_total),
+        "bot_ownership_value_delta": float(bot_value_delta) if bot_value_delta is not None else None,
+        "manual_holdings_value": float(manual_total),
+        "manual_holdings_complete": not manual_unpriced,
+        "manual_unpriced_assets": manual_unpriced,
+        "external_holdings_value": float(external_total),
+        "external_holdings_complete": not external_unpriced,
+        "external_unpriced_assets": external_unpriced,
+        "dust_holdings_value": float(dust_total),
+        "dust_holdings_complete": not dust_unpriced,
+        "dust_unpriced_assets": dust_unpriced,
+        "unclassified_holdings_value": float(unclassified_total),
+        "unclassified_unpriced_assets": unclassified_unpriced,
     })
     return result
 
