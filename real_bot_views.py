@@ -72,6 +72,7 @@ def _use_last_verified_values(data, accounting_current=False):
     )
     data.update({
         "indicative_snapshot_current": indicative["snapshot_current"],
+        "indicative_snapshot_verified": indicative["snapshot_verified"],
         "indicative_full_wallet_value": indicative["full_wallet_value"],
         "indicative_full_wallet_complete": indicative["full_wallet_complete"],
         "indicative_bot_portfolio_value": indicative["bot_portfolio_value"],
@@ -81,8 +82,7 @@ def _use_last_verified_values(data, accounting_current=False):
         "indicative_wsda_sda": indicative["wsda_balance_sda"],
         "indicative_unpriced_assets": indicative["unpriced_assets"],
         "indicative_valuation_status": ("COMPLETE" if indicative["full_wallet_complete"]
-                                        else "PARTIAL" if indicative["snapshot_current"]
-                                        else "STALE" if data.get("accounting_verified")
+                                        else "PARTIAL" if indicative["snapshot_verified"]
                                         else "UNVERIFIED"),
         "indicative_bot_positions_valued_count": indicative["bot_positions_valued_count"],
         "indicative_bot_positions_total_count": indicative["bot_positions_total_count"],
@@ -95,7 +95,7 @@ def _use_last_verified_values(data, accounting_current=False):
     if data["realized_pnl"] is None:
         data["realized_pnl"]=rb._finite_number(accounting.get("realized_pnl_sda"))
     method=accounting.get("wallet_value_method") or (accounting.get("wallet_valuation") or {}).get("valuation_method")
-    if method!="FULL_BALANCE_SELL_QUOTE":
+    if method not in {"FULL_BALANCE_SELL_QUOTE","PINETSWAP_1_SDA_BUY_SIDE_SPOT_MARK"}:
         data["full_wallet_value"]=None
         data["portfolio_value"]=None
         data["full_wallet_complete"]=False
@@ -315,8 +315,8 @@ def _tracked_wallet_snapshot(accounting, dashboard=None):
 
 
 
-def _indicative_snapshot_is_current(accounting, health):
-    """Trust the last immutable verified snapshot independently of ledger completion."""
+def _indicative_snapshot_verified(accounting, health):
+    """Validate immutable last-verified identity without pretending it is fresh."""
     if not isinstance(accounting, dict) or not isinstance(health, dict):
         return False
     if health.get("schema_version") != 1 or health.get("status") not in {"COMPLETE", "DEGRADED"}:
@@ -327,7 +327,7 @@ def _indicative_snapshot_is_current(accounting, health):
         return False
     now = datetime.now(timezone.utc)
     age = (now - generated).total_seconds()
-    if age < 0 or age > WALLET_SYNC_MAX_AGE_SECONDS:
+    if age < 0 or age > 7 * 24 * 60 * 60:
         return False
     if health.get("snapshot_sha256") != real_accounting_health.snapshot_digest(accounting):
         return False
@@ -335,18 +335,34 @@ def _indicative_snapshot_is_current(accounting, health):
         return False
     if health.get("last_verified_generated_at") != generated_text:
         return False
+    block = (accounting.get("blockchain_range") or {}).get("latest_block")
+    if block is None or health.get("last_verified_block") != block:
+        return False
     updated = real_accounting_health.timestamp(health.get("updated_at"))
     if updated is None or updated < generated:
         return False
-    health_age = (now - updated).total_seconds()
-    return 0 <= health_age <= WALLET_SYNC_MAX_AGE_SECONDS
+    return 0 <= (now - updated).total_seconds() <= 7 * 24 * 60 * 60
+
+
+def _indicative_snapshot_is_current(accounting, health):
+    """A verified snapshot is current only inside the strict wallet freshness window."""
+    if not _indicative_snapshot_verified(accounting, health):
+        return False
+    generated = real_accounting_health.timestamp(accounting.get("generated_at"))
+    updated = real_accounting_health.timestamp(health.get("updated_at"))
+    now = datetime.now(timezone.utc)
+    return bool(generated and updated
+        and 0 <= (now-generated).total_seconds() <= WALLET_SYNC_MAX_AGE_SECONDS
+        and 0 <= (now-updated).total_seconds() <= WALLET_SYNC_MAX_AGE_SECONDS)
 
 
 def _indicative_portfolio_valuation(accounting, positions, health):
     """Value verified balances from fresh indicative marks, never executable SELL quotes."""
     snapshot_current = _indicative_snapshot_is_current(accounting, health)
+    snapshot_verified = _indicative_snapshot_verified(accounting, health)
     result = {
         "snapshot_current": snapshot_current,
+        "snapshot_verified": snapshot_verified,
         "full_wallet_value": None, "full_wallet_complete": False,
         "bot_portfolio_value": None, "bot_portfolio_complete": False,
         "full_wallet_valued_count": 0, "full_wallet_total_count": 0,
@@ -354,7 +370,7 @@ def _indicative_portfolio_valuation(accounting, positions, health):
         "unpriced_assets": [], "native_balance_verified": False, "native_balance_sda": None,
         "wsda_balance_sda": None, "bot_position_values": {}, "bot_position_prices": {},
     }
-    if not snapshot_current:
+    if not snapshot_verified:
         return result
 
     validation = accounting.get("validation")
@@ -409,7 +425,8 @@ def _indicative_portfolio_valuation(accounting, positions, health):
         if parsed is None:
             return None
         mark_age = (datetime.now(timezone.utc) - parsed).total_seconds()
-        if mark_age < 0 or mark_age > WALLET_SYNC_MAX_AGE_SECONDS:
+        maximum_age = WALLET_SYNC_MAX_AGE_SECONDS if snapshot_current else 7 * 24 * 60 * 60
+        if mark_age < 0 or mark_age > maximum_age:
             return None
         try:
             price = Decimal(str(asset.get("spot_mark_price_sda")))
@@ -663,6 +680,8 @@ def _build_dashboard_data(dashboard):
             "price_sda":price,"price_timestamp":accounting.get("generated_at") if value is not None else None,
             "price_age_seconds":None,
             "price_source":"PinetSwap full-balance SELL-side eth_call" if value is not None else None,
+            "indicative_value_sda":rb._finite_number(position.get("indicative_value_sda")),
+            "indicative_price_sda":rb._finite_number(position.get("market_price_sda")),
             "mark_value_sda":mark_value,"mark_pnl_sda":mark_pnl,"mark_pnl_pct":mark_pnl_pct,
             "mark_price_sda":mark_price,
             "mark_price_source":live_holding.get("price_source") if mark_value is not None else None,
@@ -691,11 +710,11 @@ def _build_dashboard_data(dashboard):
         full_wallet_value=accounting_full_wallet if valuation_method_verified else None
         full_wallet_complete=bool(valuation_method_verified and accounting_complete)
         portfolio=bot_portfolio_raw if valuation_method_verified else None
-        portfolio_complete=bool(bot_portfolio_complete and complete
-                                and all(p.get("value_sda") is not None for p in positions))
-        portfolio_token_value=sum(p["value_sda"] for p in positions if p.get("value_sda") is not None)
+        portfolio_complete=bool(bot_portfolio_complete and complete)
+        portfolio_token_value=sum(Decimal(str(p.get("indicative_value_sda"))) for p in positions
+                                  if p.get("indicative_value_sda") is not None)
         portfolio_total_count=1+len(positions)+int(any(x.get("category")=="WSDA" for x in wallet_assets))
-        portfolio_valued_count=(1+sum(p.get("value_sda") is not None for p in positions)
+        portfolio_valued_count=(1+sum(p.get("indicative_value_sda") is not None for p in positions)
                                 +int(any(x.get("category")=="WSDA" and x.get("valuation_status")=="VERIFIED"
                                          for x in wallet_assets)))
         full_wallet_total_count=1+int(accounting_valuation.get("total_assets_count") or 0)
