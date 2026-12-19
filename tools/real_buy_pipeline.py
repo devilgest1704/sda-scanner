@@ -331,7 +331,8 @@ def _current_signal(analysis,scored,at=None):
         "trades_1h":c.get("trades"),"buy_ratio":c.get("buy_ratio"),
         "decision_at":(at or now()).isoformat()}
 
-def evaluate_candidate(token,analysis,state,real_state,at=None,sync_health=None):
+def evaluate_candidate(token,analysis,state,real_state,at=None,sync_health=None,
+                       accounting_snapshot=None,worker_status=None):
     at=at or now(); token=str(token).lower()
     state["last_buy_evaluation_at"]=at.isoformat()
     scored=strategy.score(token,analysis,persist=True,state=state)
@@ -356,7 +357,8 @@ def evaluate_candidate(token,analysis,state,real_state,at=None,sync_health=None)
     legacy_id=hashlib.sha256(f"{token}|{signal['quote_at']}|{strategy.VERSION}|REAL".encode()).hexdigest() if signal["quote_at"] else None
     duplicate=bool(signal_id and (signal_id in state["consumed_signal_ids"] or legacy_id in state["consumed_signal_ids"]))
     exists=token in real_state.get("positions",{}) or token in real_state.get("pending_buys",{})
-    cap_ok,cap_reason,capacity=_capacity(real_state,sync_health)
+    cap_ok,cap_reason,capacity=_capacity(
+        real_state,sync_health,accounting_snapshot,worker_status)
     reasons=[]
     if market_block: reasons.append("MARKET:"+str(temporal.get("reason")) if not temporal.get("ready") else "MARKET_FILTER")
     if cooldown: reasons.append("REAL_COOLDOWN")
@@ -397,6 +399,11 @@ def _read_sync_health():
 def _prepare_scan(tokens,execute,state_path):
     reservations=[]; actions=[]; ready=0
     sync_health=_read_sync_health()
+    # Production admission uses the same fresh worker + SELL-cycle evidence
+    # as the final execution gate. The offline snapshot-only path is reserved
+    # for callers that do not have a live worker checkpoint.
+    accounting_snapshot=real_trader.load_json("real_accounting_state.json",{})
+    worker_status=real_trader.load_json("real_worker_status.json",{})
     with state_lock(state_path):
         state=_required_state(state_path)
         real=real_trader.load_state()
@@ -415,7 +422,9 @@ def _prepare_scan(tokens,execute,state_path):
                 state["buy_ready"][token]={"ready":False,"signal_qualifying":None,
                     "reason":blocked,"signal_id":signal_id,"at":at.isoformat()}
                 continue
-            result=evaluate_candidate(token,row,state,_reserved_real(state,real,at),sync_health=sync_health)
+            result=evaluate_candidate(
+                token,row,state,_reserved_real(state,real,at),sync_health=sync_health,
+                accounting_snapshot=accounting_snapshot,worker_status=worker_status)
             if not result["ready"]:
                 continue
             if signal_id is None or result["signal_id"]!=signal_id:
