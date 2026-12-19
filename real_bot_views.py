@@ -489,6 +489,33 @@ def _indicative_portfolio_valuation(accounting, positions, health):
     full_unpriced = list(duplicate_assets)
     valued_count = 0
     total_count = len(assets)
+    bot_asset_unpriced = []
+    manual_total = Decimal(0)
+    external_total = Decimal(0)
+    dust_total = Decimal(0)
+    unclassified_total = Decimal(0)
+    manual_unpriced = []
+    external_unpriced = []
+    dust_unpriced = []
+    unclassified_unpriced = []
+
+    def classify_unpriced(asset, token):
+        category=str(asset.get("category") or "UNCLASSIFIED").upper()
+        non_bot_category=str(asset.get("non_bot_category") or category).upper()
+        try:
+            bot_quantity=Decimal(str(asset.get("bot_owned_quantity") or "0"))
+        except Exception:
+            bot_quantity=Decimal(0)
+        if category in {"BOT","MIXED"} and bot_quantity>0:
+            bot_asset_unpriced.append(token)
+        elif category=="DUST":
+            dust_unpriced.append(token)
+        elif non_bot_category=="MANUAL" or category=="MANUAL":
+            manual_unpriced.append(token)
+        elif non_bot_category=="EXTERNAL" or category=="EXTERNAL":
+            external_unpriced.append(token)
+        else:
+            unclassified_unpriced.append(token)
 
     def fresh_mark(asset):
         stamp = asset.get("spot_mark_timestamp") or accounting.get("generated_at")
@@ -508,17 +535,26 @@ def _indicative_portfolio_valuation(accounting, positions, health):
             return None
 
     for asset in assets:
-        if str(asset.get("category") or "").upper() == "WSDA":
+        category=str(asset.get("category") or "UNCLASSIFIED").upper()
+        token_name=str(asset.get("token") or asset.get("contract") or "UNKNOWN")
+        if category == "WSDA":
             if wsda_verified:
                 valued_count += 1
             else:
                 full_unpriced.append(str(asset.get("token") or "WSDA"))
             continue
         if asset.get("balance_verified") is not True or asset.get("decimals_verified") is not True:
-            full_unpriced.append(str(asset.get("token") or asset.get("contract") or "UNKNOWN"))
+            full_unpriced.append(token_name)
+            classify_unpriced(asset,token_name)
             continue
         if asset.get("user_zero_value_classified") is True:
             valued_count += 1
+            if category=="DUST":
+                dust_total += Decimal(0)
+            elif category=="MANUAL":
+                manual_total += Decimal(0)
+            elif category=="EXTERNAL":
+                external_total += Decimal(0)
             continue
         mark = fresh_mark(asset)
         try:
@@ -528,18 +564,49 @@ def _indicative_portfolio_valuation(accounting, positions, health):
                     or not reported_mark_value.is_finite() or reported_mark_value < 0):
                 raise ValueError("invalid indicative balance/value")
         except Exception:
-            full_unpriced.append(str(asset.get("token") or asset.get("contract") or "UNKNOWN"))
+            full_unpriced.append(token_name)
+            classify_unpriced(asset,token_name)
             continue
         if mark is None:
-            full_unpriced.append(str(asset.get("token") or asset.get("contract") or "UNKNOWN"))
+            full_unpriced.append(token_name)
+            classify_unpriced(asset,token_name)
             continue
         mark_value=quantity*mark
         tolerance=max(Decimal("0.00000001"),abs(mark_value)*Decimal("0.00000001"))
         if abs(reported_mark_value-mark_value)>tolerance:
-            full_unpriced.append(str(asset.get("token") or asset.get("contract") or "UNKNOWN"))
+            full_unpriced.append(token_name)
+            classify_unpriced(asset,token_name)
             continue
         full_total += mark_value
         valued_count += 1
+        try:
+            bot_owned_quantity=Decimal(str(asset.get("bot_owned_quantity") or "0"))
+            non_bot_quantity=Decimal(str(asset.get("non_bot_quantity")
+                if asset.get("non_bot_quantity") is not None else quantity-bot_owned_quantity))
+            if (not bot_owned_quantity.is_finite() or not non_bot_quantity.is_finite()
+                    or bot_owned_quantity<0 or non_bot_quantity<0
+                    or bot_owned_quantity+non_bot_quantity>quantity+max(Decimal("0.00000001"),quantity*Decimal("0.00000001"))):
+                raise ValueError("invalid BOT/non-BOT ownership quantities")
+        except Exception:
+            bot_owned_quantity=Decimal(0)
+            non_bot_quantity=Decimal(0)
+            unclassified_total += mark_value
+            unclassified_unpriced.append(token_name)
+            continue
+        if category=="DUST":
+            dust_total += mark_value
+        else:
+            if bot_owned_quantity>0:
+                bot_token_total += bot_owned_quantity*mark
+            if non_bot_quantity>0:
+                non_bot_category=str(asset.get("non_bot_category") or category).upper()
+                if non_bot_category=="MANUAL":
+                    manual_total += non_bot_quantity*mark
+                elif non_bot_category=="EXTERNAL":
+                    external_total += non_bot_quantity*mark
+                else:
+                    unclassified_total += non_bot_quantity*mark
+                    unclassified_unpriced.append(token_name)
 
     # Verified native + WSDA balances alone form a valid non-negative lower bound.
     # Do not require a separately priced token before publishing that lower bound.
