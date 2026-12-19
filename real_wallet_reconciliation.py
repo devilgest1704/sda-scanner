@@ -341,47 +341,17 @@ def reconcile_manual_buys(real_trader, *, snapshot_path=None,
                     decimals = int(row.get("decimals") if row.get("decimals") is not None
                                    else real_trader.token_decimals(token))
                     raw_quantity = _quantity_raw(row.get("quantity"), decimals)
-                    snapshot_assets = ((snapshot.get("wallet_valuation") or {}).get("wallet_assets") or [])
-                    snapshot_asset = next((asset for asset in snapshot_assets
-                        if isinstance(asset, dict)
-                        and str(asset.get("contract") or "").lower() == token), None)
-                    snapshot_evidence_verified = bool(
-                        snapshot.get("validation", {}).get("router_evidence_verified") is True
-                        and snapshot.get("validation", {}).get("bot_wallet_balances_verified") is True
-                        and isinstance(snapshot_asset, dict)
-                        and snapshot_asset.get("balance_verified") is True
-                        and snapshot_asset.get("decimals_verified") is True
-                        and snapshot_asset.get("category") in {"BOT", "MIXED"}
-                        and Decimal(str(snapshot_asset.get("bot_owned_quantity") or "0"))
-                            >= Decimal(str(row.get("quantity")))
-                        and str(buy.get("tx") or "").lower() == tx
-                        and str(buy.get("contract") or "").lower() == token)
-                    try:
-                        wallet_quantity = int(real_trader.token_balance(token, wallet))
-                    except Exception:
-                        if not snapshot_evidence_verified:
-                            raise
-                        wallet_quantity = int(snapshot_asset.get("onchain_balance_raw")
-                                              or _quantity_raw(snapshot_asset.get("quantity"), decimals))
+                    wallet_quantity = int(real_trader.token_balance(token, wallet))
                     if wallet_quantity < raw_quantity:
                         raise ValueError("wallet balance below blockchain open-lot quantity")
-                    try:
-                        receipt = real_trader.rpc("eth_getTransactionReceipt", [tx])
-                        if not isinstance(receipt, dict) or int(receipt.get("status", "0x0"), 16) != 1:
-                            raise ValueError("BUY transaction receipt missing or unsuccessful")
-                        transaction = real_trader.rpc("eth_getTransactionByHash", [tx])
-                        if not isinstance(transaction, dict):
-                            raise TypeError("BUY transaction data unavailable")
-                        if str(transaction.get("from") or "").lower() != wallet:
-                            raise ValueError("BUY transaction sender does not match REAL wallet")
-                    except Exception:
-                        # The fresh, hash-matched collector snapshot already
-                        # validated transaction details, router logs and receipt.
-                        # Use it only as a fallback for redundant RPC read failures.
-                        if not snapshot_evidence_verified:
-                            raise
-                        receipt = {"status": "0x1"}
-                        transaction = {"from": wallet}
+                    receipt = real_trader.rpc("eth_getTransactionReceipt", [tx])
+                    if not isinstance(receipt, dict) or int(receipt.get("status", "0x0"), 16) != 1:
+                        raise ValueError("BUY transaction receipt missing or unsuccessful")
+                    transaction = real_trader.rpc("eth_getTransactionByHash", [tx])
+                    if not isinstance(transaction, dict):
+                        raise TypeError("BUY transaction data unavailable")
+                    if str(transaction.get("from") or "").lower() != wallet:
+                        raise ValueError("BUY transaction sender does not match REAL wallet")
                     pool_fee_tier = _pool_fee_tier(transaction)
                     cost = Decimal(str(row.get("cost_basis_sda") or buy.get("invested_sda")))
                     invested = Decimal(str(buy.get("invested_sda") or cost))
