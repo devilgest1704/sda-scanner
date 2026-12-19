@@ -768,6 +768,7 @@ def test_real_capacity_reports_position_limit_only_with_matching_verified_10_of_
     data=views._build_dashboard_data(portfolio_dashboard)
     assert len(data["positions"])==10
     assert data["sell_positions_verified"] is True, data["sell_position_evidence_reason"]
+    assert data["sell_positions_verified"] is True, data["sell_position_evidence_reason"]
     assert data["real_positions_verified"] is True
     assert data["capacity_status"]=="POSITION LIMIT"
     assert data["real_sell_status"]=="ACTIVE"
