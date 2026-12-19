@@ -109,15 +109,18 @@ class TradingLogicUnchangedTests(unittest.TestCase):
         self.assertEqual(policy.decide({}, "0.25", "1")["action"], "PARTIAL_SELL")
         self.assertEqual(policy.decide({}, "0.50", "1")["action"], "FULL_SELL")
 
-    def test_position_and_capital_limits_unchanged(self):
+    def test_buy_and_sell_strategy_limits_unchanged_with_approved_15_position_profile(self):
         workflow = text(WORKFLOWS / "scanner_v18.yml")
         for line in ('REAL_MAX_OPEN_POSITIONS: "10"', 'REAL_TRADING_CAPITAL_SDA: "300"',
                      'REAL_POSITION_MAX_SDA: "30"', 'REAL_POSITION_DEFAULT_SDA: "30"', 'SDA_PAPER_TP4: "1"',
                      'SDA_PAPER_BUY_MODE: "temporal_recovery"',
                      'REAL_TRADING_ENABLED: "true"', 'REAL_TRADING_DRY_RUN: "false"',
-                     'REAL_CAPACITY_EXPANSION_ENABLED: "false"'):
+                     'REAL_CAPACITY_EXPANSION_ENABLED: "true"'):
             self.assertIn(line, workflow)
         self.assertIn("MAX_OPEN=10 if PAPER_TP4 else 4", text(ROOT / "v30_pump_hunter.py"))
+        config = text(ROOT / "real_trading_config.py")
+        self.assertIn("15", config)
+        self.assertIn("450", config)
         self.assertIn('"tp4_single_quote_swing_v11"', text(ROOT / "tools/temporal_recovery_buy.py"))
 
 
