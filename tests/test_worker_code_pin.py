@@ -214,6 +214,18 @@ class WorkerCodePinTests(unittest.TestCase):
         self.assertEqual(status["whale_source_health"], "SOURCE_UNAVAILABLE")
         self.assertEqual(status["worker_health"], "BUY_DATA_DEGRADED")
 
+    def test_worker_snapshot_digest_matches_accounting_health_without_runtime_http_dependency(self):
+        snapshot = {
+            "schema_version": 1,
+            "generated_at": "2026-12-19T09:00:00+00:00",
+            "blockchain_range": {"latest_block": 12345},
+            "validation": {"bot_wallet_balances_verified": True},
+        }
+        self.assertEqual(
+            pin._snapshot_digest(snapshot),
+            real_accounting_health.snapshot_digest(snapshot),
+        )
+
     def test_bot_reconciliation_stays_active_for_matching_full_wallet_only_degradation(self):
         self.do_pin(runs((self.h.S2, "completed", "success")), run_id="557")
         stamp = pin._now()
