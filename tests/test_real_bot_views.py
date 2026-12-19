@@ -710,7 +710,10 @@ def test_real_capacity_reports_position_limit_only_with_matching_verified_10_of_
         "code_integrity": "OK", "worker_code_sha": "a" * 40, "worker_head_sha": "b" * 40,
         "worker_pinned_fingerprint": "c" * 64, "worker_run_id": "12345",
         "lastSuccessfulWalletSync": datetime.now(timezone.utc).isoformat(),
-        "lastSuccessfulBotWalletSync": datetime.now(timezone.utc).isoformat(),
+        "lastSuccessfulBotWalletSync": state["generated_at"],
+        "lastBlockchainSnapshotGeneratedAt": state["generated_at"],
+        "lastBlockchainSnapshotSha256": real_accounting_health.snapshot_digest(state),
+        "lastBlockchainSnapshotBlock": state["blockchain_range"]["latest_block"],
         "last_real_sell_evaluation_at": datetime.now(timezone.utc).isoformat(),
         "lastWorkerHeartbeat": datetime.now(timezone.utc).isoformat(),
         "real_sell_protection": "ACTIVE",
@@ -723,7 +726,7 @@ def test_real_capacity_reports_position_limit_only_with_matching_verified_10_of_
     health={"schema_version":1,"status":"COMPLETE","updated_at":generated,
         "last_verified_generated_at":state["generated_at"],
         "last_verified_block":state["blockchain_range"]["latest_block"],
-        "bot_reconciliation_status":"COMPLETE",
+        "bot_reconciliation_status":"COMPLETE","full_wallet_reconciliation_status":"INCOMPLETE",
         "snapshot_generated_at":generated,"snapshot_sha256":real_accounting_health.snapshot_digest(state)}
     monkeypatch.setattr(rb,"_remote_json",lambda _d,_path:health)
     data=views._build_dashboard_data(portfolio_dashboard)
@@ -744,7 +747,10 @@ def test_real_sell_status_is_independent_of_unverified_buy_capacity(portfolio_da
         "code_integrity": "OK", "worker_code_sha": "a" * 40, "worker_head_sha": "b" * 40,
         "worker_pinned_fingerprint": "c" * 64, "worker_run_id": "12345",
         "lastSuccessfulWalletSync": datetime.now(timezone.utc).isoformat(),
-        "lastSuccessfulBotWalletSync": datetime.now(timezone.utc).isoformat(),
+        "lastSuccessfulBotWalletSync": state["generated_at"],
+        "lastBlockchainSnapshotGeneratedAt": state["generated_at"],
+        "lastBlockchainSnapshotSha256": real_accounting_health.snapshot_digest(state),
+        "lastBlockchainSnapshotBlock": state["blockchain_range"]["latest_block"],
         "last_real_sell_evaluation_at": datetime.now(timezone.utc).isoformat(),
         "lastWorkerHeartbeat": datetime.now(timezone.utc).isoformat(),
         "real_sell_protection": "ACTIVE",
@@ -757,7 +763,7 @@ def test_real_sell_status_is_independent_of_unverified_buy_capacity(portfolio_da
     health={"schema_version":1,"status":"COMPLETE","updated_at":generated,
         "last_verified_generated_at":state["generated_at"],
         "last_verified_block":state["blockchain_range"]["latest_block"],
-        "bot_reconciliation_status":"COMPLETE",
+        "bot_reconciliation_status":"COMPLETE","full_wallet_reconciliation_status":"INCOMPLETE",
         "snapshot_generated_at":generated,"snapshot_sha256":real_accounting_health.snapshot_digest(state)}
     monkeypatch.setattr(rb,"_remote_json",lambda _d,_path:health)
     data=views._build_dashboard_data(portfolio_dashboard)
