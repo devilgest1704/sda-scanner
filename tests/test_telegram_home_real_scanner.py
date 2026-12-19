@@ -214,7 +214,7 @@ def test_bot_accounting_degradation_does_not_hide_live_sell_verified_admission(e
     assert real["admission_verified"] is True
     scanner_rows, real, diagnostics = telegram_home._scanner_inputs(env.dashboard)
     assert diagnostics["buy_data"] == "FRESH"
-    assert diagnostics["admission"] == "READY"
+    assert diagnostics["admission"] == "AVAILABLE"
     assert diagnostics["bot_accounting"] == "STALE"
     assert "REAL admission: READY" in text
 
@@ -574,7 +574,7 @@ def test_qualifying_buy_signal_remains_visible_when_real_capacity_is_full(env, m
 
 
 def test_positions_remain_verified_from_live_sell_trace_when_bot_accounting_is_incomplete(env):
-    _set_state(env, count=9)
+    _set_state(env, _state(count=9))
     now = datetime.now(timezone.utc)
     stamp = now.isoformat()
     accounting = env.files["real_accounting_state.json"]
