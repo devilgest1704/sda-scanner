@@ -281,7 +281,7 @@ def test_indicative_market_marks_do_not_replace_executable_sell_values(portfolio
         "market_complete":True,"market_price_method":"fresh BUY-side reference marks"}
     monkeypatch.setattr(views,"_tracked_wallet_snapshot",lambda _accounting,_dashboard=None:snapshot)
 
-    data=views._build_dashboard_data(portfolio_dashboard)
+    data=views._use_last_verified_values(views._build_dashboard_data(portfolio_dashboard))
     first_row=next(p for p in data["positions"] if p["token"]==first["token"])
     assert first_row["value_sda"] is None
     assert first_row["pnl_sda"] is None
@@ -355,7 +355,7 @@ def test_live_full_wallet_remains_visible_when_bot_accounting_is_stale(portfolio
         "wallet_address":rb.BOT_WALLET_ADDRESS,"native_sda":247.5238,
         "token_balances_loaded":True,"token_balance_parse_errors":0,
         "holdings":holdings})
-    data=views._build_dashboard_data(portfolio_dashboard)
+    data=views._use_last_verified_values(views._build_dashboard_data(portfolio_dashboard))
     rendered=views._main_text(data)
     assert data["accounting_current"] is False
     assert data["live_wallet_lower_bound"] is True
@@ -419,7 +419,7 @@ def test_bot_portfolio_scope_excludes_manual_external_and_dust_wallet_assets(por
         "bot_reconciliation_status":"COMPLETE",
         "snapshot_sha256":real_accounting_health.snapshot_digest(state)}
     monkeypatch.setattr(rb,"_remote_json",lambda _d,_path:health)
-    data=views._build_dashboard_data(portfolio_dashboard)
+    data=views._use_last_verified_values(views._build_dashboard_data(portfolio_dashboard))
     assert data["portfolio_value"]==pytest.approx(float(bot_value))
     assert data["full_wallet_value"]==pytest.approx(float(Decimal(state["wallet_value_sda"])))
     assert data["portfolio_value"] < data["full_wallet_value"]
@@ -526,7 +526,7 @@ def test_current_verified_bot_pnl_survives_missing_live_marks(portfolio_dashboar
         "market_complete": False,
     })
 
-    data = views._build_dashboard_data(portfolio_dashboard)
+    data = views._use_last_verified_values(views._build_dashboard_data(portfolio_dashboard))
 
     assert data["accounting_current"] is True
     assert data["portfolio_complete"] is False
@@ -547,7 +547,7 @@ def test_unreconciled_bot_transaction_keeps_partial_and_reports_exact_hash(monke
     state["bot_unresolved_transactions"] = ["0xbot-unmatched-sell"]
     monkeypatch.setattr(rb, "_load_worker_status", lambda _d: None)
     monkeypatch.setattr(rb, "_status", lambda _w: "⚪ UNKNOWN")
-    data = views._build_dashboard_data(portfolio_dashboard)
+    data = views._use_last_verified_values(views._build_dashboard_data(portfolio_dashboard))
     assert "BOT PnL: N/A" in views._main_text(data)
     assert "Unrealized: N/A" in views._main_text(data)
     assert "Realized: N/A" in views._main_text(data)
@@ -755,7 +755,7 @@ def test_real_capacity_reports_position_limit_only_with_matching_verified_10_of_
         "bot_reconciliation_status":"COMPLETE",
         "snapshot_generated_at":generated,"snapshot_sha256":real_accounting_health.snapshot_digest(state)}
     monkeypatch.setattr(rb,"_remote_json",lambda _d,_path:health)
-    data=views._build_dashboard_data(portfolio_dashboard)
+    data=views._use_last_verified_values(views._build_dashboard_data(portfolio_dashboard))
     assert len(data["positions"])==10
     assert data["real_positions_verified"] is True
     assert data["capacity_status"]=="POSITION LIMIT"
@@ -787,7 +787,7 @@ def test_real_sell_status_is_independent_of_unverified_buy_capacity(portfolio_da
         "bot_reconciliation_status":"COMPLETE",
         "snapshot_generated_at":generated,"snapshot_sha256":real_accounting_health.snapshot_digest(state)}
     monkeypatch.setattr(rb,"_remote_json",lambda _d,_path:health)
-    data=views._build_dashboard_data(portfolio_dashboard)
+    data=views._use_last_verified_values(views._build_dashboard_data(portfolio_dashboard))
     assert data["capacity_status"]=="UNVERIFIED"
     assert data["real_sell_status"]=="ACTIVE"
 
@@ -804,7 +804,7 @@ def test_real_sell_status_reflects_worker_degradation_in_main_menu(portfolio_das
         "real_sell_protection":"FAILING",
         "real_positions_evaluated":10,"real_positions_total":10,
     })
-    data=views._build_dashboard_data(portfolio_dashboard)
+    data=views._use_last_verified_values(views._build_dashboard_data(portfolio_dashboard))
     assert data["real_sell_status"]=="DEGRADED"
     assert "REAL SELL: DEGRADED" in views._main_text(data)
 
@@ -945,7 +945,7 @@ def test_unverified_accounting_shows_na_and_latest_rebuild_health(portfolio_dash
         "latest_rebuild_failure_reason": "FULL_WALLET_RECONCILIATION_INCOMPLETE",
     }
     monkeypatch.setattr(rb, "_remote_json", lambda _dashboard, _path: health)
-    data = views._build_dashboard_data(portfolio_dashboard)
+    data = views._use_last_verified_values(views._build_dashboard_data(portfolio_dashboard))
     main = views._main_text(data)
     assert "BOT PnL: N/A" in main
     assert "Unrealized: N/A" in main
@@ -1070,7 +1070,7 @@ def test_real_sell_status_is_unverified_when_worker_sell_evaluation_is_stale(por
         "last_real_sell_evaluation_at":stale,
         "lastWorkerHeartbeat":datetime.now(timezone.utc).isoformat(),
     })
-    data=views._build_dashboard_data(portfolio_dashboard)
+    data=views._use_last_verified_values(views._build_dashboard_data(portfolio_dashboard))
     assert data["real_sell_status"]=="UNVERIFIED"
 
 
