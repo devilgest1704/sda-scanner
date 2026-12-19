@@ -715,8 +715,24 @@ def _build_dashboard_data(dashboard):
     runtime_positions_match=(isinstance(runtime_positions,dict) and runtime_open_count==len(positions))
     bot_positions_match,bot_positions_reason=wallet_reconciliation.bot_positions_match_snapshot(
         runtime_state if isinstance(runtime_state,dict) else {},accounting)
-    real_positions_verified=bool(accounting_current and complete and runtime_positions_match
-        and bot_positions_match and all(p.get("balance_matches") is True for p in positions))
+    try:
+        sell_trace=dashboard.load("real_sell_cycle_trace.json",{})
+    except Exception:
+        sell_trace={}
+    sell_positions_verified,sell_positions_count,_sell_position_reason=(
+        wallet_reconciliation.verified_sell_position_count(
+            runtime_state if isinstance(runtime_state,dict) else {},worker,sell_trace,
+            datetime.now(timezone.utc),max_age=5*60))
+    if sell_positions_verified:
+        runtime_tokens={str(token).lower() for token,item in runtime_positions.items()
+                        if isinstance(item,dict)
+                        and rb._finite_number(item.get("remaining_quantity",item.get("token_amount_raw"))) is not None
+                        and rb._finite_number(item.get("remaining_quantity",item.get("token_amount_raw")))>0
+                        and not _runtime_dust(token,item,metadata)}
+        positions=[p for p in positions if str(p.get("token") or "").lower() in runtime_tokens]
+    real_positions_verified=bool(sell_positions_verified or (
+        accounting_current and complete and runtime_positions_match
+        and bot_positions_match and all(p.get("balance_matches") is True for p in positions)))
     bot_admission_verified,_bot_admission_reason=wallet_reconciliation.bot_admission_health(
         accounting,accounting_health,worker,datetime.now(timezone.utc),WALLET_SYNC_MAX_AGE_SECONDS)
     capacity_max_positions=int((worker or {}).get("real_max_open_positions") or cfg.MAX_OPEN_POSITIONS)
