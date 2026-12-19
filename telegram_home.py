@@ -157,8 +157,14 @@ def real_capacity(dashboard, portfolio_data=None):
         next_buy=Decimal(str(worker.get("real_buy_size_sda") or cfg.position_sda()))
     except (TypeError,ValueError,ArithmeticError):
         return None
-    profile_ok=bool(worker_max==cfg.MAX_OPEN_POSITIONS
-                    and cap==Decimal(str(cfg.TRADING_WALLET_CAPITAL_SDA))
+    expansion_enabled=worker.get("real_capacity_expansion_enabled") is True
+    expected_max=(cfg.REAL_CAPACITY_TARGET_MAX_POSITIONS if expansion_enabled
+                  else cfg.MAX_OPEN_POSITIONS)
+    expected_cap=(cfg.REAL_CAPACITY_TARGET_CAPITAL_SDA if expansion_enabled
+                  else cfg.TRADING_WALLET_CAPITAL_SDA)
+    profile_ok=bool(isinstance(worker.get("real_capacity_expansion_enabled"),bool)
+                    and worker_max==expected_max
+                    and cap==Decimal(str(expected_cap))
                     and next_buy==Decimal(str(cfg.position_sda())))
     sync_status=str(worker.get("syncStatus") or "").upper()
     last_sync_error=str(worker.get("lastSyncError") or "")
@@ -462,14 +468,20 @@ def _scanner_inputs(dashboard, portfolio_data=None):
         admission = "UNVERIFIED"
         capacity_detail = "capacity evidence unavailable"
 
-    sync_stamp_value = worker.get("lastSuccessfulWalletSync")
+    bot_sync_error=str(worker.get("lastSyncError") or "")
+    bot_sync_healthy=(worker.get("syncStatus")=="FRESH"
+        or (worker.get("syncStatus")=="DEGRADED"
+            and bot_sync_error=="FULL_WALLET_BALANCE_VERIFICATION_INCOMPLETE"
+            and worker.get("lastSuccessfulBotWalletSync")))
+    sync_stamp_value = (worker.get("lastSuccessfulBotWalletSync")
+                        if bot_sync_healthy else worker.get("lastSuccessfulWalletSync"))
     try:
         sync_stamp = datetime.fromisoformat(str(sync_stamp_value).replace("Z", "+00:00"))
         if sync_stamp.tzinfo is None:
             wallet_sync = "UNVERIFIED"
         else:
             sync_age = (datetime.now(timezone.utc) - sync_stamp.astimezone(timezone.utc)).total_seconds()
-            wallet_sync = ("FRESH" if worker.get("syncStatus") == "FRESH"
+            wallet_sync = ("FRESH" if bot_sync_healthy
                            and 0 <= sync_age <= wallet_reconciliation.MAX_SNAPSHOT_AGE_SECONDS
                            else "STALE")
     except (TypeError, ValueError):
@@ -521,7 +533,7 @@ def _scanner_inputs(dashboard, portfolio_data=None):
         "accounting_health_updated_at": ((portfolio_data or {}).get("accounting_sync_health", {}).get("updated_at")
                                          if isinstance(portfolio_data, dict) else sync_health.get("updated_at")),
         "worker_updated_at": worker.get("updated_at"),
-        "wallet_sync_at": worker.get("lastSuccessfulWalletSync"),
+        "wallet_sync_at": worker.get("lastSuccessfulBotWalletSync") or worker.get("lastSuccessfulWalletSync"),
         "market_updated_at": market_stamp,
         "whale_updated_at": whale_stamp,
         "signal_updated_at": signal_state.get("updated_at") if isinstance(signal_state, dict) else None,
