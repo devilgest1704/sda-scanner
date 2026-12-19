@@ -18,6 +18,8 @@ from scripts.rebuild_real_accounting import (
     consume_fifo_lots,
     router_buy_calldata_matches,
     native_cash_expected,
+    native_cash_reconciliation_delta,
+    native_cash_reconciliation_verified,
     native_balance_index_state,
     wsda_sell_proceeds,
     wsda_external_in_for_transaction,
@@ -25,6 +27,32 @@ from scripts.rebuild_real_accounting import (
     is_user_confirmed_zero_value,
 )
 
+
+
+def test_native_cash_uses_latest_rpc_balance_while_index_lag_remains_separate():
+    indexed = Decimal("276.560826090054999081")
+    latest = Decimal("276.452531573728801913")
+    expected = latest
+    index_state = native_balance_index_state(
+        int(indexed * Decimal(10**18)),
+        int(latest * Decimal(10**18)),
+        int(indexed * Decimal(10**18)),
+    )
+    assert index_state["index_lag_detected"] is True
+    assert index_state["explorer_balance_matches"] is True
+    assert native_cash_reconciliation_delta(latest, expected) == Decimal("0")
+    assert native_cash_reconciliation_verified(latest, expected, True) is True
+    assert native_cash_reconciliation_verified(latest, expected + Decimal("0.01"), True) is False
+    assert native_cash_reconciliation_verified(latest, expected, False) is False
+
+
+def test_native_cash_reconciliation_does_not_use_lagging_index_balance():
+    indexed = Decimal("276.560826090054999081")
+    latest = Decimal("276.452531573728801913")
+    expected = latest
+    delta = native_cash_reconciliation_delta(latest, expected)
+    assert delta == Decimal("0")
+    assert abs(indexed - expected) > Decimal("0.00000001")
 
 
 def test_user_confirmed_external_assets_are_zero_value_without_masking_integrity_failures():
