@@ -186,12 +186,20 @@ def real_capacity(dashboard, portfolio_data=None):
     if has_accounting_evidence:
         admission_evidence_ok,_=wallet_reconciliation.bot_admission_health(
             accounting_snapshot,accounting_health,worker,datetime.now(timezone.utc))
-        sync_ok=admission_evidence_ok
-    else:
-        sync_ok=(sync_status=="FRESH"
-                 or (sync_status=="DEGRADED" and last_sync_error in allowed_degraded_errors)
-                 or (sync_status=="STALE" and stale_age.isdigit()
-                     and int(stale_age)<=wallet_reconciliation.MAX_SNAPSHOT_AGE_SECONDS))
+    bot_sync_stamp=(worker.get("lastSuccessfulBotWalletSync")
+                    or worker.get("lastSuccessfulWalletSync"))
+    bot_sync_age=age_seconds(bot_sync_stamp,now=datetime.now(timezone.utc))
+    bot_sync_fresh=(bot_sync_age is not None
+                    and 0<=bot_sync_age<=wallet_reconciliation.MAX_SNAPSHOT_AGE_SECONDS)
+    manual_sync_ok=bot_sync_fresh and (
+        sync_status=="FRESH"
+        or (sync_status=="DEGRADED" and last_sync_error in allowed_degraded_errors)
+        or (sync_status=="STALE" and stale_age.isdigit()
+            and int(stale_age)<=wallet_reconciliation.MAX_SNAPSHOT_AGE_SECONDS))
+    # Prefer the exact snapshot identity proof. If that proof is unavailable,
+    # a fresh direct RPC native-balance read plus a fresh SELL cycle can still
+    # verify capacity without blessing stale accounting valuation.
+    sync_ok=admission_evidence_ok or manual_sync_ok
     deployed_open=Decimal("0")
     pending_cost=Decimal("0")
     try:
