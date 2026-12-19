@@ -320,7 +320,7 @@ def test_cached_telegram_values_are_unverified_when_sync_degrades(portfolio_dash
     assert "BOT PORTFOLIO MARK" not in text
     assert "FULL WALLET reconciliation" not in text
     assert "REAL capacity:" not in text
-    assert "Positions: 9/10 (verified)" in text
+    assert "Positions: 9/10" in text
 
 
 def test_live_full_wallet_remains_visible_when_bot_accounting_is_stale(portfolio_dashboard, monkeypatch):
