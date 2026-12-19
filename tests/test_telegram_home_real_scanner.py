@@ -217,7 +217,7 @@ def test_bot_accounting_degradation_does_not_hide_live_sell_verified_admission(e
     assert diagnostics["buy_data"] == "FRESH"
     assert diagnostics["admission"] == "AVAILABLE"
     assert diagnostics["bot_accounting"] == "STALE"
-    assert "REAL admission: READY" in text
+    assert "REAL BUY: 🟢 READY" in text
 
 
 def test_full_wallet_degradation_does_not_hide_verified_bot_admission(env):
