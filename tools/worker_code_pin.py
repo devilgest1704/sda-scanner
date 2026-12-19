@@ -19,6 +19,8 @@ from pathlib import Path
 
 from tools.timestamp_freshness import age_seconds
 
+import real_accounting_health
+
 TEST_WORKFLOW = "real-bridge-tests.yml"
 CODE_SUFFIXES = (".py", ".sh", ".yml", ".yaml")
 CODE_NAMES = {"requirements.txt", "vercel.json"}
@@ -241,6 +243,49 @@ def _freshness(value, max_age=900):
     return age is not None and age <= max_age
 
 
+def _bot_wallet_sync_is_current(accounting, wallet_sync, ledger):
+    """Trust BOT reconciliation during a full-wallet-only degradation, never stale/mismatched evidence."""
+    if not isinstance(accounting, dict) or not isinstance(wallet_sync, dict):
+        return False
+    validation = accounting.get("validation")
+    if not isinstance(validation, dict):
+        return False
+    if (accounting.get("bot_reconciliation_status") != "COMPLETE"
+            or accounting.get("bot_unresolved_transactions")
+            or validation.get("router_evidence_verified") is not True
+            or validation.get("cash_reconciliation_zero") is not True
+            or validation.get("native_balance_verified") is not True
+            or validation.get("ledger_loaded") is not True
+            or validation.get("all_pagination_exhausted") is not True
+            or validation.get("detail_fetch_errors")
+            or validation.get("log_fetch_errors") != {}
+            or validation.get("unmatched_sell_count") != 0
+            or validation.get("bot_wallet_balances_verified") is not True
+            or accounting.get("bot_portfolio_value_lower_bound") is not True):
+        return False
+    if not _freshness(wallet_sync.get("lastSuccessfulBotWalletSync")
+                      or ledger.get("lastSuccessfulBotWalletSync")):
+        return False
+    generated = accounting.get("generated_at")
+    snapshot_generated = (wallet_sync.get("lastBlockchainSnapshotGeneratedAt")
+                          or ledger.get("lastBlockchainSnapshotGeneratedAt"))
+    snapshot_sha = (wallet_sync.get("lastBlockchainSnapshotSha256")
+                    or ledger.get("lastBlockchainSnapshotSha256"))
+    snapshot_block = (wallet_sync.get("lastBlockchainSnapshotBlock")
+                      or ledger.get("lastBlockchainSnapshotBlock"))
+    if generated is None or snapshot_generated != generated:
+        return False
+    if snapshot_sha != real_accounting_health.snapshot_digest(accounting):
+        return False
+    raw_block = (accounting.get("blockchain_range") or {}).get("latest_block")
+    try:
+        expected_block = int(raw_block, 0) if isinstance(raw_block, str) else int(raw_block)
+        consumed_block = int(snapshot_block, 0) if isinstance(snapshot_block, str) else int(snapshot_block)
+    except (TypeError, ValueError, OverflowError):
+        return False
+    return consumed_block == expected_block
+
+
 def write_status(cwd=None, output=STATUS_FILE):
     """Worker heartbeat for the REAL dashboard including the pinned code identity."""
     root = Path(cwd or ".").resolve()
@@ -257,6 +302,8 @@ def write_status(cwd=None, output=STATUS_FILE):
     status["lastSyncAttemptAt"] = wallet_sync.get("lastSyncAttemptAt") or ledger.get("lastSyncAttemptAt")
     status["lastSuccessfulWalletSync"] = (wallet_sync.get("lastSuccessfulWalletSync")
                                            or ledger.get("lastSuccessfulWalletSync"))
+    status["lastSuccessfulBotWalletSync"] = (wallet_sync.get("lastSuccessfulBotWalletSync")
+                                              or ledger.get("lastSuccessfulBotWalletSync"))
     status["lastBlockchainSnapshotGeneratedAt"] = (wallet_sync.get("lastBlockchainSnapshotGeneratedAt")
                                                     or ledger.get("lastBlockchainSnapshotGeneratedAt"))
     status["lastBlockchainSnapshotSha256"] = (wallet_sync.get("lastBlockchainSnapshotSha256")
@@ -301,8 +348,18 @@ def write_status(cwd=None, output=STATUS_FILE):
                              or ledger.get("lastSuccessfulReconciliation")
                              or bridge.get("last_real_reconciliation_at"))
     sync_status = wallet_sync.get("syncStatus") or ledger.get("syncStatus")
+    bot_wallet_only_degraded = (
+        sync_status == "DEGRADED"
+        and status.get("lastSyncError") == "FULL_WALLET_BALANCE_VERIFICATION_INCOMPLETE"
+        and _bot_wallet_sync_is_current(accounting, wallet_sync, ledger)
+    )
     if sync_status == "FRESH":
         reconciliation_health = "ACTIVE" if _freshness(reconciliation_stamp) else "FAILING"
+    elif bot_wallet_only_degraded:
+        # Full-wallet external discrepancies must not invalidate a matching,
+        # freshly verified BOT snapshot. Overall sync remains DEGRADED, so BUY
+        # admission still fails closed.
+        reconciliation_health = "ACTIVE"
     elif sync_status in {"STALE", "FAILED", "DEGRADED", "IN_PROGRESS"}:
         reconciliation_health = "FAILING"
     else:
@@ -356,7 +413,7 @@ def write_status(cwd=None, output=STATUS_FILE):
     status["health"] = "CODE_SHA_DRIFT" if status["code_integrity"] == "CODE_SHA_DRIFT" else "OK"
     if status["health"] == "CODE_SHA_DRIFT" or sell_protection != "ACTIVE":
         status["worker_health"] = "CRITICAL_FAILURE"
-    elif (reconciliation_health != "ACTIVE" or whale_health != "HEALTHY"
+    elif (sync_status != "FRESH" or reconciliation_health != "ACTIVE" or whale_health != "HEALTHY"
           or market_health != "HEALTHY" or market_analysis_health != "HEALTHY"):
         status["worker_health"] = "BUY_DATA_DEGRADED"
     else:
