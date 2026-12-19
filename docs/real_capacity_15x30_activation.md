@@ -96,7 +96,9 @@ changed.
    from tools.real_buy_pipeline import _capacity
    state = real_trader.load_state()
    health = json.load(open("real_accounting_sync_health.json", encoding="utf-8"))
-   ok, reason, details = _capacity(state, health)
+   snapshot = json.load(open("real_accounting_state.json", encoding="utf-8"))
+   worker = json.load(open("real_worker_status.json", encoding="utf-8"))
+   ok, reason, details = _capacity(state, health, snapshot, worker)
    print({
        "max_positions": cfg.MAX_OPEN_POSITIONS,
        "buy_size_sda": cfg.position_sda(),
