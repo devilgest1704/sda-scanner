@@ -591,10 +591,12 @@ def presentation_model(dashboard, data=None):
     positions = data.get("positions") or []
     bot_positions = [p for p in positions if str(p.get("source") or "").upper() == "BOT"]
     maximum = int(data.get("max_positions") or (real or {}).get("max_positions") or 10)
-    count_verified = bool(data.get("real_positions_verified") is True and real is not None
-                          and real.get("positions_verified", True) is True
-                          and real.get("positions") == len(bot_positions))
-    positions_label = f"{len(bot_positions)}/{maximum} (verified)" if count_verified else "UNVERIFIED"
+    # Position count is independently proven by the fresh, complete SELL-cycle
+    # trace inside real_capacity(). Do not couple it to accounting snapshot
+    # completeness or stale/unpriced BOT valuation rows.
+    count_verified = bool(real is not None and real.get("positions_verified", True) is True)
+    positions_label = (f"{real['positions']}/{real['max_positions']} (verified)"
+                       if count_verified else "UNVERIFIED")
     accounting_status = ("UNVERIFIED" if data.get("accounting_verified") is not True
                          else "VERIFIED" if data.get("accounting_current") is True
                          and data.get("accounting_health_status") == "COMPLETE" else "DEGRADED")
@@ -624,6 +626,10 @@ def _capacity_display_lines(real):
     if not isinstance(real, dict):
         return ["REAL capital: UNVERIFIED", "Pending BUY reserve: UNVERIFIED",
                 "Available capital: UNVERIFIED", "Next BUY: UNVERIFIED"]
+    next_buy = _sda(_n(real.get("next_buy"), None)) if real.get("next_buy") is not None else "UNVERIFIED"
+    if real.get("admission_verified") is not True:
+        return ["REAL capital: UNVERIFIED", "Pending BUY reserve: UNVERIFIED",
+                "Available capital: UNVERIFIED", f"Next BUY: {next_buy}"]
     deployed = _n(real.get("deployed_open", real.get("deployed")), None)
     pending = _n(real.get("pending_capital"), None)
     cap = _n(real.get("cap"), None)
@@ -632,7 +638,6 @@ def _capacity_display_lines(real):
                else "UNVERIFIED")
     pending_line = _sda(pending) if pending is not None else "UNVERIFIED"
     free = _sda(available) if available is not None else "UNVERIFIED"
-    next_buy = _sda(_n(real.get("next_buy"), None)) if real.get("next_buy") is not None else "UNVERIFIED"
     return [f"REAL capital: {capital}", f"Pending BUY reserve: {pending_line}",
             f"Available capital: {free}", f"Next BUY: {next_buy}"]
 
