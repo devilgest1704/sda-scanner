@@ -165,7 +165,7 @@ def is_user_confirmed_zero_value(holding):
 
 
 def wallet_asset_valuations(priced, open_contracts, ledger_contracts, wsda, retrieved_at, bot_quantities_by_contract=None, bot_cost_basis_by_contract=None):
-    """Value holdings from fresh indicative spot marks; keep executable SELL quotes separate."""
+    """Keep executable SELL valuation and indicative spot marks as separate measures."""
     assets=[]
     bot_quantities={str(k).lower():Decimal(str(v)) for k,v in (bot_quantities_by_contract or {}).items()}
     bot_costs={str(k).lower():Decimal(str(v)) for k,v in (bot_cost_basis_by_contract or {}).items()}
@@ -188,39 +188,39 @@ def wallet_asset_valuations(priced, open_contracts, ledger_contracts, wsda, retr
         balance_verified=holding.get("balance_verified") is True
         decimals_verified=holding.get("decimals_verified") is True
         integrity_verified=balance_verified and decimals_verified
-        spot_timestamp=None
-        if contract==wsda and integrity_verified:
+        spot_value=None; spot_price=None; spot_timestamp=None
+        if integrity_verified and contract==wsda:
+            spot_value=quantity; spot_price=Decimal(1); spot_timestamp=retrieved_at
+        elif integrity_verified and holding.get("spot_value_sda") is not None:
+            spot_value=Decimal(str(holding["spot_value_sda"]))
+            raw_price=holding.get("spot_price_sda")
+            spot_price=Decimal(str(raw_price)) if raw_price is not None else (spot_value/quantity if quantity>0 else None)
+            spot_timestamp=holding.get("spot_quote_timestamp") or retrieved_at
+        if integrity_verified and contract==wsda:
             status="VERIFIED"; value=quantity; price=Decimal(1); failure=None
-            source="WSDA 1:1 SDA cash-equivalent"; spot_timestamp=retrieved_at
+            source="WSDA 1:1 SDA cash-equivalent"; sell_timestamp=retrieved_at
         elif (integrity_verified and is_user_confirmed_zero_value(holding)
               and category in {"EXTERNAL","DUST"}):
             status="ZERO_VALUE_USER_CLASSIFIED"; value=Decimal(0); price=None
-            failure=None; source="USER_CONFIRMED_ZERO_VALUE_CLASSIFICATION"; spot_timestamp=retrieved_at
-        elif integrity_verified and holding.get("spot_value_sda") is not None:
-            status="VERIFIED"; value=Decimal(str(holding["spot_value_sda"]))
-            raw_price=holding.get("spot_price_sda")
-            price=Decimal(str(raw_price)) if raw_price is not None else (value/quantity if quantity>0 else None)
-            failure=None; source="PinetSwap 1 SDA BUY-side reference eth_call"
-            spot_timestamp=holding.get("spot_quote_timestamp") or retrieved_at
+            failure=None; source="USER_CONFIRMED_ZERO_VALUE_CLASSIFICATION"; sell_timestamp=retrieved_at
+            spot_value=Decimal(0)
+        elif integrity_verified and holding.get("exit_quote_sda") is not None:
+            status="VERIFIED"; value=Decimal(str(holding["exit_quote_sda"]))
+            price=value/quantity if quantity>0 else None; failure=None
+            source="PinetSwap full-balance SELL-side eth_call"
+            sell_timestamp=holding.get("exit_quote_timestamp") or retrieved_at
         else:
             status="UNAVAILABLE" if integrity_verified else "UNVERIFIED"
             value=None; price=None
-            failure=(holding.get("integrity_error") or holding.get("buy_quote_error")
-                     or "no fresh verified 1 SDA spot mark")
-            source=None
-        if contract==wsda and integrity_verified:
-            executable_sell_value=quantity
-            executable_sell_status="VERIFIED"; executable_sell_error=None; executable_sell_timestamp=retrieved_at
-        else:
-            executable_sell_value=(Decimal(str(holding["exit_quote_sda"]))
-                if integrity_verified and holding.get("exit_quote_sda") is not None else None)
-            executable_sell_status=("VERIFIED" if executable_sell_value is not None
-                else ("UNAVAILABLE" if integrity_verified else "UNVERIFIED"))
-            executable_sell_error=(None if executable_sell_value is not None
-                else (holding.get("integrity_error") or holding.get("exit_quote_error")
-                      or "no verified full-balance SELL quote"))
-            executable_sell_timestamp=holding.get("exit_quote_timestamp") if executable_sell_value is not None else None
-        sell_price=(executable_sell_value/quantity if executable_sell_value is not None and quantity>0 else None)
+            failure=(holding.get("integrity_error") or holding.get("exit_quote_error")
+                     or "no verified full-balance SELL quote")
+            source=None; sell_timestamp=None
+        executable_sell_value=value if status in {"VERIFIED","ZERO_VALUE_USER_CLASSIFIED"} else None
+        executable_sell_status=("VERIFIED" if executable_sell_value is not None
+            else ("UNAVAILABLE" if integrity_verified else "UNVERIFIED"))
+        executable_sell_error=(None if executable_sell_value is not None else failure)
+        sell_price=(executable_sell_value/quantity
+                    if executable_sell_value is not None and quantity>0 else None)
         assets.append({
             "token":holding.get("symbol") or contract[:10],"contract":contract,
             "quantity":str(quantity),"decimals":int(holding.get("decimals") or 0),
@@ -230,17 +230,20 @@ def wallet_asset_valuations(priced, open_contracts, ledger_contracts, wsda, retr
             "balance_verified":balance_verified,"decimals_verified":decimals_verified,
             "category":category,"valuation_status":status,
             "price_sda":str(price) if price is not None else None,
-            "price_timestamp":spot_timestamp if status=="VERIFIED" else None,
+            "price_timestamp":sell_timestamp if status=="VERIFIED" else None,
             "price_source":source,
             "user_zero_value_classified":status=="ZERO_VALUE_USER_CLASSIFIED",
             "classification_note":"User confirmed no value on 2026-12-17" if status=="ZERO_VALUE_USER_CLASSIFIED" else None,
-            "spot_mark_price_sda":str(holding.get("spot_price_sda")) if holding.get("spot_price_sda") is not None else ("1" if contract==wsda and integrity_verified else None),
+            "spot_mark_price_sda":str(spot_price) if spot_price is not None else None,
             "spot_mark_timestamp":spot_timestamp,
-            "spot_mark_value_sda":str(holding.get("spot_value_sda")) if holding.get("spot_value_sda") is not None else (str(quantity) if contract==wsda and integrity_verified else None),
-            "spot_mark_source":source,
+            "spot_mark_value_sda":str(spot_value) if spot_value is not None else None,
+            "spot_mark_source":("WSDA 1:1 SDA cash-equivalent" if contract==wsda and spot_value is not None
+                else "PinetSwap 1 SDA BUY-side reference eth_call" if spot_value is not None else None),
+            "spot_mark_failure_reason":None if spot_value is not None else (
+                holding.get("integrity_error") or holding.get("buy_quote_error") or "no fresh verified 1 SDA spot mark"),
             "executable_sell_value_sda":str(executable_sell_value) if executable_sell_value is not None else None,
             "executable_sell_price_sda":str(sell_price) if sell_price is not None else None,
-            "executable_sell_quote_timestamp":executable_sell_timestamp,
+            "executable_sell_quote_timestamp":sell_timestamp,
             "executable_sell_quote_status":executable_sell_status,
             "executable_sell_quote_method":"FULL_BALANCE_SELL_QUOTE" if contract!=wsda and executable_sell_value is not None else ("WSDA_PARITY" if contract==wsda else None),
             "executable_sell_quote_error":executable_sell_error,
@@ -252,6 +255,10 @@ def wallet_asset_valuations(priced, open_contracts, ledger_contracts, wsda, retr
                 if non_bot_quantity is not None and non_bot_quantity>DUST_TOKEN_QUANTITY else None,
             "bot_owned_value_sda":str(value*bot_quantity/quantity) if value is not None and bot_quantity is not None and quantity>0 else None,
             "non_bot_value_sda":str(value*(non_bot_quantity/quantity)) if value is not None and non_bot_quantity is not None and quantity>0 else None,
+            "bot_owned_spot_mark_value_sda":str(spot_value*bot_quantity/quantity)
+                if spot_value is not None and bot_quantity is not None and quantity>0 else None,
+            "non_bot_spot_mark_value_sda":str(spot_value*(non_bot_quantity/quantity))
+                if spot_value is not None and non_bot_quantity is not None and quantity>0 else None,
             "bot_owned_executable_sell_value_sda":str(executable_sell_value*bot_quantity/quantity)
                 if executable_sell_value is not None and bot_quantity is not None and quantity>0 else None,
             "non_bot_executable_sell_value_sda":str(executable_sell_value*(non_bot_quantity/quantity))
@@ -259,7 +266,7 @@ def wallet_asset_valuations(priced, open_contracts, ledger_contracts, wsda, retr
             "bot_cost_basis_sda":str(bot_costs[contract]) if contract in bot_costs else None,
             "non_bot_cost_basis_sda":None,
             "value_method":("USER_CONFIRMED_ZERO_VALUE" if status=="ZERO_VALUE_USER_CLASSIFIED"
-                else "SPOT_MARK" if value is not None and contract!=wsda
+                else "FULL_BALANCE_SELL_QUOTE" if value is not None and contract!=wsda
                 else "WSDA_PARITY" if value is not None else None),
             "failure_reason":failure,
         })
@@ -1164,10 +1171,12 @@ def main():
         if not h or wallet_qty < total_open_qty-Decimal("0.00000001"):
             open_complete=False; current=None; err="wallet balance does not cover aggregate FIFO open lots"
         else:
-            market_value=h.get("spot_value_sda")
-            err=h.get("buy_quote_error") if market_value is None else None
-            current=allocate_open_lot_value(market_value,qty,wallet_qty) if market_value is not None else None
+            full_value=h.get("exit_quote_sda")
+            err=h.get("exit_quote_error") if full_value is None else None
+            current=allocate_open_lot_value(full_value,qty,wallet_qty) if full_value is not None else None
             if current is None: open_complete=False
+        market_value=h.get("spot_value_sda") if h else None
+        indicative_current=allocate_open_lot_value(market_value,qty,wallet_qty) if market_value is not None and wallet_qty>0 else None
         sell_value=h.get("exit_quote_sda") if h else None
         executable_sell_value=allocate_open_lot_value(sell_value,qty,wallet_qty) if sell_value is not None and wallet_qty>0 else None
         pnl=current-cost if current is not None else None
@@ -1175,10 +1184,11 @@ def main():
         open_cost+=cost
         open_positions.append({**lot,"decimals":int(token_meta.get(c,{}).get("decimals") or 0),
             "current_value_sda":str(current) if current is not None else None,
+            "indicative_value_sda":str(indicative_current) if indicative_current is not None else None,
             "market_price_sda":str(h.get("spot_price_sda")) if h and h.get("spot_price_sda") is not None else None,
             "market_price_timestamp":h.get("spot_quote_timestamp") if h else None,
             "open_pnl_sda":str(pnl) if pnl is not None else None,
-            "value_method":"PinetSwap 1 SDA BUY-side spot mark" if current is not None else "UNAVAILABLE — no fresh spot mark",
+            "value_method":"pro-rata full-balance PinetSwap SELL eth_call" if current is not None else "UNAVAILABLE — full-balance SELL quote missing",
             "executable_sell_value_sda":str(executable_sell_value) if executable_sell_value is not None else None,
             "executable_sell_quote_status":"VERIFIED" if executable_sell_value is not None else ("UNAVAILABLE" if h else "UNVERIFIED"),
             "executable_sell_quote_timestamp":h.get("exit_quote_timestamp") if h and executable_sell_value is not None else None,
@@ -1228,7 +1238,8 @@ def main():
     wallet_value_lower_bound=bool(native_sda>=0 and not native_index_lag_detected
         and explorer_native_balance_matches and wsda_balance_verified_for_value
         and all(x.get("balance_verified") is True and x.get("decimals_verified") is True for x in priced))
-    wallet_executable_sell_value_complete=bool(not sell_quote_unavailable and not unpriced
+    wallet_executable_sell_value_complete=bool(not sell_quote_unavailable
+        and all(x.get("balance_verified") is True and x.get("decimals_verified") is True for x in priced)
         and not native_index_lag_detected and explorer_native_balance_matches and wsda_balance_verified_for_value)
 
     # Native cash-flow reconciliation includes the wallet's opening balance at
@@ -1537,6 +1548,7 @@ def main():
         bot_open_positions.append({"token":contract,"symbol":p.get("token") or "UNKNOWN","quantity":str(quantity),
             "decimals":int(token_meta.get(contract,{}).get("decimals") or 0),
             "value_sda":str(value) if value is not None else None,
+            "indicative_value_sda":p.get("indicative_value_sda"),
             "market_price_sda":p.get("market_price_sda"),"market_price_timestamp":p.get("market_price_timestamp"),
             "cost_basis_sda":str(cost),
             "open_pnl_sda":str(pnl) if pnl is not None else None,"pnl_pct":str(pnl/cost*100) if pnl is not None and cost>0 else None,
@@ -1555,14 +1567,17 @@ def main():
     bot_open_pnl=(sum((Decimal(x["open_pnl_sda"]) for x in bot_open_positions),Decimal(0))
                   if bot_open_complete else None)
     bot_total=bot_realized+bot_open_pnl if bot_open_pnl is not None else None
+    bot_open_indicative_complete=all(x.get("indicative_value_sda") is not None for x in bot_open_positions)
+    bot_open_indicative_value=sum((Decimal(str(x["indicative_value_sda"])) for x in bot_open_positions
+        if x.get("indicative_value_sda") is not None),Decimal(0))
     wsda_asset=next((x for x in priced if x["contract"]==WSDA),None)
     wsda_balance_verified=bool(wsda_asset and wsda_asset.get("balance_verified") is True
                                and wsda_asset.get("decimals_verified") is True)
     wsda_value_for_portfolio=(Decimal(str(wsda_asset["quantity"])) if wsda_balance_verified else Decimal(0))
-    bot_open_value=sum((Decimal(str(x["value_sda"])) for x in bot_open_positions
-                        if x.get("value_sda") is not None),Decimal(0))
+    bot_open_value=sum((Decimal(str(x["indicative_value_sda"])) for x in bot_open_positions
+                        if x.get("indicative_value_sda") is not None),Decimal(0))
     bot_portfolio_value=native_sda+wsda_value_for_portfolio+bot_open_value
-    bot_portfolio_complete=(bot_open_complete and wsda_balance_verified
+    bot_portfolio_complete=(bot_open_indicative_complete and wsda_balance_verified
                             and not native_index_lag_detected and explorer_native_balance_matches
                             and abs(cash_delta)<=Decimal("0.00000001"))
     bot_unmatched=[x for x in unmatched if str(x.get("contract") or "").lower() in bot_buy_contracts
