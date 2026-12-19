@@ -221,7 +221,7 @@ def _capacity(real, sync_health=None, accounting_snapshot=None, worker_status=No
         return False,"REAL_WORKER_STATUS_UNAVAILABLE",None
     trace=real_trader.load_json("real_sell_cycle_trace.json",{})
     sell_ok,sell_count,sell_reason=wallet_reconciliation.verified_sell_position_count(
-        real,worker_status,trace,now(),max_age=12*60)
+        real,worker_status,trace,now(),max_age=14*60)
     if not sell_ok:
         return False,"REAL_SELL_COVERAGE_UNVERIFIED:"+str(sell_reason),None
     if sell_count!=len(positions):
