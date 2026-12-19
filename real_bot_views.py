@@ -106,6 +106,13 @@ def _use_last_verified_values(data, accounting_current=False):
     data["indicative_bot_unpriced_count"] = len(data["indicative_bot_unpriced_assets"])
     data["indicative_full_wallet_unpriced_assets"] = list(indicative.get("unpriced_assets") or [])
     data["indicative_full_wallet_unpriced_count"] = len(data["indicative_full_wallet_unpriced_assets"])
+    data["indicative_value_method"] = accounting.get("wallet_value_method")
+    data["wallet_executable_sell_value_sda"] = rb._finite_number(accounting.get("wallet_executable_sell_value_partial_sda"))
+    data["wallet_executable_sell_value_complete"] = accounting.get("wallet_executable_sell_value_complete") is True
+    data["wallet_executable_sell_value_lower_bound"] = accounting.get("wallet_executable_sell_value_lower_bound") is True
+    data["bot_executable_sell_value_sda"] = rb._finite_number(accounting.get("bot_executable_sell_value_sda"))
+    data["bot_executable_sell_value_complete"] = accounting.get("bot_executable_sell_value_complete") is True
+    data["bot_executable_sell_value_lower_bound"] = accounting.get("bot_executable_sell_value_lower_bound") is True
     for position in data.get("positions") or []:
         token = str(position.get("token") or "").lower()
         position["indicative_value_sda"] = indicative["bot_position_values"].get(token)
