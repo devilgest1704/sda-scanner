@@ -461,9 +461,9 @@ def test_trading_strategy_modules_unchanged_by_presentation():
 
 def test_stale_worker_heartbeat_blocks_buy_even_with_fresh_wallet_snapshot(env, monkeypatch):
     stale = (datetime.now(timezone.utc) - timedelta(minutes=20)).isoformat()
+    _set_state(env, _state(count=8))
     env.worker["updated_at"] = stale
     env.worker["lastWorkerHeartbeat"] = stale
-    _set_state(env, _state(count=8))
     rows = _rows(_row("XEN", "WATCH"))
     _set_signals(env, rows)
     monkeypatch.setattr(telegram_home, "scanner_candidates", lambda _d, signal_state=None: rows)
