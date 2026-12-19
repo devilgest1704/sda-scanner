@@ -562,6 +562,9 @@ def reconcile():
             state["sell_position_evidence"] = current_evidence
         except Exception as exc:
             error = f"{type(exc).__name__}: {str(exc)[:500]}"
+            wallet_position_errors.append({
+                "status": "GLOBAL_SELL_STAGE_FAILURE", "error": error,
+            })
             at = _now()
             actions.append({"action": "SELL_DECISION", "status": "ERROR",
                             "failure_category": "GLOBAL_SELL_STAGE_FAILURE",
