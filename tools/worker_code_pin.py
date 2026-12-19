@@ -441,12 +441,15 @@ def sell_health_snapshot(ledger, bridge):
     except (ValueError, TypeError, OverflowError):
         evaluated = 0
     recent = _freshness(stamp)
-    if recent and health.get("health") == "SELL_ERROR":
-        status = "FAILING"
+    protection_status = health.get("protection_status")
+    if recent and protection_status in {"DEGRADED", "UNVERIFIED"}:
+        status = protection_status
     elif recent and isinstance(positions, dict) and evaluated >= total:
-        status = "ACTIVE"
+        # Legacy health records remain readable. New records can be ACTIVE only
+        # when the bridge explicitly proved valid per-position inputs and coverage.
+        status = "ACTIVE" if protection_status in {None, "ACTIVE"} else "UNVERIFIED"
     else:
-        status = "UNKNOWN"
+        status = "UNVERIFIED"
     return status, stamp, evaluated, total
 
 

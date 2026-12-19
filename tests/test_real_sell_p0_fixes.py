@@ -475,7 +475,8 @@ class SellHealthVisibility(unittest.TestCase):
         self.assertEqual(result["sell_health"], "SELL_HOLD")
 
     def test_quarantine_is_reported(self):
-        self.assertEqual(bridge.sell_health([{"action": "SELL_DECISION", "status": "SELL_QUARANTINED"}])["health"],
+        self.assertEqual(bridge.sell_health([{"action": "SELL_DECISION", "status": "SELL_QUARANTINED",
+                                 "wallet_verification_status": "UNCHANGED"}])["health"],
                          "SELL_QUARANTINED")
         self.assertEqual(bridge.sell_health([{"action": "SELL_RECOVERY", "status": "CONFIRMED"}])["health"],
                          "SELL_EXECUTED")
@@ -578,7 +579,8 @@ def test_sell_health_counts_all_15_unique_positions_not_action_rows():
     actions = []
     for index in range(15):
         token = "0x" + f"{index + 1:040x}"
-        actions.append({"action": "SELL_DECISION", "status": "NO_THRESHOLD", "token": token})
+        actions.append({"action": "SELL_DECISION", "status": "NO_THRESHOLD", "token": token,
+                        "wallet_verification_status": "UNCHANGED"})
         if index == 0:
             actions.append({"action": "MANUAL_SELL_RECONCILIATION", "status": "ERROR", "token": token})
     result = bridge.sell_health(actions)

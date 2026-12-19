@@ -187,7 +187,7 @@ class BridgeTests(unittest.TestCase):
         saved = json.loads(self.state.read_text(encoding="utf-8"))
         self.assertEqual(saved["pending_sell"], [])
         self.assertEqual(saved["legacy_pending_sell"][0]["token"], TOKEN)
-        self.assertEqual(result["status"], "reconciled")
+        self.assertEqual(result["status"], "reconciled_sell_unverified")
 
 
 if __name__ == "__main__":

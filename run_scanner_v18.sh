@@ -38,7 +38,7 @@ if ! [[ "$OPTIMIZER_INTERVAL" =~ ^[0-9]+$ ]] || [ "$OPTIMIZER_INTERVAL" -lt 900 
 fi
 
 STATE_FILES="state.json whale_state.json whale_data.json whale_history.json portfolio_data.json market_analysis.json token_metadata.json liquidity_data.json paper_stats.json sidra_swap_discovery.json pending_signals.json positions.json v30_optimizer_trades.json wallet_data.json v30_pump_state.json v30_execution_state.json v30_no_buy_diagnostic.json strategy_lab/candidate_outcomes.json strategy_lab/missed_pump_learning.json strategy_lab/forward_shadow_state.json strategy_lab/execution_quote_audit.json strategy_lab/evolution_state.json decision_state_v15.json paper_auto_state.json telegram_menu_state.json paper_buy_guard_state.json real_trade_state.json real_buy_signal_state.json real_worker_status.json real_paper_bridge_state.json real_paper_bridge_events.json v25_candidate_state.json v25_learner_state.json v25_shadow_learning_v2.json v25_shadow_learning_summary.json v25_shadow_learning_false_negative_report.json v25_shadow_learning_event_report.json v30_pump_state.json strategy_lab/temporal_paper_trial.json strategy_lab/temporal_paper_trial_report.json strategy_lab/lane_research_state.json strategy_lab/paper_paths"
-STATE_FILES="$STATE_FILES market_source_state.json"
+STATE_FILES="$STATE_FILES market_source_state.json real_sell_cycle_trace.json"
 
 ensure_json_state() {
   python - <<'PY'
@@ -232,15 +232,30 @@ run_one_scan() {
   echo "🚀 SDA SCAN START $(date -u '+%Y-%m-%d %H:%M:%S UTC')"
   echo "════════════════════════════════════════════════════════════"
 
+  trace_sell_cycle() {
+    local trace_stage="$1"
+    shift
+    if ! python -m tools.real_sell_cycle_trace "$trace_stage" "$@"; then
+      echo "::warning::REAL SELL cycle telemetry failed for stage ${trace_stage}; protection execution continues." >&2
+    fi
+  }
+  trace_sell_cycle cycle_start
+
   # P0: evaluate REAL wallet reconciliation and SELL V2 before any BUY-data
   # discovery stage. A slow/unavailable whale or market source must never
   # delay position-level SELL protection. This remains the same read-only
   # quote/reconciliation path; no transaction is sent here.
-  local real_sell_started real_sell_elapsed
+  local real_sell_started real_sell_elapsed real_sell_rc
   real_sell_started="$(date +%s)"
-  if ! timeout --kill-after=15s 300s python -c 'from real_paper_bridge import reconcile; print("REAL wallet/SELL reconciliation:", reconcile())'; then
-    echo "::warning::REAL wallet/SELL reconciliation failed or timed out; preserve DEGRADED/FAILING status and keep REAL BUY fail-closed." >&2
+  trace_sell_cycle sell_start
+  real_sell_rc=0
+  if timeout --kill-after=15s 300s python -c 'from real_paper_bridge import reconcile; print("REAL wallet/SELL reconciliation:", reconcile())'; then
+    :
+  else
+    real_sell_rc=$?
+    echo "::warning::REAL wallet/SELL reconciliation failed or timed out; preserve DEGRADED/UNVERIFIED status and keep REAL BUY fail-closed." >&2
   fi
+  trace_sell_cycle sell_complete "$real_sell_rc"
   real_sell_elapsed=$(( $(date +%s) - real_sell_started ))
   echo "⏱️ SCAN STAGE real_wallet_sell_reconciliation: ${real_sell_elapsed}s"
   if [ "$real_sell_elapsed" -gt 120 ]; then
@@ -252,6 +267,7 @@ run_one_scan() {
   # market, PAPER, REAL SELL, wallet-reconciliation and checkpoint stages.
   set +e
   local whale_started whale_elapsed
+  trace_sell_cycle whale_start
   whale_started="$(date +%s)"
   timeout --kill-after=15s 300s python whale_scanner.py
   local whale_rc=$?
@@ -283,6 +299,7 @@ run_one_scan() {
     return "$stage_rc"
   }
 
+  trace_sell_cycle market_start
   if ! run_timed_stage market_scanner python market_scanner.py; then
     echo "::warning::MARKET SCANNER failed; BUY discovery is fail-closed, other protections continue." >&2
     buy_data_available=false
@@ -312,6 +329,7 @@ run_one_scan() {
   # zero-byte placeholder from the pipeline's canonical schema; never reset
   # non-empty claims/cooldowns or repair corrupt state by guessing.
   python -m tools.real_buy_state_bootstrap
+  trace_sell_cycle buy_start
   if ! run_timed_stage real_buy_pipeline env TELEGRAM_TOKEN="" SDA_SCANNER_BUY_DATA_AVAILABLE="$buy_data_available" python -m tools.real_buy_pipeline; then
     echo "::warning::REAL BUY pipeline failed closed; REAL SELL/reconciliation continues." >&2
   fi

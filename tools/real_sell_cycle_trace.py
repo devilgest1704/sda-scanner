@@ -1,0 +1,126 @@
+"""Persist compact REAL SELL cycle evidence for production verification.
+
+This module is telemetry-only. It never imports the trading executor, signs, or
+broadcasts transactions. The scanner remains the sole state writer.
+"""
+from __future__ import annotations
+
+import json
+import os
+import sys
+from datetime import datetime, timezone
+from pathlib import Path
+
+
+TRACE_FILE = "real_sell_cycle_trace.json"
+
+
+def _now():
+    return datetime.now(timezone.utc).isoformat()
+
+
+def _read(root: Path, name: str, default):
+    try:
+        value = json.loads((root / name).read_text(encoding="utf-8"))
+        return value if isinstance(value, type(default)) else default
+    except (OSError, ValueError, TypeError):
+        return default
+
+
+def _sell_metrics(root: Path):
+    bridge = _read(root, "real_paper_bridge_state.json", {})
+    ledger = _read(root, "real_trade_state.json", {})
+    positions = ledger.get("positions") if isinstance(ledger.get("positions"), dict) else {}
+    actions = bridge.get("last_actions") if isinstance(bridge.get("last_actions"), list) else []
+    evidence = bridge.get("sell_position_evidence")
+    evidence = evidence if isinstance(evidence, dict) else {}
+    decisions = [row for row in actions if isinstance(row, dict) and row.get("action") == "SELL_DECISION"]
+    rpc_failures = sum(
+        1 for row in evidence.values()
+        if isinstance(row, dict) and row.get("failure_category") == "RPC_READ_TIMEOUT"
+    )
+    return {
+        "positions_total": len(positions),
+        "positions_evaluated": int(bridge.get("real_positions_evaluated") or 0),
+        "positions_skipped": max(0, len(positions) - int(bridge.get("real_positions_evaluated") or 0)),
+        "rpc_failures": rpc_failures,
+        "sell_decisions": sum(1 for row in decisions if row.get("decision_action") == "SELL"),
+        "sell_holds": sum(1 for row in decisions if row.get("decision_action") == "HOLD"),
+        "sell_decision_rows": len(decisions),
+        "pending_intents": len(ledger.get("pending_sells") or {}),
+        "sell_health": (bridge.get("sell_health") or {}).get("protection_status")
+                       or (bridge.get("sell_health") or {}).get("health") or "UNVERIFIED",
+        "position_evidence": evidence,
+    }
+
+
+def record(stage: str, root: str | Path = ".", now: str | None = None, exit_code: int | None = None):
+    root = Path(root)
+    stamp = now or _now()
+    path = root / TRACE_FILE
+    data = _read(root, TRACE_FILE, {})
+    cycles = data.get("cycles") if isinstance(data.get("cycles"), list) else []
+
+    if stage == "cycle_start":
+        cycle = {
+            "cycle_id": stamp,
+            "worker_sha": os.getenv("WORKER_CODE_SHA") or None,
+            "worker_head_sha": os.getenv("GITHUB_SHA") or None,
+            "cycle_start": stamp,
+        }
+        cycles.append(cycle)
+        cycles = cycles[-30:]
+    else:
+        if not cycles:
+            cycles.append({
+                "cycle_id": stamp,
+                "worker_sha": os.getenv("WORKER_CODE_SHA") or None,
+                "worker_head_sha": os.getenv("GITHUB_SHA") or None,
+                "cycle_start": None,
+                "trace_incomplete": True,
+            })
+        cycle = cycles[-1]
+        fields = {
+            "sell_start": "sell_stage_start",
+            "sell_complete": "sell_stage_completion",
+            "whale_start": "whale_discovery_start",
+            "market_start": "market_discovery_start",
+            "buy_start": "buy_discovery_start",
+        }
+        if stage not in fields:
+            raise ValueError(f"unknown REAL SELL cycle trace stage: {stage}")
+        cycle[fields[stage]] = stamp
+        if stage == "sell_complete":
+            cycle["sell_stage_exit_code"] = exit_code
+            cycle.update(_sell_metrics(root))
+            if exit_code not in (None, 0):
+                cycle["positions_evaluated"] = 0
+                cycle["positions_skipped"] = cycle.get("positions_total", 0)
+                cycle["rpc_failures"] = 0
+                cycle["sell_decisions"] = 0
+                cycle["sell_holds"] = 0
+                cycle["sell_decision_rows"] = 0
+                cycle["pending_intents"] = 0
+                cycle["sell_health"] = "UNVERIFIED"
+    data["cycles"] = cycles
+    data["current"] = cycles[-1]
+    data["updated_at"] = stamp
+    tmp = path.with_suffix(path.suffix + ".tmp")
+    tmp.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    os.replace(tmp, path)
+    return data["current"]
+
+
+def main(argv=None):
+    args = list(sys.argv[1:] if argv is None else argv)
+    if len(args) not in {1, 2}:
+        print("usage: python -m tools.real_sell_cycle_trace <cycle_start|sell_start|sell_complete|whale_start|market_start|buy_start> [exit_code]",
+              file=sys.stderr)
+        return 2
+    exit_code = int(args[1]) if len(args) == 2 else None
+    record(args[0], exit_code=exit_code)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

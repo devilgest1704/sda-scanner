@@ -8,6 +8,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from unittest.mock import Mock, patch
 
+from requests.exceptions import ReadTimeout
+
 import real_market_price as market_prices
 import real_paper_bridge as bridge
 import real_wallet_reconciliation
@@ -17,6 +19,7 @@ import real_trading_config as cfg
 import swing_sell_v2 as policy
 
 TOKEN = "0x" + "a" * 40
+TOKEN2 = "0x" + "b" * 40
 WALLET = "0x" + "c" * 40
 
 
@@ -29,7 +32,9 @@ def _snapshot(price):
 
 def _run_case(price=None, unavailable=False, buy_data_available=True, paper_open=False,
               paper_unavailable=False, wallet_sync_exception=False,
-              ledger_write_exception=False, wallet_sync_incomplete=False):
+              ledger_write_exception=False, wallet_sync_incomplete=False,
+              missing_cost_basis=False, second_position=False,
+              first_position_read_timeout=False):
     with tempfile.TemporaryDirectory() as directory:
         root = Path(directory)
         paper_file = root / "positions.json"
@@ -52,7 +57,9 @@ def _run_case(price=None, unavailable=False, buy_data_available=True, paper_open
             "positions": {TOKEN: {
                 "token": TOKEN, "symbol": "TEST", "buy_tx": "buy-fixture",
                 "token_amount_raw": 1000, "remaining_quantity": 1000,
-                "amount_sda": 20, "remaining_cost_basis": "20",
+                "amount_sda": 0 if missing_cost_basis else 20,
+                "remaining_cost_basis": "0" if missing_cost_basis else "20",
+                "cost_basis_status": "UNKNOWN" if missing_cost_basis else "VERIFIED",
                 "wallet_available_quantity": 1000,
                 "source": "MANUAL", "sellManagementEnabled": True,
             }},
@@ -60,8 +67,21 @@ def _run_case(price=None, unavailable=False, buy_data_available=True, paper_open
             "sell_intents": {}, "sell_intent_counters": {}, "trades": [],
             "lastSuccessfulWalletSync": "previous-success",
         }
+        if second_position:
+            real_state["positions"][TOKEN2] = {
+                "token": TOKEN2, "symbol": "TEST2", "buy_tx": "buy-fixture-2",
+                "token_amount_raw": 1000, "remaining_quantity": 1000,
+                "amount_sda": 20, "remaining_cost_basis": "20",
+                "cost_basis_status": "VERIFIED", "wallet_available_quantity": 1000,
+                "source": "MANUAL", "sellManagementEnabled": True,
+            }
         snapshot = ({"updated_at": "2020-01-01T00:00:00Z", "tokens": {}}
                     if unavailable else _snapshot(price))
+        if second_position and not unavailable:
+            second_stamp = datetime.now(timezone.utc).isoformat()
+            snapshot["tokens"][TOKEN2] = {
+                "price_in_sda": str(price), "last_transaction": second_stamp
+            }
 
         def load_state():
             return real_state
@@ -80,7 +100,11 @@ def _run_case(price=None, unavailable=False, buy_data_available=True, paper_open
 
         send_transaction = Mock(side_effect=AssertionError("transaction broadcast attempted"))
         execute_buy = Mock(side_effect=AssertionError("REAL BUY attempted with unavailable data"))
-        wallet_reconcile = Mock(return_value={"status": "UNCHANGED"})
+        def reconcile_wallet(token):
+            if first_position_read_timeout and str(token).lower() == TOKEN:
+                raise ReadTimeout("RPC read timeout")
+            return {"status": "UNCHANGED"}
+        wallet_reconcile = Mock(side_effect=reconcile_wallet)
         wallet_sync = Mock(return_value={"ok": True, "syncStatus": "FRESH", "imported": [],
                                            "lastSuccessfulWalletSync": datetime.now(timezone.utc).isoformat(),
                                            "lastSuccessfulReconciliation": datetime.now(timezone.utc).isoformat()})
@@ -129,10 +153,11 @@ def _run_case(price=None, unavailable=False, buy_data_available=True, paper_open
         # real post-migration reconciliation and allows the SELL loop to run.
         assert real_state["sell_strategy_version"] == policy.STRATEGY_VERSION
         sell_rows = [x for x in result["actions"] if x.get("action") == "SELL_DECISION"]
-        assert len(sell_rows) == 1, f"bridge_result={result!r}; real_state={real_state!r}"
-        assert resolver.call_count == 1
+        expected_rows = 2 if second_position else 1
+        assert len(sell_rows) == expected_rows, f"bridge_result={result!r}; real_state={real_state!r}"
+        assert resolver.call_count == (1 if first_position_read_timeout else expected_rows)
         assert send_transaction.call_count == 0
-        return (sell_rows[0], real_state, evaluate.call_count, decide.call_count,
+        return (sell_rows if second_position else sell_rows[0], real_state, evaluate.call_count, decide.call_count,
             wallet_reconcile.call_count, execute_buy.call_count)
 
 
@@ -144,6 +169,11 @@ def test_fresh_normal_pnl_reaches_executor_and_policy_then_holds():
     assert evaluate_calls == 1
     assert decide_calls == 1
     assert state["pending_sells"] == {}
+    assert state["syncStatus"] == "FRESH"
+    assert row["failure_category"] is None
+    assert row["wallet_verification_status"] == "UNCHANGED"
+    assert row["timestamp"] == row["at"]
+    assert row["last_successful_evaluation"] == row["at"]
 
 
 def test_minus_50_percent_creates_full_sell_decision_without_broadcast():
@@ -185,7 +215,58 @@ def test_plus_50_percent_creates_full_sell_decision_without_broadcast():
 def test_price_unavailable_holds_without_executor_or_transaction():
     row, state, evaluate_calls, decide_calls, _wallet_calls, _buy_calls = _run_case(unavailable=True)
     assert row["status"] == "PRICE_UNAVAILABLE"
+    assert row["failure_category"] == "MARKET_PRICE_UNAVAILABLE"
+    assert row["wallet_verification_status"] == "UNCHANGED"
+    assert row["timestamp"] == row["at"]
+    assert row["last_successful_evaluation"] is None
+    assert row["price_age_seconds"] is None
+    health = bridge.sell_health([row], {TOKEN: {"symbol": "TEST"}})
+    assert health["protection_status"] == "DEGRADED"
+    assert health["evaluated"] == 0
+    assert health["positions_skipped"] == 1
     assert evaluate_calls == 0
+    assert decide_calls == 0
+    assert state["pending_sells"] == {}
+
+
+def test_one_position_rpc_timeout_does_not_skip_other_position_evaluation():
+    rows, state, evaluate_calls, decide_calls, wallet_calls, buy_calls = _run_case(
+        "0.0202", second_position=True, first_position_read_timeout=True)
+    by_token = {row["token"]: row for row in rows}
+    failed = by_token[TOKEN]
+    healthy = by_token[TOKEN2]
+    assert failed["status"] == "ERROR"
+    assert failed["failure_category"] == "RPC_READ_TIMEOUT"
+    assert failed["wallet_verification_status"] == "UNKNOWN"
+    assert healthy["status"] == "NO_THRESHOLD"
+    assert healthy["wallet_verification_status"] == "UNCHANGED"
+    assert healthy["last_successful_evaluation"] == healthy["at"]
+    assert evaluate_calls == 1
+    assert decide_calls == 1
+    # The SELL loop owns the single ordered wallet check for each position.
+    assert wallet_calls == 2
+    assert state["syncStatus"] == "DEGRADED"
+    assert buy_calls == 0
+    assert state["pending_sells"] == {}
+    health = bridge.sell_health(rows, state["positions"])
+    assert health["evaluated"] == 1
+    assert health["attempted"] == 2
+    assert health["positions_skipped"] == 1
+    assert health["protection_status"] == "UNVERIFIED"
+
+
+def test_missing_cost_basis_is_unverified_and_never_creates_sell_intent():
+    row, state, evaluate_calls, decide_calls, _wallet_calls, _buy_calls = _run_case(
+        "0.0202", missing_cost_basis=True)
+    assert row["status"] == "INVALID_POSITION_BASIS"
+    assert row["failure_category"] == "COST_BASIS_UNVERIFIED"
+    assert row["wallet_verification_status"] == "UNCHANGED"
+    assert row["last_successful_evaluation"] is None
+    health = bridge.sell_health([row], {TOKEN: {"symbol": "TEST"}})
+    assert health["protection_status"] == "UNVERIFIED"
+    assert health["evaluated"] == 0
+    assert health["positions_skipped"] == 1
+    assert evaluate_calls == 1
     assert decide_calls == 0
     assert state["pending_sells"] == {}
 
@@ -196,7 +277,7 @@ def test_buy_data_outage_skips_real_buy_but_keeps_sell_and_wallet_reconciliation
     assert row["decision_action"] == "HOLD"
     assert evaluate_calls == 1
     assert decide_calls == 1
-    assert wallet_calls == 2
+    assert wallet_calls == 1
     assert buy_calls == 0
 
 
@@ -206,7 +287,7 @@ def test_paper_ledger_failure_keeps_real_sell_and_wallet_reconciliation():
     assert row["decision_action"] == "HOLD"
     assert evaluate_calls == 1
     assert decide_calls == 1
-    assert wallet_calls == 2
+    assert wallet_calls == 1
     assert buy_calls == 0
 
 

@@ -27,35 +27,112 @@ SELL_PENDING_STATUSES = {
 }
 
 
-def sell_health(actions):
-    """Summarize SELL subsystem health; any SELL error is never reported as healthy."""
+SELL_UNVERIFIED_STATUSES = {
+    "INVALID_POSITION_BASIS", "PRICE_TIMESTAMP_INVALID", "PRE_MIGRATION_PRICE",
+    "SELL_MANAGEMENT_DISABLED",
+}
+SELL_DEGRADED_STATUSES = {
+    "PRICE_UNAVAILABLE", "SELL_INTENT_PENDING", "PENDING_CONFIRMATION", "UNKNOWN",
+    "SELL_BACKOFF", "ALLOWANCE_NOT_CONFIRMED", "UNWRAP_DEFERRED", "INTENT_ALREADY_EXISTS",
+}
+
+
+def _sell_failure_category(status, error=None):
+    status = str(status or "").upper()
+    if status == "PRICE_UNAVAILABLE":
+        return "MARKET_PRICE_UNAVAILABLE"
+    if status == "INVALID_POSITION_BASIS":
+        return "COST_BASIS_UNVERIFIED"
+    if status == "PRICE_TIMESTAMP_INVALID":
+        return "INVALID_PRICE_TIMESTAMP"
+    if status == "PRE_MIGRATION_PRICE":
+        return "PRE_MIGRATION_OBSERVATION"
+    if status == "SELL_MANAGEMENT_DISABLED":
+        return "SELL_MANAGEMENT_DISABLED"
+    if status in {"SELL_INTENT_PENDING", "PENDING_CONFIRMATION", "UNKNOWN", "SELL_BACKOFF",
+                  "ALLOWANCE_NOT_CONFIRMED", "UNWRAP_DEFERRED", "INTENT_ALREADY_EXISTS"}:
+        return "PENDING_SELL_INTENT"
+    if status == "ERROR":
+        detail = str(error or "").lower()
+        return "RPC_READ_TIMEOUT" if "readtimeout" in detail or "timeout" in detail else "POSITION_EVALUATION_ERROR"
+    return None
+
+
+def _wallet_balance_verified(status):
+    return str(status or "").upper() in {
+        "UNCHANGED", "WALLET_EXCESS_IGNORED", "MANUAL_RECONCILED",
+        "CLOSED_MANUAL_RECONCILED", "DUST_RECONCILED",
+    }
+
+
+def sell_health(actions, positions=None):
+    """Report coverage only when every open position has valid wallet, price and basis evidence."""
     rows = [a for a in actions if isinstance(a, dict) and a.get("action") in SELL_ACTIONS]
     statuses = [str(a.get("status") or "") for a in rows]
     errors = [a for a in rows if str(a.get("status") or "") in SELL_ERROR_STATUSES]
     counts = {}
     for status in statuses:
         counts[status] = counts.get(status, 0) + 1
-    if errors:
+    attempted_tokens = {str(a.get("token")).lower() for a in rows if a.get("token")}
+    evaluated_tokens = {
+        str(a.get("token")).lower() for a in rows
+        if a.get("token") and a.get("failure_category") is None
+        and _wallet_balance_verified(a.get("wallet_verification_status"))
+    }
+    expected_tokens = {
+        str(token).lower() for token, position in (positions or {}).items()
+        if isinstance(position, dict)
+    }
+    missing_tokens = sorted(expected_tokens - attempted_tokens)
+    skipped_tokens = sorted(expected_tokens - evaluated_tokens)
+    unverified_rows = [
+        a for a in rows
+        if str(a.get("status") or "").upper() in SELL_UNVERIFIED_STATUSES
+        or a.get("failure_category") in {"COST_BASIS_UNVERIFIED", "INVALID_PRICE_TIMESTAMP",
+                                         "PRE_MIGRATION_OBSERVATION", "WALLET_BALANCE_UNVERIFIED",
+                                         "GLOBAL_SELL_STAGE_FAILURE", "REAL_LEDGER_WRITE_FAILED"}
+        or (a.get("action") == "SELL_DECISION" and not _wallet_balance_verified(a.get("wallet_verification_status")) )
+    ]
+    degraded_rows = [
+        a for a in rows
+        if str(a.get("status") or "").upper() in SELL_ERROR_STATUSES | SELL_QUARANTINE_STATUSES
+        or str(a.get("status") or "").upper() in SELL_DEGRADED_STATUSES
+    ]
+    if unverified_rows or missing_tokens:
+        protection_status = "UNVERIFIED"
+        health = "SELL_UNVERIFIED"
+    elif errors:
+        protection_status = "DEGRADED"
         health = "SELL_ERROR"
     elif any(s in SELL_QUARANTINE_STATUSES for s in statuses):
+        protection_status = "DEGRADED"
         health = "SELL_QUARANTINED"
-    elif any(s == "CONFIRMED" for s in statuses):
-        health = "SELL_EXECUTED"
     elif any(s in SELL_PENDING_STATUSES for s in statuses):
+        protection_status = "DEGRADED"
         health = "SELL_PENDING"
+    elif degraded_rows:
+        protection_status = "DEGRADED"
+        health = "SELL_DEGRADED"
+    elif any(s == "CONFIRMED" for s in statuses):
+        protection_status = "ACTIVE"
+        health = "SELL_EXECUTED"
     else:
+        protection_status = "ACTIVE"
         health = "SELL_HOLD"
-    evaluated_tokens = {
-        str(a.get("token")).lower()
-        for a in rows
-        if a.get("token")
+    return {
+        "health": health, "protection_status": protection_status,
+        "evaluated": len(evaluated_tokens), "attempted": len(attempted_tokens),
+        "positions_total": len(expected_tokens), "positions_skipped": len(skipped_tokens),
+        "skipped_tokens": skipped_tokens, "missing_tokens": missing_tokens,
+        "status_counts": counts,
+        "errors": [{"token": a.get("token"), "symbol": a.get("symbol"),
+                    "status": a.get("status"), "error": a.get("error") or a.get("failure_code")}
+                   for a in errors][:20],
+        "unverified": [{"token": a.get("token"), "status": a.get("status"),
+                        "failure_category": a.get("failure_category")}
+                       for a in unverified_rows][:20],
+        "at": _now(),
     }
-    return {"health": health, "evaluated": len(evaluated_tokens), "status_counts": counts,
-            "errors": [{"token": a.get("token"), "symbol": a.get("symbol"),
-                        "status": a.get("status"), "error": a.get("error") or a.get("failure_code")}
-                       for a in errors][:20],
-            "at": _now()}
-
 
 def _now():
     return datetime.now(timezone.utc).isoformat()
@@ -268,31 +345,18 @@ def reconcile():
     if not wallet_sync.get("ok"):
         actions.append({"action": "WALLET_RECONCILIATION", "status": wallet_sync.get("syncStatus", "FAILED"),
                         "error": wallet_sync.get("syncError"), "at": _now()})
-    actions.extend(_reconcile_real_wallets(real_trader, swing_executor))
-    wallet_reconcile_errors = [a for a in actions
-                               if a.get("action") in {"MANUAL_SELL_RECONCILIATION",
-                                                     "WALLET_RECONCILIATION"}
-                               and a.get("status") in {"ERROR", "FAILED", "STALE", "DEGRADED"}]
+    # Do not perform a second full wallet-balance pass here. Each open position
+    # is reconciled exactly once in the SELL loop by reconcile_position(), which
+    # first resolves any pending SELL intent and then verifies its live balance.
+    # This avoids serial duplicate RPC reads while preserving BUY fail-closed:
+    # snapshot health and every position-level wallet result are combined below.
     snapshot_sync_ok = bool(wallet_sync.get("ok"))
-    wallet_sync["ok"] = snapshot_sync_ok and not wallet_reconcile_errors
-    real_state = real_trader.load_state()
-    if wallet_sync["ok"]:
-        real_state["lastSuccessfulReconciliation"] = _now()
-        real_state["syncStatus"] = "FRESH"
-        real_state["lastSyncError"] = None
-        if _safe_save_real_state(real_trader, real_state, wallet_sync, actions):
-            wallet_sync["lastSuccessfulReconciliation"] = real_state["lastSuccessfulReconciliation"]
-    else:
-        if snapshot_sync_ok:
-            wallet_sync["syncStatus"] = "DEGRADED"
-            wallet_sync["syncError"] = "; ".join(
-                str(a.get("error") or a.get("status") or "wallet position reconciliation failed")
-                for a in wallet_reconcile_errors
-            ) or "wallet position reconciliation failed"
-        real_state["syncStatus"] = wallet_sync.get("syncStatus") or "DEGRADED"
-        real_state["lastSyncAttemptAt"] = wallet_sync.get("lastSyncAttemptAt") or real_state.get("lastSyncAttemptAt")
-        real_state["lastSyncError"] = wallet_sync.get("syncError") or "wallet reconciliation failed"
-        _safe_save_real_state(real_trader, real_state, wallet_sync, actions)
+    wallet_position_errors = []
+    if migrated and real_trader.load_state().get("positions"):
+        wallet_position_errors.append({
+            "status": "MIGRATION_BASELINE",
+            "error": "SELL position verification deferred during one-time strategy migration",
+        })
     pre_paper_action_count = len(actions)
     _persist_events(actions)
 
@@ -322,6 +386,10 @@ def reconcile():
     except Exception as exc:  # noqa: BLE001 - keep SELL recovery visible and fail-safe
         actions.append({"action": "SELL_RECOVERY", "status": "ERROR",
                         "error": str(exc)[:500], "at": _now()})
+
+    # Keep a known ledger snapshot available even if a later market input
+    # read fails; the exception path must still mark every known position UNVERIFIED.
+    real_state = real_trader.load_state()
 
     # REAL positions now exit only through fresh market-price observations and
     # the authoritative Swing SELL V2 policy. A PAPER close is NOT a SELL signal.
@@ -365,10 +433,38 @@ def reconcile():
                 except Exception:
                     return None
 
+            previous_evidence = state.get("sell_position_evidence")
+            if not isinstance(previous_evidence, dict):
+                previous_evidence = {}
+            current_evidence = {}
+
+            def record_position_evidence(token, status, wallet_status, price_age=None,
+                                         error=None, timestamp=None):
+                stamp = timestamp or _now()
+                failure = _sell_failure_category(status, error)
+                if not _wallet_balance_verified(wallet_status) and status != "NO_POSITION":
+                    failure = failure or "WALLET_BALANCE_UNVERIFIED"
+                previous = previous_evidence.get(token)
+                previous = previous if isinstance(previous, dict) else {}
+                successful = failure is None
+                last_success = stamp if successful else previous.get("last_successful_evaluation")
+                record = {
+                    "token": token,
+                    "failure_category": failure,
+                    "timestamp": stamp,
+                    "last_successful_evaluation": last_success,
+                    "price_age_seconds": price_age,
+                    "wallet_verification_status": wallet_status or "UNKNOWN",
+                    "status": status or "UNVERIFIED",
+                }
+                current_evidence[token] = record
+                return record
+
             for token, real_pos in list(real_state.get("positions", {}).items()):
                 if not isinstance(real_pos, dict):
                     continue
                 symbol = str(real_pos.get("symbol") or token[:8])
+                wallet_verification_status = "UNKNOWN"
                 try:
                     # A known automatic SELL is finalized before the wallet may be compared.
                     reconciliation = swing_executor.reconcile_position(token)
@@ -378,32 +474,46 @@ def reconcile():
                                         "result_action": intent_result.get("action"),
                                         "token": token, "symbol": symbol, "at": _now()})
                     wallet_reconciliation = reconciliation.get("wallet") or {}
-                    if wallet_reconciliation.get("status") == "CLOSED_MANUAL_RECONCILED":
+                    wallet_verification_status = wallet_reconciliation.get("status") or "UNKNOWN"
+                    if (not _wallet_balance_verified(wallet_verification_status)
+                            and wallet_verification_status not in {"SELL_INTENT_ACTIVE", "NO_POSITION"}):
+                        wallet_position_errors.append({
+                            "token": token, "status": wallet_verification_status,
+                            "error": wallet_reconciliation.get("error") or "position wallet balance was not verified",
+                        })
+                    if wallet_verification_status == "CLOSED_MANUAL_RECONCILED":
+                        at = _now()
+                        evidence = record_position_evidence(token, "CLOSED", wallet_verification_status, timestamp=at)
                         actions.append({"action": "MANUAL_SELL_RECONCILIATION",
-                                        "token": token, "symbol": symbol,
-                                        "status": "CLOSED", "at": _now()})
+                                        "token": token, "symbol": symbol, "status": "CLOSED",
+                                        **evidence, "at": at})
                         continue
-                    if wallet_reconciliation.get("status") == "MANUAL_RECONCILED":
-                        actions.append({"action": "MANUAL_SELL_RECONCILIATION",
-                                        "token": token, "symbol": symbol,
-                                        "status": "PARTIAL", "at": _now()})
-                    if wallet_reconciliation.get("status") == "DUST_RECONCILED":
+                    if wallet_verification_status == "MANUAL_RECONCILED":
+                        actions.append({"action": "MANUAL_SELL_RECONCILIATION", "token": token,
+                                        "symbol": symbol, "status": "PARTIAL", "at": _now()})
+                    if wallet_verification_status == "DUST_RECONCILED":
                         if wallet_reconciliation.get("manual_disposal"):
                             actions.append({"action": "MANUAL_SELL_RECONCILIATION",
                                             "token": token, "symbol": symbol,
                                             "status": "CLOSED", "at": _now()})
+                        at = _now()
+                        evidence = record_position_evidence(token, "DUST_CLOSED", wallet_verification_status, timestamp=at)
                         actions.append({"action": "DUST_RECONCILIATION", "token": token,
                                         "symbol": symbol, "status": "DUST_CLOSED",
                                         "wallet_quantity_raw": wallet_reconciliation.get("wallet_quantity"),
                                         "reason": "NEGLIGIBLE_RESIDUAL_AFTER_DISPOSAL",
-                                        "at": _now()})
+                                        **evidence, "at": at})
                         continue
-                    if wallet_reconciliation.get("status") == "SELL_INTENT_ACTIVE":
+                    if wallet_verification_status == "SELL_INTENT_ACTIVE":
+                        at = _now()
+                        evidence = record_position_evidence(token, "SELL_INTENT_PENDING",
+                                                            wallet_verification_status, timestamp=at)
                         actions.append({"action": "SELL_DECISION", "token": token,
                                         "symbol": symbol, "status": "SELL_INTENT_PENDING",
-                                        "stage": wallet_reconciliation.get("stage"), "at": _now()})
+                                        "stage": wallet_reconciliation.get("stage"),
+                                        **evidence, "at": at})
                         continue
-                    if wallet_reconciliation.get("status") == "NO_POSITION":
+                    if wallet_verification_status == "NO_POSITION":
                         continue
                     market = market_prices.resolve_market_price(
                         token, market_snapshot,
@@ -412,13 +522,21 @@ def reconcile():
                         reference_quote_lookup=reference_quote,
                     )
                     if market is None:
+                        at = _now()
+                        evidence = record_position_evidence(token, "PRICE_UNAVAILABLE",
+                                                            wallet_verification_status, timestamp=at)
                         actions.append({"action": "SELL_DECISION", "token": token,
                                         "symbol": symbol, "status": "PRICE_UNAVAILABLE",
-                                        "at": _now()})
+                                        **evidence, "at": at})
                         continue
                     result = swing_executor.evaluate_position(
                         token, symbol, market["price_sda"], market.get("timestamp"),
                         wallet_reconciled=True
+                    )
+                    at = _now()
+                    evidence = record_position_evidence(
+                        token, result.get("status"), wallet_verification_status,
+                        price_age=market.get("age_seconds"), error=result.get("error"), timestamp=at,
                     )
                     actions.append({"action": "SELL_DECISION", "token": token,
                                     "symbol": symbol,
@@ -427,20 +545,97 @@ def reconcile():
                                     "price_age_seconds": market.get("age_seconds"),
                                     "price_source": market.get("source"),
                                     **{key: value for key, value in result.items() if key != "action"},
+                                    **evidence,
                                     "decision_action": result.get("action"),
-                                    "at": _now()})
+                                    "at": at})
                 except Exception as exc:
+                    at = _now()
+                    if (not _wallet_balance_verified(wallet_verification_status)
+                            and wallet_verification_status not in {"SELL_INTENT_ACTIVE", "NO_POSITION"}):
+                        wallet_position_errors.append({
+                            "token": token, "status": wallet_verification_status,
+                            "error": f"{type(exc).__name__}: {str(exc)[:300]}",
+                        })
+                    evidence = record_position_evidence(
+                        token, "ERROR", wallet_verification_status,
+                        error=f"{type(exc).__name__}: {str(exc)[:500]}", timestamp=at,
+                    )
                     actions.append({"action": "SELL_DECISION", "token": token,
                                     "symbol": symbol, "status": "ERROR",
-                                    "error": str(exc)[:500], "at": _now()})
+                                    "error": f"{type(exc).__name__}: {str(exc)[:500]}",
+                                    **evidence, "at": at})
+            state["sell_position_evidence"] = current_evidence
         except Exception as exc:
+            error = f"{type(exc).__name__}: {str(exc)[:500]}"
+            wallet_position_errors.append({
+                "status": "GLOBAL_SELL_STAGE_FAILURE", "error": error,
+            })
+            at = _now()
             actions.append({"action": "SELL_DECISION", "status": "ERROR",
-                            "error": str(exc)[:500], "at": _now()})
+                            "failure_category": "GLOBAL_SELL_STAGE_FAILURE",
+                            "error": error, "at": at})
+            previous_evidence = state.get("sell_position_evidence")
+            previous_evidence = previous_evidence if isinstance(previous_evidence, dict) else {}
+            state["sell_position_evidence"] = {
+                token: {
+                    "token": token, "failure_category": "GLOBAL_SELL_STAGE_FAILURE",
+                    "timestamp": at,
+                    "last_successful_evaluation": (previous_evidence.get(token) or {}).get("last_successful_evaluation"),
+                    "price_age_seconds": None, "wallet_verification_status": "UNKNOWN",
+                    "status": "ERROR",
+                }
+                for token in real_state.get("positions", {})
+            }
+
+    # Publish wallet reconciliation health only after every open position
+    # has had its single, ordered wallet check inside the SELL-first loop.
+    try:
+        real_state = real_trader.load_state()
+        if snapshot_sync_ok and not wallet_position_errors:
+            wallet_sync["ok"] = True
+            wallet_sync["syncStatus"] = "FRESH"
+            wallet_sync["syncError"] = None
+            real_state["lastSuccessfulReconciliation"] = _now()
+            real_state["syncStatus"] = "FRESH"
+            real_state["lastSyncError"] = None
+            wallet_sync["lastSuccessfulReconciliation"] = real_state["lastSuccessfulReconciliation"]
+        elif snapshot_sync_ok:
+            wallet_sync["ok"] = False
+            wallet_sync["syncStatus"] = "DEGRADED"
+            wallet_sync["syncError"] = "; ".join(
+                f"{item.get('token') or 'REAL wallet'}: {item.get('error') or item.get('status')}"
+                for item in wallet_position_errors
+            ) or "position wallet verification incomplete"
+            real_state["syncStatus"] = "DEGRADED"
+            real_state["lastSyncAttemptAt"] = wallet_sync.get("lastSyncAttemptAt") or _now()
+            real_state["lastSyncError"] = wallet_sync["syncError"]
+            actions.append({"action": "WALLET_RECONCILIATION", "status": "DEGRADED",
+                            "error": wallet_sync["syncError"], "at": _now()})
+        else:
+            wallet_sync["ok"] = False
+            real_state["syncStatus"] = wallet_sync.get("syncStatus") or "FAILED"
+            real_state["lastSyncAttemptAt"] = wallet_sync.get("lastSyncAttemptAt") or real_state.get("lastSyncAttemptAt")
+            real_state["lastSyncError"] = wallet_sync.get("syncError") or "blockchain snapshot reconciliation failed"
+        save_ok = _safe_save_real_state(real_trader, real_state, wallet_sync, actions)
+        if not save_ok:
+            actions.append({"action": "SELL_DECISION", "status": "ERROR",
+                            "failure_category": "REAL_LEDGER_WRITE_FAILED",
+                            "error": wallet_sync.get("syncError") or "REAL ledger write failed",
+                            "at": _now()})
+    except Exception as exc:
+        wallet_sync["ok"] = False
+        wallet_sync["syncStatus"] = "DEGRADED"
+        wallet_sync["syncError"] = f"REAL ledger health update failed: {type(exc).__name__}: {str(exc)[:240]}"
+        actions.append({"action": "WALLET_RECONCILIATION", "status": "FAILED",
+                        "error": wallet_sync["syncError"], "at": _now()})
+        actions.append({"action": "SELL_DECISION", "status": "ERROR",
+                        "failure_category": "GLOBAL_SELL_STAGE_FAILURE",
+                        "error": wallet_sync["syncError"], "at": _now()})
 
     state["pending_sell"] = []
     state["last_run"] = _now()
     state["last_actions"] = actions
-    health = sell_health(actions)
+    health = sell_health(actions, real_state.get("positions", {}))
     state["last_real_reconciliation_at"] = state["last_run"]
     state["last_real_sell_evaluation_at"] = health["at"]
     state["wallet_sync"] = _wallet_sync_summary(wallet_sync, real_trader)
@@ -450,13 +645,13 @@ def reconcile():
     state["sell_health"] = health
     _save(STATE_FILE, state)
     _persist_events(actions[pre_paper_action_count:])
-    if health["health"] == "SELL_ERROR":
-        print(f"::error::REAL SELL HEALTH SELL_ERROR {json.dumps(health['errors'], default=str)[:1500]}",
+    if health["protection_status"] == "DEGRADED":
+        print(f"::warning::REAL SELL HEALTH DEGRADED {json.dumps(health['errors'], default=str)[:1500]}",
               file=sys.stderr, flush=True)
-    elif health["health"] == "SELL_QUARANTINED":
-        print(f"::warning::REAL SELL HEALTH SELL_QUARANTINED {json.dumps(health['status_counts'])}",
+    elif health["protection_status"] == "UNVERIFIED":
+        print(f"::warning::REAL SELL HEALTH UNVERIFIED {json.dumps(health['unverified'], default=str)[:1500]}",
               file=sys.stderr, flush=True)
-    status = "reconciled_with_sell_error" if health["health"] == "SELL_ERROR" else "reconciled"
+    status = "reconciled" if health["protection_status"] == "ACTIVE" else "reconciled_sell_" + health["protection_status"].lower()
     return {"status": status, "sell_health": health["health"],
             "sell_health_detail": health, "paper_state": "NOT_USED",
             "actions": actions, "sell_strategy": "swing_v2"}
