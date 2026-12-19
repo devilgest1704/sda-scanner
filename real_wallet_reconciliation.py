@@ -205,12 +205,12 @@ def bot_positions_match_snapshot(real_state, snapshot):
     return True, None
 
 
-def verified_sell_position_count(real_state, worker, trace, now=None, max_age=7 * 60):
-    """Verify fresh SELL-first evidence; allow bounded scanner-cycle completion slack.
+def verified_sell_position_count(real_state, worker, trace, now=None, max_age=12 * 60):
+    """Verify fresh SELL-first evidence within the live worker-cycle bound.
 
-    The scanner's SELL reconciliation can take up to five minutes. Seven minutes
-    keeps the proof comfortably inside the worker's 15-minute liveness bound
-    without treating a genuinely stale cycle as current.
+    Observed complete scanner cycles take roughly 6–8 minutes because of
+    external data-source waits. Twelve minutes accommodates that bounded cycle
+    while remaining stricter than the worker's 15-minute liveness limit.
     """
     now = now or datetime.now(UTC)
     if not real_accounting_health.worker_ready(worker, now, max_age=15 * 60):
