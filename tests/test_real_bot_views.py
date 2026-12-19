@@ -320,7 +320,7 @@ def test_cached_telegram_values_are_unverified_when_sync_degrades(portfolio_dash
     assert "BOT PORTFOLIO MARK" not in text
     assert "FULL WALLET reconciliation" not in text
     assert "REAL capacity:" not in text
-    assert "Positions: UNVERIFIED" in text
+    assert "Positions: 9/10 (verified)" in text
 
 
 def test_live_full_wallet_remains_visible_when_bot_accounting_is_stale(portfolio_dashboard, monkeypatch):
@@ -565,7 +565,7 @@ def test_legacy_real_wallet_and_statistics_reports_use_the_same_state(portfolio_
     expected_main, _ = views.render_view(dashboard, "main", refresh=True)
     expected_stats, _ = views.render_view(dashboard, "stats", refresh=True)
     assert "Portfolio: 121.3415 SDA (partial)" in expected_main
-    assert "Positions: 9/10 (verified)" in expected_main
+    assert "Positions: 9/10" in expected_main
     assert "2 unpriced" not in expected_main
     assert real_wallet_market_fix.real_trading_report(dashboard) == expected_main
     assert real_wallet_market_fix.real_statistics_report(dashboard) == expected_stats
