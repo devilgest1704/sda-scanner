@@ -164,7 +164,6 @@ def real_capacity(dashboard, portfolio_data=None):
     last_sync_error=str(worker.get("lastSyncError") or "")
     allowed_degraded_errors={
         "FULL_WALLET_BALANCE_VERIFICATION_INCOMPLETE",
-        "ValueError: wallet balance below blockchain open-lot quantity",
     }
     stale_prefix="stale blockchain snapshot ("
     stale_suffix="s old)"
@@ -172,7 +171,7 @@ def real_capacity(dashboard, portfolio_data=None):
                if last_sync_error.startswith(stale_prefix) and last_sync_error.endswith(stale_suffix) else "")
     sync_ok=(sync_status=="FRESH"
              or (sync_status=="DEGRADED" and last_sync_error in allowed_degraded_errors)
-             or (sync_status=="STALE" and stale_age.isdigit()))
+             or (sync_status=="STALE" and stale_age.isdigit() and int(stale_age)<=20*60))
     deployed_open=Decimal("0")
     pending_cost=Decimal("0")
     try:
