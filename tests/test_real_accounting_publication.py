@@ -69,7 +69,6 @@ def test_bot_snapshot_health_accepts_index_lag_when_latest_rpc_cash_is_verified(
     )[0] is True
 
 
-@pytest.mark.parametrize("failure", ["start", "failure", "missing", "incomplete", "logs"])
 def test_verified_wallet_balances_remain_fresh_when_only_valuation_is_partial():
     snapshot = _candidate()
     now = datetime.now(timezone.utc)
@@ -90,6 +89,7 @@ def test_verified_wallet_balances_remain_fresh_when_only_valuation_is_partial():
     assert real_accounting_health.sync_health(snapshot, health, now, 1200) == (True, None)
 
 
+@pytest.mark.parametrize("failure", ["start", "failure", "missing", "incomplete", "logs"])
 def test_incomplete_rebuild_never_replaces_snapshot(paths, failure):
     original = publication.SNAPSHOT.read_bytes()
     candidate = _candidate()
