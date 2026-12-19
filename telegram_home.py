@@ -815,6 +815,8 @@ def portfolio_diagnostics_text(model):
         executable_line("BOT executable SELL",data.get("bot_executable_sell_value_sda"),
             data.get("bot_executable_sell_value_complete") is True,
             data.get("bot_executable_sell_value_lower_bound") is True),
+        f"Executable SELL quote gaps: BOT {len(data.get('executable_sell_bot_unpriced_assets') or [])} / "
+        f"FULL WALLET {len(data.get('executable_sell_full_wallet_unpriced_assets') or [])}",
         f"BOT reconciliation: {diagnostics.get('bot_reconciliation', 'UNVERIFIED')}",
         f"FULL WALLET reconciliation: {diagnostics.get('full_wallet_reconciliation', 'UNVERIFIED')}",
         f"Rebuild health: {diagnostics.get('rebuild_health', 'UNVERIFIED')}",
