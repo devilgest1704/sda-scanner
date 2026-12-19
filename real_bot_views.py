@@ -72,15 +72,6 @@ def _use_last_verified_values(data, accounting_current=False):
     )
     # BOT portfolio completeness and coverage are based on indicative spot marks,
     # never on the executable SELL quote values retained for PnL calculations.
-    portfolio_complete=bool(indicative["bot_portfolio_complete"]
-                              and data.get("bot_reconciliation_status") == "COMPLETE")
-    portfolio_token_value=sum(
-        (Decimal(str(value)) for value in (indicative.get("bot_position_values") or {}).values()),
-        Decimal(0))
-    portfolio_total_count=1+int(indicative.get("bot_positions_total_count") or 0)+int(
-        indicative.get("wsda_balance_sda") is not None)
-    portfolio_valued_count=int(indicative.get("native_balance_verified") is True)+int(
-        indicative.get("bot_positions_valued_count") or 0)+int(indicative.get("wsda_balance_sda") is not None)
     data.update({
         "indicative_snapshot_current": indicative["snapshot_current"],
         "indicative_snapshot_verified": indicative["snapshot_verified"],
@@ -131,6 +122,10 @@ def _use_last_verified_values(data, accounting_current=False):
         data["bot_portfolio_lower_bound"]=False
         data["valuation_status"]="UNVERIFIED"
     if not accounting_current:
+        data["last_verified_full_wallet_value"] = data.get("full_wallet_value")
+        data["last_verified_bot_portfolio_value"] = data.get("portfolio_value")
+        data["last_verified_full_wallet_lower_bound"] = data.get("full_wallet_lower_bound") is True
+        data["last_verified_bot_portfolio_lower_bound"] = data.get("bot_portfolio_lower_bound") is True
         data["full_wallet_value"]=None
         data["portfolio_value"]=None
         data["full_wallet_complete"]=False
@@ -142,6 +137,9 @@ def _use_last_verified_values(data, accounting_current=False):
         data["real_positions_verified"]=False
         data["capacity_status"]="UNVERIFIED"
         for position in data.get("positions") or []:
+            position["last_verified_value_sda"] = position.get("value_sda")
+            position["last_verified_pnl_sda"] = position.get("pnl_sda")
+            position["last_verified_price_sda"] = position.get("price_sda")
             position.update({"value_sda":None,"pnl_sda":None,"price_sda":None,
                              "mark_value_sda":None,"mark_pnl_sda":None,
                              "mark_price_sda":None,"mark_price_source":None,
@@ -151,12 +149,8 @@ def _use_last_verified_values(data, accounting_current=False):
         data["open_pnl_mark"]=None
         data["open_mark_complete"]=False
         data["valuation_status"]="STALE"
-    # Missing current executable marks must not inherit an older BUY-side mark.
-    data["open_pnl"]=None
-    data["total_pnl"]=None
-    data["open_complete"]=False
-    data["total_partial"]=True
-    data["realized_partial"]=False
+    # Verified ledger PnL remains available from the last snapshot; freshness is explicit.
+    data["pnl_stale"] = bool(not accounting_current and data.get("accounting_verified") is True)
     return data
 
 def _runtime_dust(token,position,metadata):
@@ -400,7 +394,8 @@ def _indicative_portfolio_valuation(accounting, positions, health):
         "bot_portfolio_value": None, "bot_portfolio_complete": False, "bot_portfolio_lower_bound": False,
         "full_wallet_valued_count": 0, "full_wallet_total_count": 0,
         "bot_positions_valued_count": 0, "bot_positions_total_count": len(positions or []),
-        "unpriced_assets": [], "native_balance_verified": False, "native_balance_sda": None,
+        "bot_unpriced_assets": [], "unpriced_assets": [],
+        "native_balance_verified": False, "native_balance_sda": None,
         "wsda_balance_sda": None, "bot_position_values": {}, "bot_position_prices": {},
     }
     if not snapshot_verified:
@@ -751,7 +746,7 @@ def _build_dashboard_data(dashboard):
         full_wallet_complete=bool(valuation_method_verified and accounting_complete)
         portfolio_complete=bool(bot_portfolio_complete and complete
                                 and all(p.get("value_sda") is not None for p in positions))
-        portfolio=bot_portfolio_raw if portfolio_complete else None
+        portfolio=bot_portfolio_raw if valuation_method_verified else None
         portfolio_token_value=sum(Decimal(str(p.get("value_sda"))) for p in positions
                                   if p.get("value_sda") is not None)
         portfolio_total_count=1+len(positions)+int(any(x.get("category")=="WSDA" for x in wallet_assets))
