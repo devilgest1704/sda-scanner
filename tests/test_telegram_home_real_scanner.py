@@ -531,7 +531,7 @@ def test_fresh_sell_coverage_verifies_position_limit_even_when_accounting_is_deg
     scanner_rows, real, diagnostics = telegram_home._scanner_inputs(env.dashboard)
     assert real is not None
     assert real["positions_verified"] is True
-    assert diagnostics["positions"] == "10/10"
+    assert diagnostics["positions"] == "10/10 (verified)"
     assert diagnostics["admission"] == "POSITION LIMIT"
     assert "REAL BUY: 🟡 BLOCKED — POSITION LIMIT" in text
     assert telegram_home.real_capacity(env.dashboard)["positions"] == 10
