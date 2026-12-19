@@ -661,9 +661,19 @@ def real_trading_text(model, title="🤖 REAL TRADING"):
     if value is None or model.get("valuation_status") == "UNVERIFIED":
         portfolio = "PARTIAL / UNVERIFIED"
     else:
-        qualifier = "" if model["valuation_status"] == "COMPLETE" else " (partial)"
+        if model["valuation_status"] == "COMPLETE":
+            qualifier = ""
+            lower_prefix = ""
+        elif data.get("indicative_full_wallet_lower_bound") is True:
+            qualifier = " (partial)"
+            lower_prefix = "≥"
+        else:
+            portfolio = "PARTIAL / UNVERIFIED"
+            qualifier = None
+            lower_prefix = ""
         freshness = "STALE · " if not data.get("indicative_snapshot_current") else ""
-        portfolio = f"{freshness}{value:.4f} SDA{qualifier}"
+        if qualifier is not None:
+            portfolio = f"{freshness}{lower_prefix}{value:.4f} SDA{qualifier}"
     native = (data.get("indicative_native_sda")
               if data.get("native_balance_verified") and data.get("indicative_snapshot_verified") else None)
     native_freshness = "STALE · " if native is not None and not data.get("indicative_snapshot_current") else ""
