@@ -363,7 +363,7 @@ def test_live_full_wallet_remains_visible_when_bot_accounting_is_stale(portfolio
     assert "Tokeny: 253.64 SDA (priced subtotal)" in rendered
     assert "BOT PnL: N/A" in rendered
     assert "Realized: +32.56 SDA" in rendered
-    assert "REAL capacity: AVAILABLE" in rendered
+    assert "REAL capacity: UNVERIFIED" in rendered
 
 
 def test_main_menu_uses_bot_pnl_and_wallet_total_separately(built_data):
@@ -898,7 +898,7 @@ def test_multiple_open_lots_for_one_token_render_as_one_aggregated_position(monk
     assert position["cost_sda"] == pytest.approx(float(expected_cost))
     assert position["value_sda"] == pytest.approx(float(expected_value))
     assert position["pnl_sda"] == pytest.approx(float(expected_value - expected_cost))
-    assert "REAL positions: 9/10" in views._main_text(data)
+    assert "REAL positions: UNVERIFIED" in views._main_text(data)
 
 
 def test_pine_buy_history_requires_matching_runtime_ledger_transaction(monkeypatch):
