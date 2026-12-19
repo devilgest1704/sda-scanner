@@ -31,30 +31,30 @@ def _pending_sell_intent_count(ledger: dict) -> int:
     keys = set()
 
     pending = ledger.get("pending_sells") or {}
-    pending_items = pending.values() if isinstance(pending, dict) else pending if isinstance(pending, list) else []
-    for index, item in enumerate(pending_items):
+    pending_items = pending.items() if isinstance(pending, dict) else enumerate(pending) if isinstance(pending, list) else []
+    for map_key, item in pending_items:
         if isinstance(item, dict):
-            keys.add(str(item.get("token") or item.get("position_id") or item.get("intent_id") or index).lower())
+            keys.add(str(item.get("token") or item.get("position_id") or item.get("intent_id") or map_key).lower())
         else:
-            keys.add(str(index))
+            keys.add(str(map_key).lower())
 
     terminal = {"FAILED", "CONFIRMED", "CANCELLED", "REJECTED", "EXPIRED", "SUPERSEDED"}
     intents = ledger.get("sell_intents") or {}
-    intent_items = intents.values() if isinstance(intents, dict) else intents if isinstance(intents, list) else []
-    for index, item in enumerate(intent_items):
+    intent_items = intents.items() if isinstance(intents, dict) else enumerate(intents) if isinstance(intents, list) else []
+    for map_key, item in intent_items:
         if not isinstance(item, dict):
             continue
         status = str(item.get("status") or item.get("stage") or "").upper()
         if status and status not in terminal:
-            keys.add(str(item.get("token") or item.get("position_id") or item.get("intent_id") or index).lower())
+            keys.add(str(item.get("token") or item.get("position_id") or item.get("intent_id") or map_key).lower())
 
     retries = ledger.get("sell_retry") or {}
-    retry_items = retries.values() if isinstance(retries, dict) else retries if isinstance(retries, list) else []
-    for index, item in enumerate(retry_items):
+    retry_items = retries.items() if isinstance(retries, dict) else enumerate(retries) if isinstance(retries, list) else []
+    for map_key, item in retry_items:
         if not isinstance(item, dict) or item.get("quarantined"):
             continue
         if item.get("next_retry_at") or int(item.get("consecutive_failures") or 0) > 0:
-            keys.add(str(item.get("token") or item.get("position_id") or index).lower())
+            keys.add(str(item.get("token") or item.get("position_id") or map_key).lower())
     return len(keys)
 
 
