@@ -415,8 +415,16 @@ def reconcile_manual_buys(real_trader, *, snapshot_path=None,
 
             if imported:
                 state["updated_at"] = attempted
+            snapshot_validation = snapshot.get("validation") if isinstance(snapshot.get("validation"), dict) else {}
+            full_wallet_balances_verified = snapshot_validation.get("wallet_balances_verified") is True
+            bot_wallet_balances_verified = snapshot_validation.get("bot_wallet_balances_verified")
+            if bot_wallet_balances_verified is None:
+                bot_wallet_balances_verified = full_wallet_balances_verified
             state["lastSyncAttemptAt"] = attempted
-            state["lastSuccessfulWalletSync"] = attempted
+            if bot_wallet_balances_verified and not skipped:
+                state["lastSuccessfulBotWalletSync"] = attempted
+            if full_wallet_balances_verified and not skipped:
+                state["lastSuccessfulWalletSync"] = attempted
             state["lastBlockchainSnapshotGeneratedAt"] = snapshot.get("generated_at")
             state["lastBlockchainSnapshotSha256"] = real_accounting_health.snapshot_digest(snapshot)
             raw_snapshot_block = (snapshot.get("blockchain_range") or {}).get("latest_block")
@@ -432,18 +440,23 @@ def reconcile_manual_buys(real_trader, *, snapshot_path=None,
             bot_valuation_complete = snapshot.get("bot_portfolio_value_complete") is True
             if skipped:
                 sync_error = "; ".join(item["reason"] for item in skipped)
+            elif not full_wallet_balances_verified:
+                sync_error = "FULL_WALLET_BALANCE_VERIFICATION_INCOMPLETE"
             else:
                 sync_error = None
-            state["syncStatus"] = "FRESH" if not skipped else "DEGRADED"
+            sync_status = ("FRESH" if not skipped and full_wallet_balances_verified
+                           else "DEGRADED")
+            state["syncStatus"] = sync_status
             state["lastSyncError"] = sync_error
             state["lastSyncValuationStatus"] = "COMPLETE" if bot_valuation_complete else "PARTIAL"
             state["walletSyncSource"] = snapshot_source
             real_trader.save_state(state)
-            return {"ok": not skipped, "syncStatus": state["syncStatus"],
+            return {"ok": sync_status == "FRESH", "syncStatus": state["syncStatus"],
                     "syncError": state["lastSyncError"],
                     "valuationStatus": state["lastSyncValuationStatus"],
                     "lastSyncAttemptAt": attempted,
-                    "lastSuccessfulWalletSync": state["lastSuccessfulWalletSync"],
+                    "lastSuccessfulWalletSync": state.get("lastSuccessfulWalletSync"),
+                    "lastSuccessfulBotWalletSync": state.get("lastSuccessfulBotWalletSync"),
                     "lastBlockchainSnapshotGeneratedAt": state["lastBlockchainSnapshotGeneratedAt"],
                     "lastBlockchainSnapshotSha256": state["lastBlockchainSnapshotSha256"],
                     "lastBlockchainSnapshotBlock": state["lastBlockchainSnapshotBlock"],
