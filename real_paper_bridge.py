@@ -84,7 +84,7 @@ def sell_health(actions, positions=None):
         if str(a.get("status") or "").upper() in SELL_UNVERIFIED_STATUSES
         or a.get("failure_category") in {"COST_BASIS_UNVERIFIED", "INVALID_PRICE_TIMESTAMP",
                                          "PRE_MIGRATION_OBSERVATION", "WALLET_BALANCE_UNVERIFIED"}
-        or not _wallet_balance_verified(a.get("wallet_verification_status"))
+        or (a.get("action") == "SELL_DECISION" and not _wallet_balance_verified(a.get("wallet_verification_status")) )
     ]
     degraded_rows = [
         a for a in rows
