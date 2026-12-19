@@ -19,8 +19,6 @@ from pathlib import Path
 
 from tools.timestamp_freshness import age_seconds
 
-import real_accounting_health
-
 TEST_WORKFLOW = "real-bridge-tests.yml"
 CODE_SUFFIXES = (".py", ".sh", ".yml", ".yaml")
 CODE_NAMES = {"requirements.txt", "vercel.json"}
@@ -243,6 +241,12 @@ def _freshness(value, max_age=900):
     return age is not None and age <= max_age
 
 
+def _snapshot_digest(snapshot):
+    """Match real_accounting_health.snapshot_digest without importing requests."""
+    encoded = json.dumps(snapshot, sort_keys=True, separators=(",", ":"), ensure_ascii=True).encode("utf-8")
+    return hashlib.sha256(encoded).hexdigest()
+
+
 def _bot_wallet_sync_is_current(accounting, wallet_sync, ledger):
     """Trust BOT reconciliation during a full-wallet-only degradation, never stale/mismatched evidence."""
     if not isinstance(accounting, dict) or not isinstance(wallet_sync, dict):
@@ -275,7 +279,7 @@ def _bot_wallet_sync_is_current(accounting, wallet_sync, ledger):
                       or ledger.get("lastBlockchainSnapshotBlock"))
     if generated is None or snapshot_generated != generated:
         return False
-    if snapshot_sha != real_accounting_health.snapshot_digest(accounting):
+    if snapshot_sha != _snapshot_digest(accounting):
         return False
     raw_block = (accounting.get("blockchain_range") or {}).get("latest_block")
     try:
