@@ -1151,6 +1151,7 @@ def _main_text(data):
     if data.get("total_pnl") is not None and data.get("total_partial"):total+=" (partial)"
     realized=f"{_fmt(data.get('realized_pnl'),signed=True)} SDA"
     if data.get("realized_partial") and data.get("realized_pnl") is not None:realized+=" (partial)"
+    if data.get("realized_pnl_stale") and data.get("realized_pnl") is not None:realized="STALE · "+realized
     open_pnl=f"{_fmt(data.get('open_pnl'),signed=True)} SDA"
     if data.get("open_pnl") is not None and not data.get("open_complete"):open_pnl+=" (partial)"
     accounting_label=("CURRENT VERIFIED" if data.get("accounting_current") and data.get("accounting_verified") else
