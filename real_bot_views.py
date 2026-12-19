@@ -816,8 +816,8 @@ def _build_dashboard_data(dashboard):
         and runtime_state.get("sell_strategy_version")=="swing_v2"
         and runtime_state.get("sell_strategy_migration_complete") is True)
     sell_health_fresh=(
-        _worker_timestamp_fresh((worker or {}).get("last_real_sell_evaluation_at"), SELL_HEALTH_MAX_AGE_SECONDS)
-        and _worker_timestamp_fresh((worker or {}).get("lastWorkerHeartbeat"), SELL_HEALTH_MAX_AGE_SECONDS)
+        real_accounting_health.worker_ready(worker,datetime.now(timezone.utc),SELL_HEALTH_MAX_AGE_SECONDS)
+        and _worker_timestamp_fresh((worker or {}).get("last_real_sell_evaluation_at"), SELL_HEALTH_MAX_AGE_SECONDS)
     )
     if not sell_strategy_ready or not sell_health_fresh:
         real_sell_status="UNVERIFIED"
