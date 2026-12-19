@@ -192,16 +192,19 @@ def test_worker_snapshot_block_mismatch_blocks_capacity(env):
     assert telegram_home.real_capacity(env.dashboard) is None
 
 
-def test_scanner_blocks_when_bot_reconciliation_is_degraded(env, monkeypatch):
+def test_bot_accounting_degradation_does_not_hide_live_sell_verified_admission(env, monkeypatch):
     env.files["real_accounting_sync_health.json"]["status"] = "DEGRADED"
     env.files["real_accounting_sync_health.json"]["full_wallet_reconciliation_status"] = "COMPLETE"
     text = _home(env, monkeypatch, _rows(_row("XEN", "BUY")))
-    assert telegram_home.real_capacity(env.dashboard) is None
+    real = telegram_home.real_capacity(env.dashboard)
+    assert real is not None
+    assert real["positions_verified"] is True
+    assert real["admission_verified"] is True
     scanner_rows, real, diagnostics = telegram_home._scanner_inputs(env.dashboard)
     assert diagnostics["buy_data"] == "FRESH"
-    assert diagnostics["admission"] == "UNVERIFIED"
+    assert diagnostics["admission"] == "READY"
     assert diagnostics["bot_accounting"] == "STALE"
-    assert "REAL BUY: ⚪ UNVERIFIED" in text
+    assert "REAL admission: READY" in text
 
 
 def test_full_wallet_degradation_does_not_hide_verified_bot_admission(env):
