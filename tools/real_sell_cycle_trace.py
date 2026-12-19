@@ -54,7 +54,7 @@ def _sell_metrics(root: Path):
     }
 
 
-def record(stage: str, root: str | Path = ".", now: str | None = None):
+def record(stage: str, root: str | Path = ".", now: str | None = None, exit_code: int | None = None):
     root = Path(root)
     stamp = now or _now()
     path = root / TRACE_FILE
@@ -89,6 +89,7 @@ def record(stage: str, root: str | Path = ".", now: str | None = None):
             raise ValueError(f"unknown REAL SELL cycle trace stage: {stage}")
         cycle[fields[stage]] = stamp
         if stage == "sell_complete":
+            cycle["sell_stage_exit_code"] = exit_code
             cycle.update(_sell_metrics(root))
     data["cycles"] = cycles
     data["current"] = cycles[-1]
@@ -101,11 +102,12 @@ def record(stage: str, root: str | Path = ".", now: str | None = None):
 
 def main(argv=None):
     args = list(sys.argv[1:] if argv is None else argv)
-    if len(args) != 1:
-        print("usage: python -m tools.real_sell_cycle_trace <cycle_start|sell_start|sell_complete|whale_start|market_start|buy_start>",
+    if len(args) not in {1, 2}:
+        print("usage: python -m tools.real_sell_cycle_trace <cycle_start|sell_start|sell_complete|whale_start|market_start|buy_start> [exit_code]",
               file=sys.stderr)
         return 2
-    record(args[0])
+    exit_code = int(args[1]) if len(args) == 2 else None
+    record(args[0], exit_code=exit_code)
     return 0
 
 
