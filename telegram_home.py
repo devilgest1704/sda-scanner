@@ -219,8 +219,10 @@ def real_capacity(dashboard, portfolio_data=None):
     available = max(Decimal("0"), min(cap - deployed, native))
     bot_positions = [p for p in (portfolio_data.get("positions") or [])
                      if isinstance(p, dict) and str(p.get("source") or "").upper() == "BOT"] if isinstance(portfolio_data, dict) else []
-    positions_verified = (portfolio_data.get("real_positions_verified") is True
-                          and len(bot_positions) == len(accounting_positions)) if isinstance(portfolio_data, dict) else True
+    positions_verified = bool(bot_positions_ok and (
+        portfolio_data.get("real_positions_verified") is True
+        and len(bot_positions) == len(accounting_positions)
+        if isinstance(portfolio_data,dict) else True))
     return {
         "positions": len(accounting_positions), "positions_verified": positions_verified,
         "reserved_positions": len(accounting_positions) + len(pending),
