@@ -115,18 +115,11 @@ def _use_last_verified_values(data, accounting_current=False):
         indicative.get("wsda_balance_sda") is not None)
     data["portfolio_valued_count"] = int(indicative.get("native_balance_verified") is True)+int(
         indicative.get("bot_positions_valued_count") or 0)+int(indicative.get("wsda_balance_sda") is not None)
-    data["full_wallet_valued_count"] = int(indicative.get("native_balance_verified") is True)+int(
-        indicative.get("full_wallet_valued_count") or 0)
+    data["full_wallet_valued_count"] = int(indicative.get("full_wallet_valued_count") or 0)
     data["full_wallet_total_count"] = int(indicative.get("full_wallet_total_count") or 0)
     data["full_wallet_unpriced_assets"] = list(indicative.get("unpriced_assets") or [])
     data["full_wallet_unpriced_count"] = len(data["full_wallet_unpriced_assets"])
-    bot_position_values=indicative.get("bot_position_values") or {}
-    data["portfolio_unpriced_assets"] = [
-        str(position.get("symbol") or position.get("token") or "UNKNOWN")
-        for position in (data.get("positions") or [])
-        if str(position.get("source") or "").upper()=="BOT"
-        and str(position.get("token") or "").lower() not in bot_position_values
-    ]
+    data["portfolio_unpriced_assets"] = list(indicative.get("bot_unpriced_assets") or [])
     data["portfolio_unpriced_count"] = len(data["portfolio_unpriced_assets"])
     for position in data.get("positions") or []:
         token = str(position.get("token") or "").lower()
@@ -522,8 +515,8 @@ def _indicative_portfolio_valuation(accounting, positions, health):
         "full_wallet_complete": bool(full_available and not full_unpriced
                                      and valued_count == total_count),
         "full_wallet_lower_bound": bool(full_available and base_verified),
-        "full_wallet_valued_count": valued_count,
-        "full_wallet_total_count": total_count,
+        "full_wallet_valued_count": int(native_verified)+valued_count,
+        "full_wallet_total_count": 1+total_count,
         "unpriced_assets": full_unpriced,
     })
 
@@ -566,6 +559,7 @@ def _indicative_portfolio_valuation(accounting, positions, health):
         "bot_portfolio_lower_bound": bool(bot_available and base_verified),
         "bot_positions_valued_count": bot_valued,
         "bot_positions_total_count": len(bot_positions),
+        "bot_unpriced_assets": bot_unpriced,
         "bot_position_values": bot_position_values,
         "bot_position_prices": bot_position_prices,
     })
