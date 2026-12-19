@@ -72,7 +72,8 @@ def snapshot(at=None):
                        "cash_reconciliation_zero": True, "ledger_loaded": True,
                        "native_balance_verified": True,
                        "open_positions_valued": True,
-                       "wallet_balances_verified": True},
+                       "wallet_balances_verified": True,
+                       "bot_wallet_balances_verified": True},
         "blockchain_range": {"latest_timestamp": at.isoformat(), "latest_block": 12345},
         "buy_transactions": [{
             "tx": TX, "contract": TOKEN, "symbol": "RIDE",
@@ -329,16 +330,32 @@ def test_verified_block_mismatch_fails_closed(tmp_path, monkeypatch):
     assert trader.saved == 0
 
 
-def test_unverified_wallet_token_balances_fail_closed(tmp_path, monkeypatch):
+def test_unverified_bot_token_balances_fail_closed(tmp_path, monkeypatch):
     source = snapshot()
     source["validation"]["wallet_balances_verified"] = False
+    source["validation"]["bot_wallet_balances_verified"] = False
     path = tmp_path / "real_accounting_state.json"
     path.write_text(json.dumps(source), encoding="utf-8")
     trader = FakeTrader()
     result = reconciliation.reconcile_manual_buys(trader, snapshot_path=path)
     assert result["ok"] is False
-    assert "wallet token balances are not verified" in result["syncError"]
+    assert "BOT wallet token balances are not verified" in result["syncError"]
     assert trader.saved == 0
+
+
+def test_external_wallet_balance_mismatch_does_not_block_verified_bot_sync(tmp_path, monkeypatch):
+    source = snapshot()
+    source["validation"]["wallet_balances_verified"] = False
+    source["validation"]["bot_wallet_balances_verified"] = True
+    source["wallet_value_complete"] = False
+    path = tmp_path / "real_accounting_state.json"
+    path.write_text(json.dumps(source), encoding="utf-8")
+    trader = FakeTrader()
+    result = reconciliation.reconcile_manual_buys(trader, snapshot_path=path)
+    assert result["ok"] is True
+    assert result["syncStatus"] == "FRESH"
+    assert result["valuationStatus"] == "PARTIAL"
+    assert trader.saved == 1
 
 
 @pytest.mark.parametrize("failure", ["missing", "mismatch", "stale"])
