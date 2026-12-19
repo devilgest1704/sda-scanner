@@ -629,26 +629,37 @@ def reconcile_manual_buys(real_trader, *, snapshot_path=None,
             # external wallet token mismatch must remain visible as FULL WALLET
             # degradation, but must not stale a fully verified BOT checkpoint.
             if skipped:
-                sync_error = "; ".join(item["reason"] for item in skipped)
+                bot_sync_error = "; ".join(item["reason"] for item in skipped)
+                full_wallet_sync_error = bot_sync_error
             elif not bot_wallet_balances_verified:
-                sync_error = "BOT_WALLET_BALANCE_VERIFICATION_INCOMPLETE"
+                bot_sync_error = "BOT_WALLET_BALANCE_VERIFICATION_INCOMPLETE"
+                full_wallet_sync_error = "BOT_WALLET_BALANCE_VERIFICATION_INCOMPLETE"
             else:
-                sync_error = None
-            sync_status = ("FRESH" if not skipped and bot_wallet_balances_verified
-                           else "DEGRADED")
-            full_wallet_sync_status = "FRESH" if full_wallet_balances_verified and not skipped else "DEGRADED"
-            full_wallet_sync_error = (None if full_wallet_sync_status == "FRESH" else
-                "FULL_WALLET_BALANCE_VERIFICATION_INCOMPLETE" if not skipped else sync_error)
+                bot_sync_error = None
+                full_wallet_sync_error = (None if full_wallet_balances_verified
+                    else "FULL_WALLET_BALANCE_VERIFICATION_INCOMPLETE")
+            bot_sync_status = ("FRESH" if not skipped and bot_wallet_balances_verified
+                               else "DEGRADED")
+            full_wallet_sync_status = ("FRESH" if full_wallet_balances_verified and not skipped
+                                       else "DEGRADED")
+            # Legacy syncStatus remains the aggregate FULL WALLET result. Trading
+            # admission consumes the independent BOT scope and its own checkpoint.
+            sync_status = ("FRESH" if bot_sync_status == "FRESH"
+                           and full_wallet_sync_status == "FRESH" else "DEGRADED")
+            sync_error = full_wallet_sync_error or bot_sync_error
             state["syncStatus"] = sync_status
             state["lastSyncError"] = sync_error
-            state["botWalletSyncStatus"] = sync_status
+            state["botWalletSyncStatus"] = bot_sync_status
+            state["botWalletSyncError"] = bot_sync_error
             state["fullWalletSyncStatus"] = full_wallet_sync_status
             state["fullWalletSyncError"] = full_wallet_sync_error
             state["lastSyncValuationStatus"] = "COMPLETE" if bot_valuation_complete else "PARTIAL"
             state["walletSyncSource"] = snapshot_source
             real_trader.save_state(state)
-            return {"ok": sync_status == "FRESH", "syncStatus": state["syncStatus"],
+            return {"ok": bot_sync_status == "FRESH", "syncStatus": state["syncStatus"],
                     "syncError": state["lastSyncError"],
+                    "botWalletSyncStatus": bot_sync_status,
+                    "botWalletSyncError": bot_sync_error,
                     "fullWalletSyncStatus": full_wallet_sync_status,
                     "fullWalletSyncError": full_wallet_sync_error,
                     "valuationStatus": state["lastSyncValuationStatus"],
