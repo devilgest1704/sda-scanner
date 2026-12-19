@@ -161,6 +161,10 @@ def _wallet_sync_summary(sync_result, real_trader):
         persisted = {}
     return {
         "syncStatus": sync_result.get("syncStatus") or persisted.get("syncStatus") or "UNKNOWN",
+        "botWalletSyncStatus": sync_result.get("botWalletSyncStatus") or persisted.get("botWalletSyncStatus") or sync_result.get("syncStatus") or persisted.get("syncStatus") or "UNKNOWN",
+        "botWalletSyncError": sync_result.get("botWalletSyncError") if "botWalletSyncStatus" in sync_result else persisted.get("botWalletSyncError"),
+        "fullWalletSyncStatus": sync_result.get("fullWalletSyncStatus") or persisted.get("fullWalletSyncStatus") or "UNKNOWN",
+        "fullWalletSyncError": sync_result.get("fullWalletSyncError") or persisted.get("fullWalletSyncError"),
         "lastSyncAttemptAt": sync_result.get("lastSyncAttemptAt") or persisted.get("lastSyncAttemptAt"),
         "lastSuccessfulWalletSync": sync_result.get("lastSuccessfulWalletSync") or persisted.get("lastSuccessfulWalletSync"),
         "lastSuccessfulBotWalletSync": sync_result.get("lastSuccessfulBotWalletSync") or persisted.get("lastSuccessfulBotWalletSync"),
