@@ -190,11 +190,12 @@ def _capacity(real, sync_health=None, accounting_snapshot=None, worker_status=No
     # Offline callers without worker/snapshot arguments retain the old,
     # stricter snapshot gate. The production scanner always supplies both.
     if accounting_snapshot is None and worker_status is None:
-        if str(real.get("syncStatus") or "").upper() != "FRESH":
-            return False,"REAL_WALLET_SYNC_NOT_FRESH",None
-        synced=stamp(real.get("lastSuccessfulWalletSync"))
+        bot_sync_status=str(real.get("botWalletSyncStatus") or real.get("syncStatus") or "").upper()
+        if bot_sync_status != "FRESH":
+            return False,"REAL_BOT_WALLET_SYNC_NOT_FRESH",None
+        synced=stamp(real.get("lastSuccessfulBotWalletSync") or real.get("lastSuccessfulWalletSync"))
         if synced is None or not 0 <= (now()-synced).total_seconds() <= wallet_reconciliation.MAX_SNAPSHOT_AGE_SECONDS:
-            return False,"REAL_WALLET_SYNC_STALE",None
+            return False,"REAL_BOT_WALLET_SYNC_STALE",None
         healthy,reason=real_accounting_health.sync_status(
             real.get("lastBlockchainSnapshotSha256"),real.get("lastBlockchainSnapshotGeneratedAt"),
             sync_health,now(),wallet_reconciliation.MAX_SNAPSHOT_AGE_SECONDS,
