@@ -52,8 +52,12 @@ def _accounting_is_current(dashboard, accounting):
         return False
 
 
-def _use_last_verified_values(data, accounting_current=False):
+def _use_last_verified_values(data, accounting_current=None):
     data=dict(data)
+    if accounting_current is None:
+        accounting_current=bool(data.get("accounting_current"))
+    else:
+        accounting_current=bool(accounting_current)
     data.setdefault("open_complete",False)
     data.setdefault("open_pnl",None)
     data.setdefault("total_pnl",None)
