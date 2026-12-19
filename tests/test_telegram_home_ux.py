@@ -108,7 +108,7 @@ def _real(positions=8, max_positions=10, deployed=160.0, cap=300.0, next_buy=30.
             "cap": cap, "available": max(0.0, cap - deployed), "next_buy": next_buy,
             "pending": pending, "pending_capital": 0.0 if pending == 0 else None,
             "held": set(held), "paper_held": set(paper_held), "paper_full": paper_full,
-            "admission_verified": True}
+            "capacity_values_verified": True, "admission_verified": True}
 
 
 @pytest.fixture
@@ -290,6 +290,7 @@ def test_staged_capacity_values_render_consistently_across_telegram_views():
 
 def test_capacity_values_are_unverified_when_wallet_admission_is_degraded():
     real = _real(positions=10, max_positions=15, deployed=280.0, cap=450.0, next_buy=30.0)
+    real["capacity_values_verified"] = False
     real["admission_verified"] = False
     lines = telegram_home._capacity_display_lines(real)
     assert lines == [
