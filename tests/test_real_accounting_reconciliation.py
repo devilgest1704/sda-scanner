@@ -281,6 +281,22 @@ def test_token_balance_and_decimals_are_verified_against_rpc(monkeypatch, onchai
     assert calls[1][1][0]["data"]=="0x70a08231"+"0"*24+"2"*40
 
 
+def test_explorer_balance_mismatch_uses_canonical_rpc_quantity(monkeypatch):
+    monkeypatch.setattr(accounting, "rpc", lambda method, params:
+        hex(18) if params[0]["data"] == "0x313ce567" else hex(10**18))
+    holding = {"contract": "0x" + "1" * 40, "symbol": "SPAM",
+               "quantity": "1000000", "amount_raw": str(10**24), "decimals": 18}
+    proof = accounting.verify_token_balance(
+        holding["contract"], "0x" + "2" * 40, holding["amount_raw"], holding["decimals"])
+    result = accounting.apply_onchain_balance_proof(holding, proof)
+    assert result["balance_verified"] is True
+    assert result["explorer_balance_matches"] is False
+    assert result["explorer_quantity"] == "1000000"
+    assert result["quantity"] == "1"
+    assert result["amount_raw"] == str(10**18)
+    assert result["decimals"] == 18
+
+
 def test_wallet_asset_valuation_splits_bot_lots_from_external_surplus_quantity():
     token="0x"+"a"*40
     lots=[
