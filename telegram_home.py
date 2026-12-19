@@ -760,13 +760,30 @@ def portfolio_diagnostics_text(model):
     diagnostics = model.get("diagnostics") or {}
     data = model.get("data") or {}
     unpriced = diagnostics.get("unpriced_names") or []
+    snapshot_current=data.get("indicative_snapshot_current") is True
+    snapshot_verified=data.get("indicative_snapshot_verified") is True
+    freshness="STALE · " if snapshot_verified and not snapshot_current else ""
+    def executable_line(label,value,complete,lower):
+        if value is None:
+            return f"{label}: UNVERIFIED"
+        prefix="≥" if not complete and lower else ""
+        qualifier="" if complete else " (partial)"
+        return f"{label}: {freshness}{prefix}{value:.4f} SDA{qualifier}"
     lines = ["🔎 PORTFOLIO VALUATION DIAGNOSTICS", "",
         f"Valuation: {model.get('valuation_status', 'UNVERIFIED')}",
         f"Accounting: {model.get('accounting_status', 'DEGRADED')}",
+        f"Indicative method: {data.get('indicative_value_method') or 'UNVERIFIED'}",
+        executable_line("FULL WALLET executable SELL",data.get("wallet_executable_sell_value_sda"),
+            data.get("wallet_executable_sell_value_complete") is True,
+            data.get("wallet_executable_sell_value_lower_bound") is True),
+        executable_line("BOT executable SELL",data.get("bot_executable_sell_value_sda"),
+            data.get("bot_executable_sell_value_complete") is True,
+            data.get("bot_executable_sell_value_lower_bound") is True),
         f"BOT reconciliation: {diagnostics.get('bot_reconciliation', 'UNVERIFIED')}",
         f"FULL WALLET reconciliation: {diagnostics.get('full_wallet_reconciliation', 'UNVERIFIED')}",
         f"Rebuild health: {diagnostics.get('rebuild_health', 'UNVERIFIED')}",
-        f"Snapshot current: {'YES' if data.get('indicative_snapshot_current') is True else 'NO'}",
+        f"Snapshot verified: {'YES' if snapshot_verified else 'NO'}",
+        f"Snapshot current: {'YES' if snapshot_current else 'NO'}",
         f"Snapshot generated: {data.get('accounting_generated_at') or 'UNAVAILABLE'}",
         f"Last verified: {data.get('accounting_last_verified_generated_at') or 'UNAVAILABLE'}",
         f"Accounting health: {diagnostics.get('accounting_health_updated_at') or 'UNAVAILABLE'}",
