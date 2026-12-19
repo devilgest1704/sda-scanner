@@ -162,3 +162,62 @@ def test_real_buy_capacity_fails_closed_when_runtime_position_is_missing():
         ok, reason, _ = real_buy_pipeline._capacity(runtime, health, snapshot, worker)
     assert not ok
     assert "POSITION_RECONCILIATION_REQUIRED" in reason
+
+
+
+def _sell_trace(worker, runtime, now=None):
+    now = now or datetime.now(UTC)
+    stamp = now.isoformat()
+    worker["lastWorkerHeartbeat"] = stamp
+    worker["last_real_sell_evaluation_at"] = stamp
+    worker["real_positions_total"] = len(runtime["positions"])
+    worker["real_positions_evaluated"] = len(runtime["positions"])
+    evidence = {}
+    for token in runtime["positions"]:
+        evidence[token] = {
+            "failure_category": None, "status": "NO_THRESHOLD",
+            "wallet_verification_status": "UNCHANGED",
+            "last_successful_evaluation": stamp, "timestamp": stamp,
+            "price_age_seconds": 0,
+        }
+    return {
+        "updated_at": stamp,
+        "current": {
+            "cycle_id": stamp, "worker_sha": worker["worker_code_sha"],
+            "worker_head_sha": worker["worker_head_sha"],
+            "sell_stage_completion": stamp, "sell_stage_exit_code": 0,
+            "positions_total": len(evidence), "positions_evaluated": len(evidence),
+            "positions_skipped": 0, "rpc_failures": 0, "pending_intents": 0,
+            "sell_health": "ACTIVE", "position_evidence": evidence,
+        },
+    }
+
+
+def test_live_sell_coverage_verifies_position_count_without_complete_accounting():
+    _, _, worker, runtime, _ = _evidence()
+    trace = _sell_trace(worker, runtime)
+    ok, count, reason = reconciliation.verified_sell_position_count(
+        runtime, worker, trace, datetime.now(UTC))
+    assert ok, reason
+    assert count == 1
+
+
+def test_live_sell_coverage_rejects_runtime_position_mismatch():
+    _, _, worker, runtime, token = _evidence()
+    trace = _sell_trace(worker, runtime)
+    runtime["positions"].pop(token)
+    ok, count, reason = reconciliation.verified_sell_position_count(
+        runtime, worker, trace, datetime.now(UTC))
+    assert not ok
+    assert count == 0
+    assert reason == "SELL_RUNTIME_POSITION_SET_MISMATCH"
+
+
+def test_live_sell_coverage_rejects_stale_cycle():
+    _, _, worker, runtime, _ = _evidence()
+    old = datetime.now(UTC) - timedelta(minutes=10)
+    trace = _sell_trace(worker, runtime, old)
+    ok, count, reason = reconciliation.verified_sell_position_count(
+        runtime, worker, trace, datetime.now(UTC))
+    assert not ok
+    assert reason == "SELL_CYCLE_EVIDENCE_STALE"
