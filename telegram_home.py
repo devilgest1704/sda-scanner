@@ -158,7 +158,9 @@ def real_capacity(dashboard, portfolio_data=None):
         return None
     if consumed_sha != expected_sha or consumed_block != expected_block:
         return None
-    sync_stamp = worker.get("lastSuccessfulWalletSync") or accounting.get("generated_at")
+    sync_stamp = (worker.get("lastSuccessfulBotWalletSync")
+                  or worker.get("lastSuccessfulWalletSync")
+                  or accounting.get("generated_at"))
     try:
         stamp = datetime.fromisoformat(str(sync_stamp).replace("Z", "+00:00"))
         if stamp.tzinfo is None:
