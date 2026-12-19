@@ -134,6 +134,32 @@ class RealPaperIsolation(unittest.TestCase):
   self.assertEqual(stored["buy_ready"][self.token]["capacity"]["available_capital_sda"],240.0)
 
 
+ def test_prepare_scan_uses_live_sell_proof_for_full_wallet_only_degradation(self):
+  self.worker_status_override={"syncStatus":"DEGRADED",
+      "lastSyncError":"FULL_WALLET_BALANCE_VERIFICATION_INCOMPLETE"}
+  p.save_state(self.state,self.path)
+  temporal={"ready":True,"reason":"TEST","lane":"confirmed_continuation",
+            "sparse_activity_verified":True}
+  score=({"last_transaction":self.at.isoformat(),"data_age_sec":10,"price":1,
+      "m1":3,"m15":2,"m4":1,"flow":800,"flow15":200,"vol":1000,
+      "trades":12,"buy_ratio":9,"trade_ratio":2,"accel":1},
+      80,70,10,"CONFIRMATION")
+  with patch.object(p.real_trader,"load_state",return_value=self.real), \
+       patch.object(p.real_trader,"wallet_address",return_value="0x"+"c"*40), \
+       patch.object(p.real_trader,"native_balance",return_value=1000*10**18), \
+       patch.object(p.strategy,"score",return_value=score), \
+       patch.object(p,"evaluate_tp4",return_value=temporal), \
+       patch.object(p,"_market_gates",return_value={"blocked":False,"reasons":[]}):
+   ready,actions,reservations=p._prepare_scan({self.token:self.analysis},True,self.path)
+  self.assertEqual(ready,1)
+  self.assertEqual(actions,[])
+  self.assertEqual(len(reservations),1)
+  stored=self.stored()
+  self.assertEqual(stored["buy_ready"][self.token]["capacity"]["max_positions"],15)
+  self.assertEqual(stored["buy_ready"][self.token]["capacity"]["positions"],7)
+  self.assertEqual(stored["buy_ready"][self.token]["capacity"]["available_capital_sda"],240.0)
+
+
 
  def test_staged_15_position_capacity_boundaries_and_pending_reservation(self):
   with patch.object(cfg,"MAX_OPEN_POSITIONS",15),patch.object(cfg,"TRADING_WALLET_CAPITAL_SDA",450.0),\
